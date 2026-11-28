@@ -51,7 +51,20 @@ ARCHITECT_TEMPLATE = Path(__file__).with_name("profiles") / "aurelius.md"
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 """A box name becomes a directory and a compose project name: lowercase, hyphenated, short."""
 
-BOX_KEYS = frozenset({"schema_version", "name", "project", "image", "created"})
+BOX_KEYS = frozenset({"schema_version", "name", "project", "image", "created", "mem_limit"})
+
+DEFAULT_MEM_LIMIT = "1g"
+"""The container's memory cap when the box declares nothing.
+
+The agent shares this cap with everything it starts: the project's own checks, its language
+servers, the copies of the tree it edits. One gigabyte is enough to answer a question and not
+enough to run a Python suite beside a language server — and the kernel settles it by killing the
+agent mid-answer, which costs the money of a call and returns nothing. A box whose work needs
+more says so in ``castrum.toml``, because the cap follows the work, not the machine.
+"""
+
+MEMORY_PATTERN = re.compile(r"^\d+(?:[bkmgt])?$")
+"""A size docker accepts: bytes, or digits with one unit letter (``512m``, ``3g``)."""
 
 
 class HarnessError(Exception):
@@ -67,6 +80,7 @@ class Box:
     project: Path
     created: str
     image: str | None = None
+    mem_limit: str = DEFAULT_MEM_LIMIT
 
     @property
     def file(self) -> Path:
@@ -154,6 +168,17 @@ def check_image(image: str) -> str:
     return value
 
 
+def check_mem_limit(value: str) -> str:
+    """A memory size docker will accept: digits and at most one unit letter, nothing else."""
+    size = value.strip().lower()
+    if not MEMORY_PATTERN.match(size):
+        raise HarnessError(
+            f"mem_limit {value!r} is not a size: write bytes or digits with one unit, "
+            "e.g. 512m, 2g"
+        )
+    return size
+
+
 def read_box(path: Path) -> Box:
     """Load ``castrum.toml``; an unknown key is an error: it would be a field nobody reads."""
     data = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -170,6 +195,9 @@ def read_box(path: Path) -> Box:
     image = data.get("image")
     if image is not None and not isinstance(image, str):
         raise HarnessError(f"{path}: image must be text")
+    mem_limit = data.get("mem_limit", DEFAULT_MEM_LIMIT)
+    if not isinstance(mem_limit, str):
+        raise HarnessError(f"{path}: mem_limit must be text")
     root = path.parent
     return Box(
         root=root,
@@ -177,6 +205,7 @@ def read_box(path: Path) -> Box:
         project=Path(data["project"]),
         created=data["created"],
         image=image,
+        mem_limit=check_mem_limit(mem_limit),
     )
 
 
@@ -195,6 +224,9 @@ def render_box(box: Box) -> str:
     ]
     if box.image is not None:
         lines.append(f"image = {_text(box.image)}")
+    lines.append("# The container's memory cap: the agent and every check it runs share it, and")
+    lines.append("# the kernel settles an overflow by killing the agent mid-answer.")
+    lines.append(f"mem_limit = {_text(box.mem_limit)}")
     lines.append(f"created = {_text(box.created)}")
     return "\n".join(lines) + "\n"
 
@@ -406,6 +438,7 @@ def render_status(report: BoxStatus) -> list[str]:
         f"castrum    {box.name}  ({box.root})",
         f"project    {' '.join(project_bits)}",
         f"image      {box.image or 'not pinned yet (`pantheon up` pins it)'}",
+        f"memory     {box.mem_limit} (the agent and its checks share it)",
         f"created    {box.created}",
         f"layout     {layout}",
         f"policy     {project.policy_name or 'no policy'}; checks: {checks}",
@@ -440,6 +473,7 @@ def status_json(report: BoxStatus) -> dict[str, object]:
             "name": box.name,
             "root": str(box.root),
             "image": box.image,
+            "mem_limit": box.mem_limit,
             "created": box.created,
             "missing_dirs": list(report.missing_dirs),
             "compose_services": list(report.compose_services),

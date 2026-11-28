@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -39,6 +40,15 @@ STATE_DB = Path("cella") / "state.db"
 """The agent's own session store: a turn that never wrote its usage file still left a bill here."""
 CARD = Path("persona") / "environment.md"
 """The environment card: what stays true between tasks, so the agent does not rediscover it."""
+
+WORK = Path("cella") / "work"
+"""Where a call edits: a throwaway copy of the project, inside the box's writable volume.
+
+The project is mounted read-only, so the only files the agent can change are a copy's. The copy
+is a real clone at the same commit, which is what makes the diff trustworthy: `git diff` in it
+reports the change git computed, not the change a model described in a chat answer and counted
+by hand. The copy is removed when the call's change has been read.
+"""
 
 
 def main() -> int:
@@ -68,93 +78,322 @@ def main() -> int:
     usage_file.parent.mkdir(parents=True, exist_ok=True)
     usage_file.unlink(missing_ok=True)
     card = _card(root)
-    command = [
-        *container.docker_prefix(),
-        "compose",
-        "-p",
-        container.PROJECT_PREFIX + name,
-        "-f",
-        str(compose),
-        "exec",
-        "-T",
-        "-u",
-        str(os.getuid()),
-        SERVICE,
-        HERMES,
-        "-z",
-        _prompt(
-            task,
-            _context_lines(request),
-            request.get("previous"),
-            turn=request.get("turn"),
-            turns=request.get("turns"),
-            ceiling=ceiling(request),
-            steps=request.get("engine") == "steps",
-            card=card[0] if card else None,
-        ),
-        "-m",
-        model,
-        "--provider",
-        container.AGENT_PROVIDER,
-        "--usage-file",
-        USAGE_PATH,
-    ]
-    started = time.time()
+    copy, copy_note, work = _edit_area(root, task, request)
+    if copy is None and work is not None:
+        return _fail(copy_note, billing="not_billed")
+    try:
+        command = [
+            *container.docker_prefix(),
+            "compose",
+            "-p",
+            container.PROJECT_PREFIX + name,
+            "-f",
+            str(compose),
+            "exec",
+            "-T",
+            "-u",
+            str(os.getuid()),
+            SERVICE,
+            HERMES,
+            "-z",
+            _prompt(
+                task,
+                _context_lines(request),
+                request.get("previous"),
+                turn=request.get("turn"),
+                turns=request.get("turns"),
+                ceiling=ceiling(request),
+                steps=request.get("engine") == "steps",
+                card=card[0] if card else None,
+                work=work,
+            ),
+            "-m",
+            model,
+            "--provider",
+            container.AGENT_PROVIDER,
+            "--usage-file",
+            USAGE_PATH,
+        ]
+        started = time.time()
+        code, stdout, stderr = _run_agent(command, seconds)
+        if code in (TIMEOUT, REFUSED):
+            usage, billing = _bill(usage_file, root, started)
+            return _fail(stderr, billing=billing, usage=usage)
+        if code != 0:
+            detail = (stderr or stdout).strip().splitlines()
+            usage, billing = _bill(usage_file, root, started)
+            return _fail(
+                "the agent in the container failed: " + ("; ".join(detail[-3:]) or "no message"),
+                billing=billing,
+                usage=usage,
+            )
+        notes = ["executor: hermes in the box's container"]
+        if copy is not None:
+            notes.append(copy_note)
+        if card is not None:
+            notes.append(f"environment card {card[1][:12]}")
+        usage = _usage(usage_file)
+        if copy is not None:
+            diff, problem = _change_from_copy(copy)
+            if problem is not None:
+                usage = usage or _state_usage(root, started)
+                return _fail(problem, billing="billed", usage=usage)
+            if diff is not None:
+                notes.append("the change was read from the working copy with `git diff HEAD`")
+        else:
+            diff = extract_diff(stdout)
+        if diff is None and stdout.strip().upper() == "DONE":
+            answer: dict[str, object] = {
+                "done": True,
+                "model": model,
+                "notes": notes,
+                "billing_status": "billed",
+            }
+            if usage is not None:
+                answer["usage"] = usage
+            print(json.dumps(answer))
+            return 0
+        if diff is None:
+            problem = _error_line(stdout)
+            usage = usage or _state_usage(root, started)
+            empty = (
+                "the agent changed nothing in its working copy"
+                if copy is not None
+                else "the agent answered without a unified diff"
+            )
+            return _fail(
+                problem or empty,
+                notes=[stdout[:400]],
+                billing="billed",
+                usage=usage,
+            )
+        cached = _cached_tokens(usage_file)
+        if cached:
+            notes.append(f"cache read {cached} tokens")
+        answer = {"patch": diff, "model": model, "notes": notes, "billing_status": "billed"}
+        if usage is not None:
+            answer["usage"] = usage
+        print(json.dumps(answer))
+        return 0
+    finally:
+        if copy is not None:
+            shutil.rmtree(copy, ignore_errors=True)
+
+
+TIMEOUT = 124
+REFUSED = 127
+"""Two ways an agent call ends without an answer: the clock, and a container that could not run."""
+
+
+def _run_agent(command: list[str], seconds: float) -> tuple[int, str, str]:
+    """Run the agent and come back with a code, its words and its complaints.
+
+    A timeout and a container that will not start are answers with a number, not exceptions:
+    both mean "no change", and the bill of a call that never answered is still read from the
+    box's own records.
+    """
     try:
         done = subprocess.run(
             command, capture_output=True, text=True, check=False, timeout=float(seconds)
         )
     except subprocess.TimeoutExpired:
-        usage, billing = _bill(usage_file, root, started)
-        return _fail(
-            f"the agent did not answer within {seconds} s", billing=billing, usage=usage
-        )
+        return TIMEOUT, "", f"the agent did not answer within {seconds:g} s"
     except (OSError, subprocess.SubprocessError) as error:
-        usage, billing = _bill(usage_file, root, started)
-        return _fail(
-            f"the container could not be asked: {error}", billing=billing, usage=usage
-        )
+        return REFUSED, "", f"the container could not be asked: {error}"
+    return done.returncode, done.stdout, done.stderr
+
+
+def _edit_area(
+    root: Path, task: dict[str, object], request: dict[str, object]
+) -> tuple[Path | None, str, str | None]:
+    """The copy this call edits in, the note for the record, and its path inside the box.
+
+    The architect answers with a diff in its reply and works in no copy; an executor edits
+    files and the diff is taken from them, because a diff dictated from memory has line numbers
+    the model computed by hand, and one miscount costs the whole paid call.
+    """
+    if task.get("role") == "architect":
+        return None, "", None
+    project = request.get("project")
+    path = Path(str(project.get("path"))) if isinstance(project, dict) else None
+    if path is None or not path.is_dir():
+        return None, "the request names no project to work in", None
+    task_id = str(task.get("id") or "task")
+    record = request.get("record")
+    directory = record.get("directory") if isinstance(record, dict) else None
+    stamp = Path(str(directory)).name if directory else f"call-{os.getpid()}"
+    copy, note = _working_copy(root, path, task_id, stamp)
+    if copy is None:
+        return None, note, ""
+    return copy, note, f"{container.STATE_MOUNT}/work/{copy.name}"
+
+
+def _working_copy(root: Path, project: Path, task_id: str, stamp: str) -> tuple[Path | None, str]:
+    """Clone the project for one call and give the copy the tree as it is now.
+
+    The clone carries the project's history, but not its working tree: a steps run applies each
+    answer to the project without committing it, so a copy that stood only on HEAD would hide
+    the step before this one from the model — it would write its diff against a file the project
+    no longer has, and the gate would refuse a change that is right in principle. So the copy is
+    given the project's change as a patch (new files with it) and commits that as its own base:
+    the model edits the tree the box actually has, and ``git diff HEAD`` in the copy is this
+    call's change alone.
+    """
+    target = root / WORK / f"{task_id}-{stamp}"
+    if target.exists():
+        shutil.rmtree(target, ignore_errors=True)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        return None, f"the working copy cannot be created: {error}"
+    done = subprocess.run(
+        ["git", "clone", "--quiet", str(project), str(target)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if done.returncode != 0:
-        detail = (done.stderr or done.stdout).strip().splitlines()
-        usage, billing = _bill(usage_file, root, started)
-        return _fail(
-            "the agent in the container failed: " + ("; ".join(detail[-3:]) or "no message"),
-            billing=billing,
-            usage=usage,
+        detail = (done.stderr or "").strip().splitlines()
+        reason = detail[-1] if detail else "no reason"
+        return None, "the working copy could not be made: " + reason
+    base = _give_the_tree(project, target)
+    if base is not None:
+        shutil.rmtree(target, ignore_errors=True)
+        return None, base
+    return target, f"working copy {target.name} (a clone at the project's tree as it is now)"
+
+
+def _give_the_tree(project: Path, target: Path) -> str | None:
+    """Put the project's uncommitted change into the copy and make it the copy's base.
+
+    The change is read as a binary-safe patch from the project and applied to the copy; the
+    files git does not track yet are copied one by one, because a diff does not carry them. The
+    copy then commits the result, so the model's own change is the only difference from HEAD in
+    its copy — the reason this step exists is that a half-applied loop must not see a half tree.
+    """
+    patch = subprocess.run(
+        ["git", "-C", str(project), "diff", "HEAD", "--binary", "--no-color", "--no-ext-diff"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if patch.returncode != 0:
+        detail = (patch.stderr or "").strip().splitlines()
+        return "the project's change could not be read: " + (
+            detail[-1] if detail else "no reason"
         )
-    notes = ["executor: hermes in the box's container"]
-    if card is not None:
-        notes.append(f"environment card {card[1][:12]}")
-    usage = _usage(usage_file)
-    if done.stdout.strip().upper() == "DONE":
-        answer: dict[str, object] = {
-            "done": True,
-            "model": model,
-            "notes": notes,
-            "billing_status": "billed",
-        }
-        if usage is not None:
-            answer["usage"] = usage
-        print(json.dumps(answer))
-        return 0
-    diff = extract_diff(done.stdout)
-    if diff is None:
-        problem = _error_line(done.stdout)
-        usage = usage or _state_usage(root, started)
-        return _fail(
-            problem or "the agent answered without a unified diff",
-            notes=[done.stdout[:400]],
-            billing="billed",
-            usage=usage,
+    fresh = _untracked(project)
+    if fresh is None:
+        return "the project's new files could not be listed"
+    if patch.stdout.strip():
+        applied = subprocess.run(
+            ["git", "-C", str(target), "apply", "--binary", "--whitespace=nowarn", "-"],
+            input=patch.stdout,
+            capture_output=True,
+            text=True,
+            check=False,
         )
-    cached = _cached_tokens(usage_file)
-    if cached:
-        notes.append(f"cache read {cached} tokens")
-    answer = {"patch": diff, "model": model, "notes": notes, "billing_status": "billed"}
-    if usage is not None:
-        answer["usage"] = usage
-    print(json.dumps(answer))
-    return 0
+        if applied.returncode != 0:
+            detail = (applied.stderr or "").strip().splitlines()
+            return "the copy could not be given the tree as it is: " + (
+                detail[-1] if detail else "no reason"
+            )
+    for name in fresh:
+        source, destination = project / name, target / name
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+        except OSError as error:
+            return f"the copy could not be given the new file {name}: {error}"
+    if not patch.stdout.strip() and not fresh:
+        return None
+    return _commit_base(target)
+
+
+def _untracked(project: Path) -> tuple[str, ...] | None:
+    """The files the project has and git does not: a change adds them, a diff never carries them."""
+    done = subprocess.run(
+        ["git", "-C", str(project), "status", "--porcelain", "-z", "--untracked-files=all"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        return None
+    # `-z` keeps a name with spaces or Cyrillic as it is: the default quoting would give the
+    # copy a file name git never wrote, and the change would arrive with a different file in it.
+    return tuple(
+        entry[3:] for entry in done.stdout.split("\0") if entry.startswith("?? ")
+    )
+
+
+def _commit_base(target: Path) -> str | None:
+    """Make the tree the copy starts from its HEAD, so the model's diff is only its own change."""
+    added = subprocess.run(
+        ["git", "-C", str(target), "add", "-A", "--", "."],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if added.returncode != 0:
+        detail = (added.stderr or "").strip().splitlines()
+        return "the copy's base could not be staged: " + (detail[-1] if detail else "no reason")
+    done = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(target),
+            "-c",
+            "user.name=pantheon",
+            "-c",
+            "user.email=pantheon@localhost",
+            "commit",
+            "--quiet",
+            "-m",
+            "the tree as the box left it",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        detail = (done.stderr or "").strip().splitlines()
+        return "the copy's base could not be recorded: " + (detail[-1] if detail else "no reason")
+    return None
+
+
+
+def _change_from_copy(copy: Path) -> tuple[str | None, str | None]:
+    """The change the call made, as git writes it: new files included, nothing counted by hand.
+
+    ``git add -A`` is what makes a new file visible to the diff — an untracked file is not a
+    change to git, and a task that adds a test would otherwise arrive half done. The diff is
+    what ``git apply`` will apply to the project, so what the gate sees is what was edited.
+    """
+    added = subprocess.run(
+        ["git", "-C", str(copy), "add", "-A", "--", "."],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if added.returncode != 0:
+        detail = (added.stderr or "").strip().splitlines()
+        return None, "the copy's change could not be listed: " + (
+            detail[-1] if detail else "no reason"
+        )
+    done = subprocess.run(
+        ["git", "-C", str(copy), "diff", "--cached", "--no-color", "--no-ext-diff", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        detail = (done.stderr or "").strip().splitlines()
+        return None, "the copy's change could not be read: " + (
+            detail[-1] if detail else "no reason"
+        )
+    text = done.stdout
+    return (text if text.strip() else None), None
 
 
 PREVIOUS_HEAD = (
@@ -178,6 +417,7 @@ def _prompt(
     ceiling: object = None,
     steps: bool = False,
     card: str | None = None,
+    work: str | None = None,
 ) -> str:
     if task.get("role") == "architect":
         return _architect_prompt(task, context, previous, card=card)
@@ -186,11 +426,12 @@ def _prompt(
     # The first block is the same for every task in the box: the environment card and the
     # rules of the trade sit before the task so the provider can keep them in its prefix cache.
     lines = [
-        "Ты — Август коробки. Проект смонтирован только на чтение в /work/project.",
-        "Проверки прогонит коробка после твоего ответа, и решают они. Проверить себя можно "
-        "самому, только когда карточка называет рабочую для контейнера команду: скопируй "
-        "проект в /opt/data/work/ и гоняй проверку оттуда. Если карточка говорит, что "
-        "самопроверка в контейнере недоступна, не ищи обходных путей — решают ворота.",
+        "Ты — Август коробки. Проект смонтирован только на чтение в /work/project; править "
+        "его нельзя, а править можно свою рабочую копию — она уже снята для этого хода.",
+        "Проверки прогоняет коробка на хосте, и решают они. После каждого шага коробка "
+        "запускает проверки проекта на дереве и на следующем шаге называет упавшие вместе "
+        "с концом их вывода — поэтому читай строки шагов, а не догадывайся. Сам в контейнере "
+        "их не запускай: образ собран на другом Python, и это сожжёт ход, ничего не проверив.",
     ]
     if card:
         lines += ["", "Среда проекта, как её видит коробка:", card]
@@ -212,14 +453,31 @@ def _prompt(
     step_lines = turn_lines(turn, turns, ceiling, steps=steps)
     if step_lines:
         lines += ["", *step_lines]
-    lines += [
-        "Каждый файл заканчивается переводом строки. Верни ОДИН унифицированный диф в формате "
-        "git (пути a/<файл> и b/<файл>, заголовки @@), "
-        "который применяется командой `git apply` от корня проекта; если ты проверял правку в "
-        "своей копии, пути в дифе всё равно от корня проекта. Только файлы из объёма. "
-        "Никаких пояснений и markdown-заборов. Если задача невыполнима — одна строка: "
-        "ERROR: <причина>.",
-    ]
+    if work is not None:
+        lines += [
+            "",
+            f"Твоя рабочая копия: {work} — настоящий git-репозиторий, и его HEAD — проект в том "
+            "виде, в каком коробка его оставила (правки прошлых шагов уже внутри). Писать можно "
+            "только в неё.",
+            "Правь файлы инструментами, а не текстом ответа: диф с этой копии снимет коробка "
+            "командой `git diff` по этой копии, и применит его к настоящему проекту через те же "
+            "ворота. Поэтому номера строк и заголовки @@ тебе считать не нужно и не надо.",
+            "Меняй только файлы из объёма; новые файлы тоже создавай в копии — git их увидит. "
+            "Если гоняешь проверку, гоняй её в копии и не оставляй в ней своих заметок: всё, "
+            "что появится в копии, станет частью правки.",
+            "В ответе — короткая сводка: что изменил и что проверил (до пяти строк), без "
+            "диффа и без markdown-заборов. Если задача невыполнима — одна строка: "
+            "ERROR: <причина>.",
+        ]
+    else:
+        lines += [
+            "Каждый файл заканчивается переводом строки. Верни ОДИН унифицированный диф в "
+            "формате git (пути a/<файл> и b/<файл>, заголовки @@), "
+            "который применяется командой `git apply` от корня проекта; если ты проверял правку "
+            "в своей копии, пути в дифе всё равно от корня проекта. Только файлы из объёма. "
+            "Никаких пояснений и markdown-заборов. Если задача невыполнима — одна строка: "
+            "ERROR: <причина>.",
+        ]
     return "\n".join(lines)
 
 

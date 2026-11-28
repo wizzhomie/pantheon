@@ -69,6 +69,45 @@ def test_a_report_is_read_not_inferred(tmp_path: Path) -> None:
     assert not result.passed
 
 
+def test_the_report_names_each_check_and_its_own_words(tmp_path: Path) -> None:
+    """The checks, not just the verdict: a step's next request needs the failing one's tail."""
+    data = {
+        "schema_version": 1,
+        "run": {
+            "run_id": "r1",
+            "checks": [
+                {
+                    "check_id": "tests",
+                    "name": "the product suite",
+                    "status": "failed",
+                    "output_tail": "E   assert 555000.0 == 5550.0",
+                },
+                {
+                    "check_id": "assistant",
+                    "name": "the assistant",
+                    "status": "passed",
+                    "output_tail": "ok",
+                    "selected": True,
+                },
+                {"check_id": "skipped", "status": "passed", "selected": False},
+            ],
+        },
+        "findings": [],
+        "verdict": {"status": "hold", "reasons": [], "blocking_findings": []},
+    }
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    checks = contour.read_checks(path)
+    assert [item.check_id for item in checks] == ["tests", "assistant", "skipped"]
+    failed = [item for item in checks if item.selected and not item.passed]
+    assert [item.check_id for item in failed] == ["tests"]
+    assert "555000.0 == 5550.0" in failed[0].tail
+    assert checks[2].selected is False, "a check the plan did not select is not a failure"
+    empty = tmp_path / "no-checks.json"
+    empty.write_text(json.dumps({"verdict": {"status": "pass"}, "run": {"run_id": "r"}}))
+    assert contour.read_checks(empty) == ()
+
+
 def test_an_unreadable_report_is_an_error_not_a_pass(tmp_path: Path) -> None:
     path = tmp_path / "report.json"
     path.write_text("not json", encoding="utf-8")

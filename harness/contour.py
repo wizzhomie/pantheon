@@ -91,6 +91,25 @@ class VerifyResult:
 
 
 @dataclass(frozen=True, slots=True)
+class Check:
+    """One check as the report names it: what it is, whether it passed, how it ended.
+
+    The tail is the end of the check's own output — the lines a person would read to see what
+    broke — and it is the box's words, not a summary the box wrote over them.
+    """
+
+    check_id: str
+    name: str
+    status: str
+    tail: str
+    selected: bool = True
+
+    @property
+    def passed(self) -> bool:
+        return self.status == "passed"
+
+
+@dataclass(frozen=True, slots=True)
 class Review:
     """One reviewer's answer, in the box's words: model, counts, and the bill it left."""
 
@@ -658,6 +677,37 @@ def read_report(path: Path, exit_code: int = 0) -> VerifyResult:
         review=_read_review(data.get("review")),
         skipped=skipped,
     )
+
+
+def read_checks(report: Path) -> tuple[Check, ...]:
+    """Every check the report names, in its order: the words a step's next request carries.
+
+    ``read_report`` says what the verdict is; this says which check produced it and how it
+    ended. A report without a check list is empty, not an error: the verdict already covers
+    the "no checks ran" case, and a reader of this function only adds detail to it.
+    """
+    try:
+        data = json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise boxes.HarnessError(f"report {report} is not readable json: {error}") from error
+    run = data.get("run") if isinstance(data, dict) else None
+    checks = run.get("checks") if isinstance(run, dict) else None
+    if not isinstance(checks, list):
+        return ()
+    found: list[Check] = []
+    for item in checks:
+        if not isinstance(item, dict):
+            continue
+        found.append(
+            Check(
+                check_id=str(item.get("check_id") or "?"),
+                name=str(item.get("name") or ""),
+                status=str(item.get("status") or "unknown"),
+                tail=str(item.get("output_tail") or ""),
+                selected=item.get("selected") is not False,
+            )
+        )
+    return tuple(found)
 
 
 def _read_review(section: object) -> Review | None:

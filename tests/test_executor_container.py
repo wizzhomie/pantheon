@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,9 +28,35 @@ def make_box(tmp_path: Path) -> boxes.Box:
     project = tmp_path / "probe"
     (project / ".trajan").mkdir(parents=True)
     (project / ".trajan" / "policy.toml").write_text('name = "probe"\n', encoding="utf-8")
+    (project / "docs").mkdir()
+    (project / "docs" / "x.md").write_text("a\n", encoding="utf-8")
+    git(project, "init", "-q")
+    git(project, "add", "-A")
+    git(project, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
     box = boxes.new_box(tmp_path / "castra", project)
     box.compose.write_text(container.render_compose(box, IMAGE), encoding="utf-8")
     return box
+
+
+def git(project: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(project), *args], check=True, capture_output=True)
+
+
+def copy_of(box: boxes.Box) -> Path:
+    """Where the adapter puts the call's working copy: the task id and the record's name."""
+    return box.root / "cella" / "work" / "t-1-proposal-1"
+
+
+def agent_that_edits(box: boxes.Box, body: str = "b\n") -> tuple[object, list[list[str]]]:
+    """An agent that rewrites a file in its copy and answers with a summary, not a diff."""
+    calls: list[list[str]] = []
+
+    def fake(command: list[str], seconds: float) -> tuple[int, str, str]:
+        calls.append(command)
+        (copy_of(box) / "docs" / "x.md").write_text(body, encoding="utf-8")
+        return 0, "переписал docs/x.md", ""
+
+    return fake, calls
 
 
 def request_for(box: boxes.Box) -> dict[str, object]:
@@ -45,6 +72,7 @@ def request_for(box: boxes.Box) -> dict[str, object]:
         "box": {"name": box.name, "root": str(box.root)},
         "project": {"path": str(box.project)},
         "limits": {"max_seconds": 5, "max_cents": 2},
+        "record": {"directory": str(box.root / "tabularium" / "t-1" / "proposal-1")},
         "model": "deepseek-flash",
     }
 
@@ -57,23 +85,31 @@ def run(
     return code, json.loads(capsys.readouterr().out)
 
 
-def test_the_prompt_says_read_only_scope_and_one_diff_only() -> None:
-    prompt = executor._prompt(
-        {
-            "goal": "add a line",
-            "kind": "docs",
-            "paths": ["docs/**"],
-            "expected": "the line exists",
-            "forbidden": ["delete"],
-        }
-    )
+TASK_FACTS: dict[str, object] = {
+    "goal": "add a line",
+    "kind": "docs",
+    "paths": ["docs/**"],
+    "expected": "the line exists",
+    "forbidden": ["delete"],
+}
+
+
+def test_the_prompt_names_the_copy_and_does_not_ask_for_a_diff() -> None:
+    work = "/opt/data/work/t-1-proposal-1"
+    prompt = executor._prompt(TASK_FACTS, work=work)
     assert "add a line" in prompt and "docs/**" in prompt
-    assert "только на чтение" in prompt
-    assert "git apply" in prompt and "ERROR:" in prompt
+    assert "только на чтение" in prompt and work in prompt
+    assert "git diff" in prompt and "сводка" in prompt
+    assert "git apply" not in prompt
     assert "Запрещено: delete" in prompt
-    assert "только когда карточка называет" in prompt
-    assert "не ищи обходных путей" in prompt
-    assert "/opt/data/work/" in prompt
+    assert "называет упавшие" in prompt, "the copy prompt says the box's checks come back"
+    assert "не запускай" in prompt
+
+
+def test_without_a_copy_the_old_diff_protocol_still_stands() -> None:
+    """The architect answers with a diff in its reply and edits no copy."""
+    prompt = executor._prompt(TASK_FACTS)
+    assert "git apply" in prompt and "ERROR:" in prompt
     assert "пути в дифе всё равно от корня проекта" in prompt
 
 
@@ -94,10 +130,11 @@ def test_the_packs_line_reaches_the_container_command(
         "omitted": {},
         "lines": ["CONTEXT (assembled by code from the box's records, not by a search):", record],
     }
-    monkeypatch.setenv("FAKE_DOCKER_AGENT", DIFF)
+    fake, calls = agent_that_edits(box)
+    monkeypatch.setattr(executor, "_run_agent", fake)
     code, _answer = run(monkeypatch, capsys, payload)
     assert code == 0
-    asked = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    asked = " ".join(str(item) for item in calls[0])
     assert record in asked
     assert asked.count("history:") == 1
 
@@ -106,10 +143,11 @@ def test_a_request_without_a_pack_has_no_context_block(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     box = make_box(tmp_path)
-    monkeypatch.setenv("FAKE_DOCKER_AGENT", DIFF)
+    fake, calls = agent_that_edits(box)
+    monkeypatch.setattr(executor, "_run_agent", fake)
     code, _ = run(monkeypatch, capsys, request_for(box))
     assert code == 0
-    asked = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    asked = " ".join(str(item) for item in calls[0])
     assert "CONTEXT (assembled by code" not in asked
 
 
@@ -167,16 +205,85 @@ def test_a_box_without_a_compose_file_is_refused_before_docker(
     assert "no compose file" in str(answer["error"])
 
 
-def test_the_agent_answer_becomes_the_patch(
+def test_the_change_is_read_from_the_copy_and_not_from_the_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     box = make_box(tmp_path)
-    monkeypatch.setenv("FAKE_DOCKER_AGENT", DIFF)
+    fake, _calls = agent_that_edits(box)
+    monkeypatch.setattr(executor, "_run_agent", fake)
     code, answer = run(monkeypatch, capsys, request_for(box))
     assert code == 0
-    assert answer["patch"] == DIFF
+    patch = str(answer["patch"])
+    assert "--- a/docs/x.md" in patch and "+b" in patch and "-a" in patch
+    assert "переписал docs/x.md" not in patch
     assert answer["model"] == "deepseek-flash"
     assert "hermes in the box's container" in str(answer["notes"])
+    assert "git diff HEAD" in str(answer["notes"])
+
+
+def test_the_copy_starts_from_the_tree_the_box_has_not_from_the_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A steps run leaves its answers in the project uncommitted; the next call must see them.
+
+    A clone carries the commits, not the working tree. If the copy stood only on HEAD, the
+    second step would write against the file from before the first step, and the gate would
+    refuse a change that is right in principle: `patch does not apply`.
+    """
+    box = make_box(tmp_path)
+    (box.project / "docs" / "x.md").write_text("b\n", encoding="utf-8")
+    (box.project / "docs" / "new.md").write_text("fresh\n", encoding="utf-8")
+    fake, _calls = agent_that_edits(box, "c\n")
+    monkeypatch.setattr(executor, "_run_agent", fake)
+    code, answer = run(monkeypatch, capsys, request_for(box))
+    assert code == 0
+    patch = str(answer["patch"])
+    assert "-b" in patch and "+c" in patch, "the copy had the step, so the diff is only this call's"
+    assert "-a" not in patch, "the previous step is in the copy's base, not in this change"
+    assert "new.md" not in patch, "a new file from the previous step is not re-sent"
+    assert "tree as it is now" in str(answer["notes"])
+
+
+def test_a_new_file_in_the_copy_is_part_of_the_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    box = make_box(tmp_path)
+
+    def fake(command: list[str], seconds: float) -> tuple[int, str, str]:
+        (copy_of(box) / "docs" / "new.md").write_text("fresh\n", encoding="utf-8")
+        return 0, "добавил тест", ""
+
+    monkeypatch.setattr(executor, "_run_agent", fake)
+    code, answer = run(monkeypatch, capsys, request_for(box))
+    assert code == 0
+    patch = str(answer["patch"])
+    assert "new file mode" in patch and "+++ b/docs/new.md" in patch
+
+
+def test_a_copy_that_was_not_edited_is_not_a_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    box = make_box(tmp_path)
+
+    def fake(command: list[str], seconds: float) -> tuple[int, str, str]:
+        return 0, "ничего не менял", ""
+
+    monkeypatch.setattr(executor, "_run_agent", fake)
+    code, answer = run(monkeypatch, capsys, request_for(box))
+    assert code == 1
+    assert "changed nothing" in str(answer["error"])
+
+
+def test_the_copy_is_removed_after_the_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    box = make_box(tmp_path)
+    fake, _calls = agent_that_edits(box)
+    monkeypatch.setattr(executor, "_run_agent", fake)
+    code, _answer = run(monkeypatch, capsys, request_for(box))
+    assert code == 0
+    assert not copy_of(box).exists()
+    assert (box.project / "docs" / "x.md").read_text(encoding="utf-8") == "a\n"
 
 
 def test_a_failing_agent_is_reported_not_swallowed(

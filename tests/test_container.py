@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -46,12 +47,30 @@ def test_the_compose_file_declares_the_mounts_and_the_limit(tmp_path: Path) -> N
     assert f"{(box.root / 'desk').as_posix()}:/work/desk" in text
     assert (container.REPO / "harness").as_posix() + ":/work/harness:ro" in text
     assert (container.REPO / "docs").as_posix() + ":/work/docs:ro" in text
-    assert container.MEMORY_LIMIT == "1g"
-    assert f"mem_limit: {container.MEMORY_LIMIT}" in text
+    assert container.MEMORY_LIMIT == "1g" and box.mem_limit == "1g"
+    assert f"mem_limit: {box.mem_limit}" in text
     assert 'command: ["gateway", "run"]' in text
     assert f"HERMES_UID={os.getuid()}" in text and f"HERMES_GID={os.getgid()}" in text
     assert "HERMES_WRITE_SAFE_ROOT=/opt/data:/work/desk" in text
     assert "DEEPSEEK_API_KEY" not in text and "user:" not in text and "sleep" not in text
+
+
+def test_a_box_that_declares_more_memory_carries_it_into_compose(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    declared = replace(box, mem_limit="3g")
+    text = container.render_compose(declared, IMAGE)
+    assert "mem_limit: 3g" in text
+    assert boxes.render_box(declared).count('mem_limit = "3g"') == 1
+    declared.file.write_text(boxes.render_box(declared), encoding="utf-8")
+    assert boxes.read_box(declared.file).mem_limit == "3g"
+
+
+def test_a_memory_size_that_is_not_a_size_is_refused() -> None:
+    for value in ("lots", "1 gb", "-1g", "1x", ""):
+        with pytest.raises(boxes.HarnessError, match="is not a size"):
+            boxes.check_mem_limit(value)
+    assert boxes.check_mem_limit("512m") == "512m"
+    assert boxes.check_mem_limit(" 3G ") == "3g"
 
 
 def test_up_needs_an_image_and_says_where_to_pin_one(tmp_path: Path) -> None:

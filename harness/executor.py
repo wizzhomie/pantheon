@@ -1343,9 +1343,10 @@ def turn_lines(
             f"STEP {turn} OF AT MOST {ceiling}. THIS IS A STEP, NOT A ONE-SHOT ANSWER."
             if step
             else "THIS IS A STEP, NOT A ONE-SHOT ANSWER.",
-            "The box will apply your change, run the check the task shows you, and ask you again "
-            "with what it said. Propose the next change against the tree as it is now; do not "
-            "restate the file. If the work is finished, answer with one line: DONE.",
+            "The box will apply your change, run the check the task shows you and the project's "
+            "own checks on the tree, and ask you again with what they said. Propose the next "
+            "change against the tree as it is now; do not restate the file. If the work is "
+            "finished, answer with one line: DONE.",
         ]
     heading = (
         f"STEP {turn} OF AT MOST {ceiling}. THE STEPS BEFORE THIS ONE."
@@ -1368,6 +1369,7 @@ def turn_lines(
                 lines.append(f"{label}: applied; the check you can see still failed ({tail}).")
             else:
                 lines.append(f"{label}: applied; the check you can see was not run.")
+            lines.extend(_box_check_lines(label, item.get("box_check")))
         elif status == "refused":
             reason = str(item.get("reason") or "no reason recorded")
             lines.append(f"{label}: the write gate refused the change ({reason}).")
@@ -1378,6 +1380,49 @@ def turn_lines(
         "Propose the next change against the tree as it is now. If the work is finished, answer "
         "with one line: DONE."
     )
+    return lines
+
+
+def _box_check_lines(label: str, box_check: object) -> list[str]:
+    """The project's own checks on the tree after a step, as lines the next step reads.
+
+    A step that leaves the suite red is not done, and the model cannot see it from the one
+    check the task names: the box ran the project's checks on the host, and these are their
+    words. The tail is the end of the check's own output, never a summary written over it.
+    """
+    if not isinstance(box_check, dict):
+        return []
+    status = box_check.get("status")
+    if status == "passed":
+        checks = box_check.get("checks")
+        count = len(checks) if isinstance(checks, list) else 0
+        return [
+            f"{label}: the project's own checks (run by the box on the host, {count} check(s)) "
+            "passed on the tree after the change."
+        ]
+    if status != "failed":
+        reason = str(box_check.get("reason") or box_check.get("verdict") or "no report")
+        return [f"{label}: the project's own checks did not settle ({reason})."]
+    failed = box_check.get("failed")
+    names = ", ".join(str(item) for item in failed) if isinstance(failed, list) else "?"
+    head = (
+        f"{label}: the project's own checks on the tree are RED at {names}. This is not the "
+        "check you can see, and it is red because of the tree the answer left behind."
+    )
+    lines = [head]
+    checks = box_check.get("checks")
+    if isinstance(checks, list):
+        for item in checks:
+            if not isinstance(item, dict) or item.get("status") == "passed":
+                continue
+            tail = str(item.get("tail") or "").strip()
+            name = str(item.get("id") or "check")
+            if not tail:
+                lines.append(f"  {name}: no output")
+                continue
+            lines.append(f"  {name}:")
+            for line in tail.splitlines():
+                lines.append(f"    {line}")
     return lines
 
 

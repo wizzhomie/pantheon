@@ -31,6 +31,16 @@ argv = ["python", "-c", "print('ok')"]
 purpose = "a check that always passes"
 """
 
+OTHER_CHECK = (
+    "import pathlib, sys; t = pathlib.Path('src/other.py').read_text(); "
+    "print('other.py says', t.strip()); sys.exit(0 if 'state = 2' in t else 1)"
+)
+OTHER = (
+    'name = "probe"\n\n[[checks]]\nid = "suite"\n'
+    f'argv = ["python", "-c", {json.dumps(OTHER_CHECK)}]\n'
+    'purpose = "a second promise the visible check does not cover"\n'
+)
+
 FIXED = (
     "import pathlib, sys; v = pathlib.Path('src/app.py').read_text(); "
     "print('the file says', v.strip()); sys.exit(0 if 'value = 3' in v else 1)"
@@ -113,6 +123,12 @@ elif mode == "refuse-first":
         patch("--- a/src/app.py\\n+++ b/src/app.py\\n@@ -1 +1 @@\\n-value = 1\\n+value = 3\\n")
     else:
         patch("--- a/docs/note.txt\\n+++ b/docs/note.txt\\n@@ -1 +1 @@\\n-a\\n+b\\n")
+elif mode == "two-files":
+    # Step 1 satisfies the check the task shows; the project's own check is still red.
+    if applied:
+        patch("--- a/src/other.py\\n+++ b/src/other.py\\n@@ -1 +1 @@\\n-state = 1\\n+state = 2\\n")
+    else:
+        patch("--- a/src/app.py\\n+++ b/src/app.py\\n@@ -1 +1 @@\\n-value = 1\\n+value = 3\\n")
 elif mode == "cut":
     print(json.dumps({
         "error": "the answer was cut before any text: the model spent the whole room on "
@@ -269,6 +285,76 @@ def test_a_refused_step_is_a_fact_the_next_step_reads(
 
 
 @requires_trajan
+def test_a_green_visible_check_still_reads_the_project_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The trap: the sentence the task names is satisfied, and the suite is left red.
+
+    The model can only see the check the task shows it, so a step that passes that check looks
+    done. The box's own checks on the tree are the second pair of eyes: they are run after the
+    step and their words travel into the next request, so the next answer can fix what the
+    first one broke instead of the verdict being the first thing to notice it.
+    """
+    monkeypatch.setenv("FAKE_STEP_MODE", "two-files")
+    project = make_project(tmp_path)
+    (project / "src" / "other.py").write_text("state = 1\n", encoding="utf-8")
+    (project / ".trajan" / "policy.toml").write_text(OTHER, encoding="utf-8")
+    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "second promise")
+    box = boxes.new_box(tmp_path / "castra", project)
+    write_profile(box, write_executor(tmp_path))
+    assert dispatch(box, write_task(tmp_path, task(repro=FIXED))) == 0
+    capsys.readouterr()
+    assert calls(tmp_path) == 2, "the step that passed the visible check is not the last word"
+    first = requests(tmp_path)[1]["turns"]
+    assert isinstance(first, list) and len(first) == 1
+    only = first[0]
+    assert isinstance(only, dict)
+    check = only["check"]
+    assert isinstance(check, dict) and check["status"] == "passed"
+    box_check = only["box_check"]
+    assert isinstance(box_check, dict)
+    assert box_check["status"] == "failed"
+    assert box_check["failed"] == ["suite"]
+    assert "state = 1" in str(box_check), "the failing check's own words travel, not a summary"
+    payload = record(box)
+    assert payload["state"] == "closed"
+    steps = payload["steps"]
+    assert isinstance(steps, list)
+    assert [step["box_check"]["status"] for step in steps] == ["failed", "passed"]
+    assert (project / "src" / "other.py").read_text() == "state = 2\n"
+    notes = payload["notes"]
+    assert isinstance(notes, list)
+    assert any("the box's own checks on the tree failed at suite" in str(note) for note in notes)
+
+
+@requires_trajan
+def test_two_steps_that_leave_the_same_check_red_stop_before_a_third(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = make_project(tmp_path)
+    (project / ".trajan" / "policy.toml").write_text(OTHER, encoding="utf-8")
+    (project / "src" / "other.py").write_text("state = 1\n", encoding="utf-8")
+    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "second promise")
+    box = boxes.new_box(tmp_path / "castra", project)
+    write_profile(box, write_executor(tmp_path))
+    # The check the task shows passes every time; the project's own check never does. Two
+    # answers that leave the same check red are not moving, so the third call is not paid for.
+    always = "import sys; sys.exit(0)"
+    text = task(check=always, repro=FIXED, max_steps=6)
+    assert dispatch(box, write_task(tmp_path, text)) == 1
+    capsys.readouterr()
+    assert calls(tmp_path) == 2, "the third call is not made: the tree is not moving"
+    payload = record(box)
+    stop = str(payload["stop_reason"])
+    assert "left the box's own checks failing at the same check(s) (suite)" in stop
+    steps = payload.get("steps")
+    assert isinstance(steps, list) and len(steps) == 2
+    assert [step["box_check"]["status"] for step in steps] == ["failed", "failed"]
+
+
+@requires_trajan
 def test_a_done_answer_ends_the_loop_without_another_call(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -357,7 +443,35 @@ def test_the_step_lines_name_the_check_and_not_the_verdict() -> None:
     assert "DONE" in text
     first = "\n".join(executor.turn_lines(1, [], 5, steps=True))
     assert "STEP 1 OF AT MOST 5" in first and "ask you again" in first
+    assert "the project's own checks" in first, "a step says what will be checked after it"
     assert executor.turn_lines(1, [], 5) == [], "a one-shot call has no step heading"
+    boxed = "\n".join(
+        executor.turn_lines(
+            2,
+            [
+                {
+                    "turn": 1,
+                    "status": "applied",
+                    "check": {"status": "passed", "tail": "exit 0: ok"},
+                    "box_check": {
+                        "status": "failed",
+                        "failed": ["tests"],
+                        "checks": [
+                            {
+                                "id": "tests",
+                                "status": "failed",
+                                "tail": "E   assert 555000.0 == 5550.0",
+                            }
+                        ],
+                    },
+                }
+            ],
+            6,
+            steps=True,
+        )
+    )
+    assert "the project's own checks on the tree are RED at tests" in boxed
+    assert "555000.0 == 5550.0" in boxed, "the failing check's own words travel"
 
 
 @requires_trajan
@@ -494,3 +608,60 @@ def test_the_room_in_the_request_is_computed_from_the_task_money(
         )
     )
     assert proposal["max_tokens"] == 13_636
+
+
+def test_a_censor_stop_records_the_engine_and_the_level_it_ran_at(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A record that says "one-shot" about a steps run contradicts its own notes."""
+    from harness import roles
+
+    project = make_project(tmp_path)
+    box = boxes.new_box(tmp_path / "castra", project)
+    command = write_executor(tmp_path)
+    (box.root / "persona" / "executor.toml").write_text(
+        "schema_version = 1\n"
+        f'command = "{command}"\n'
+        "max_seconds = 60\n"
+        "max_steps = 2\n"
+        'engine = "one-shot"\n'
+        '[engines]\nbugfix = "steps"\n'
+        "[execution]\none_shot_max_files = 2\none_shot_max_changed_lines = 30\n"
+        "steps_max_files = 3\nsteps_max_changed_lines = 100\n",
+        encoding="utf-8",
+    )
+    body = task().replace(
+        "\n[contract]",
+        '\nchain = ["censor"]\nchain_why = "the reviewer has nothing to add"\n\n[contract]',
+    )
+    path = write_task(tmp_path, body)
+
+    def say(item: boxes.Box, role: str, task_id: str, text: str, **kwargs: object) -> roles.Report:
+        report = roles.Report(
+            role=role,
+            task=task_id,
+            step=1,
+            session=f"{role}-{task_id}-1",
+            report="не сходится: третья ветка шаблона съедает склеенную сумму",
+            answer="не сходится",
+            tokens={"input": 900, "output": 40},
+            seconds=1.5,
+            brief_chars=300,
+            notes=roles.notes(item, role, task_id),
+            saved=roles.reports(item, role, task_id) / "1.json",
+            cost_cents=0.5,
+        )
+        report.saved.parent.mkdir(parents=True, exist_ok=True)
+        report.saved.write_text(json.dumps(report.json(), indent=2), encoding="utf-8")
+        return report
+
+    monkeypatch.setattr(roles, "ask", say)
+    monkeypatch.setenv("FAKE_STEP_LOG", str(tmp_path / "steps.log"))
+    monkeypatch.setenv("FAKE_STEP_MODE", "fix-first")
+    assert dispatch(box, path) == 1
+    capsys.readouterr()
+    text = next((box.root / "acta").glob("*.md")).read_text(encoding="utf-8")
+    engine_line = next(line for line in text.splitlines() if line.startswith("- engine: "))
+    level_line = next(line for line in text.splitlines() if line.startswith("- level: "))
+    assert "steps" in engine_line and "step(s)" in engine_line
+    assert "level 2" in level_line and "not declared" not in level_line

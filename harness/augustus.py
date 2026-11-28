@@ -1021,11 +1021,27 @@ def _run_steps(
             )
         else:
             notes.append(f"step {turn}: applied; the task names no visible check")
+        box_check: dict[str, object] | None = None
+        if check is None or check.get("status") == "passed":
+            box_check = _box_check(
+                box,
+                directory,
+                when,
+                trajan_root,
+                trajan_python,
+                paths=attempt.paths or None,
+                label=f"step-{turn}",
+            )
+            (attempt.directory / BOX_CHECK_FILE).write_text(
+                json.dumps(box_check, indent=2) + "\n", encoding="utf-8"
+            )
+            notes.append(_box_check_line(turn, box_check))
         step = {
             "turn": turn,
             "status": "applied",
             "attempt": attempt.number,
             "check": check,
+            "box_check": box_check,
             "seconds": None if proposal.usage is None else proposal.usage.seconds,
             "gate_seconds": attempt.seconds,
         }
@@ -1033,11 +1049,19 @@ def _run_steps(
         steps.append(step)
         applied.append(attempt)
         last_check = check
-        if check is not None and check["status"] == "passed":
-            notes.append(
-                f"step {turn}: the visible check passed; the loop ends and the box's own check "
-                "decides"
-            )
+        if (check is None or check["status"] == "passed") and (
+            box_check is None or box_check.get("status") == "passed"
+        ):
+            if box_check is None:
+                notes.append(
+                    f"step {turn}: the visible check passed; the loop ends and the box's own "
+                    "check decides"
+                )
+            else:
+                notes.append(
+                    f"step {turn}: the visible check and the box's own checks on the tree "
+                    "passed; the loop ends and the verdict's own checks decide"
+                )
             break
     return StepsRun(
         proposal=last,
@@ -1048,6 +1072,104 @@ def _run_steps(
         repeated=repeated,
         terminal=terminal,
     )
+
+
+BOX_CHECK_FILE = "box-check.json"
+"""The project's own checks on the tree after a step, beside the check the task showed."""
+BOX_CHECK_LINES = 25
+"""How many lines of one failing check's output travel to the next step: the end, where it says
+why, not the whole transcript."""
+BOX_CHECK_CHARS = 1800
+"""The cap on one check's tail, so three failing checks stay a prompt and not a report."""
+
+
+def _box_check(
+    box: boxes.Box,
+    directory: Path,
+    when: datetime,
+    trajan_root: Path,
+    trajan_python: Path,
+    *,
+    paths: tuple[str, ...] | None,
+    label: str,
+) -> dict[str, object]:
+    """The project's own checks on the tree as the gate has just left it.
+
+    The box already promises to run the project's checks after an answer. Between steps it
+    must do the same, or the model is blind between calls and the only thing it can see is the
+    single check the task names — which is how a change that satisfies the sentence and breaks
+    the suite reaches the verdict. This runs the same policy the verdict runs, on the tree as it
+    is now, and keeps the failing checks' own words for the next request.
+
+    The checks are not the verdict: they decide nothing here. They are the eyes the next step
+    writes with, and the last word still belongs to the run behind the gates.
+    """
+    out = directory / "box-check" / label
+    try:
+        result = contour.run_verify(
+            box.project,
+            root=trajan_root,
+            python=trajan_python,
+            out=out,
+            paths=paths,
+            box_root=box.root,
+        )
+    except boxes.HarnessError as error:
+        return {"status": "unavailable", "reason": str(error)[:300]}
+    checks = contour.read_checks(result.report)
+    selected = [item for item in checks if item.selected]
+    failed = [item for item in selected if not item.passed]
+    if failed:
+        status = "failed"
+    elif result.status == "pass":
+        status = "passed"
+    else:
+        status = "not settled"
+    return {
+        "status": status,
+        "verdict": result.status,
+        "checks": [
+            {
+                "id": item.check_id,
+                "status": item.status,
+                "tail": _tail_of(item.tail),
+            }
+            for item in selected
+        ],
+        "failed": [item.check_id for item in failed],
+        "seconds": result.seconds,
+        "report": _relative(result.report, box.root),
+    }
+
+
+def _tail_of(text: str) -> str:
+    """The end of a check's output: the lines that say what broke, capped for one prompt."""
+    body = text.rstrip("\n")
+    if not body:
+        return ""
+    lines = body.splitlines()[-BOX_CHECK_LINES:]
+    tail = "\n".join(lines)
+    if len(tail) > BOX_CHECK_CHARS:
+        tail = tail[-BOX_CHECK_CHARS:]
+    return tail
+
+
+def _box_check_line(turn: int, box_check: dict[str, object]) -> str:
+    """One line for the record: what the box's checks said, not how they felt."""
+    status = box_check.get("status")
+    if status == "passed":
+        checks = box_check.get("checks")
+        count = len(checks) if isinstance(checks, list) else 0
+        return f"step {turn}: the box's own checks on the tree passed ({count} check(s))"
+    if status == "failed":
+        failed = box_check.get("failed")
+        names = ", ".join(str(item) for item in failed) if isinstance(failed, list) else "?"
+        return (
+            f"step {turn}: the box's own checks on the tree failed at {names}: "
+            "the next step is told"
+        )
+    reason = str(box_check.get("reason") or box_check.get("verdict") or "no report")
+    return f"step {turn}: the box's own checks could not settle ({reason})"
 
 
 def dispatch(
@@ -1764,6 +1886,10 @@ def dispatch(
                     proposal=proposal,
                     resumed_from=resumed_from,
                     stop_reason=outcome.stop,
+                    engine=engine_name,
+                    level=execution.level,
+                    route_reason=execution.reason,
+                    steps=steps,
                 ),
                 stamp,
                 began,
@@ -1785,6 +1911,10 @@ def dispatch(
                     exit_code=1,
                     proposal=proposal,
                     resumed_from=resumed_from,
+                    engine=engine_name,
+                    level=execution.level,
+                    route_reason=execution.reason,
+                    steps=steps,
                 ),
                 stamp,
                 began,
@@ -2693,7 +2823,10 @@ def _steps_unfinished(
     if status != "applied":
         return False
     check = last.get("check")
-    return not (isinstance(check, dict) and check.get("status") == "passed")
+    box_check = last.get("box_check")
+    visible = not isinstance(check, dict) or check.get("status") == "passed"
+    own = not isinstance(box_check, dict) or box_check.get("status") == "passed"
+    return not (visible and own)
 
 
 def _reader_for(
@@ -3071,13 +3204,17 @@ def _guard(box: boxes.Box, task: Task, config: executor.ExecutorConfig, director
 
 
 def _no_progress(directory: Path) -> str | None:
-    """Whether the last two applied attempts failed the visible check in the same words.
+    """Whether the last two applied attempts failed the same check in the same words.
 
     The signal is deterministic and narrow: the same exit code and the same tail twice, read
     from the attempts themselves rather than from the dispatch records, because an attempt has
     its own number and cannot be overwritten by a second dispatch in the same second. A visible
     check that passes is not this: the model saw it pass, so it is not stuck against the thing
     it can see, and the verdict is still the hidden check's to decide.
+
+    The box's own checks count the same way, because they are now part of what a step is shown:
+    two answers that leave the same project checks red are two answers that did not move the
+    tree, whatever the sentence the task names says.
     """
     if not directory.is_dir():
         return None
@@ -3085,27 +3222,51 @@ def _no_progress(directory: Path) -> str | None:
     attempts.sort(key=lambda child: int(child.name))
     if len(attempts) < 2:
         return None
+    last_two = attempts[-2:]
     checks: list[dict[str, object]] = []
-    for attempt in attempts[-2:]:
+    for attempt in last_two:
         path = attempt / SELF_CHECK_FILE
         if not path.is_file():
-            return None
+            checks = []
+            break
         check = _read_json(path)
         if check.get("status") != "failed":
-            return None
+            checks = []
+            break
         checks.append(check)
-    first, second = checks
-    codes = (first.get("exit_code"), second.get("exit_code"))
-    tails = (first.get("tail"), second.get("tail"))
+    if checks:
+        first, second = checks
+        codes = (first.get("exit_code"), second.get("exit_code"))
+        tails = (first.get("tail"), second.get("tail"))
+        if (
+            isinstance(codes[0], int)
+            and codes[0] == codes[1]
+            and isinstance(tails[0], str)
+            and tails[0] == tails[1]
+        ):
+            return (
+                "the last two attempts failed the visible check with the same exit code and the "
+                "same words: another call would pay for an answer that is not moving"
+            )
+    box_checks: list[dict[str, object]] = []
+    for attempt in last_two:
+        path = attempt / BOX_CHECK_FILE
+        if not path.is_file():
+            return None
+        record = _read_json(path)
+        if record.get("status") != "failed":
+            return None
+        box_checks.append(record)
+    failed = [record.get("failed") for record in box_checks]
     if (
-        isinstance(codes[0], int)
-        and codes[0] == codes[1]
-        and isinstance(tails[0], str)
-        and tails[0] == tails[1]
+        isinstance(failed[0], list)
+        and failed[0]
+        and failed[0] == failed[1]
     ):
         return (
-            "the last two attempts failed the visible check with the same exit code and the "
-            "same words: another call would pay for an answer that is not moving"
+            "the last two attempts left the box's own checks failing at the same check(s) "
+            f"({', '.join(str(item) for item in failed[0])}): another call would pay for an "
+            "answer that is not moving"
         )
     return None
 
@@ -4909,6 +5070,9 @@ def _engine_line(result: Dispatch) -> str:
     check = last.get("check")
     if isinstance(check, dict):
         bits.append(f"last visible check {check.get('status')}")
+    box_check = last.get("box_check")
+    if isinstance(box_check, dict):
+        bits.append(f"the box's own checks {box_check.get('status')}")
     return f"{result.engine} ({', '.join(bits)})"
 
 

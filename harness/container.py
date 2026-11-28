@@ -43,7 +43,8 @@ DESK_MOUNT = "/work/desk"
 HARNESS_MOUNT = "/work/harness"
 DOCTRINE_MOUNT = "/work/docs"
 REPO = Path(__file__).resolve().parent.parent
-MEMORY_LIMIT = "1g"
+MEMORY_LIMIT = boxes.DEFAULT_MEM_LIMIT
+"""The old name for the default cap: what a box that declares nothing gets."""
 BOX_PACKAGES = ("less",)
 """What the image does not carry and the project's checks do need.
 
@@ -213,7 +214,7 @@ def render_compose(box: boxes.Box, image: str | None = None) -> str:
             f"      - {desk_mount}",
             f"      - {harness_mount}",
             f"      - {doctrine_mount}",
-            f"    mem_limit: {MEMORY_LIMIT}",
+            f"    mem_limit: {box.mem_limit}",
             '    restart: "no"',
             "",
         ]
