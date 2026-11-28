@@ -37,6 +37,7 @@ from . import (
     rails,
     records,
     reviewer,
+    roles as roles_module,
     runner,
     sensitivity,
     spec,
@@ -677,6 +678,29 @@ def _parser() -> argparse.ArgumentParser:
     desk.add_argument("--watch", action="store_true", help="keep reading, one sweep every 3 s")
     desk.add_argument("--json", action="store_true", help="the receipts as one object")
     desk.set_defaults(handler=_desk)
+
+    role = commands.add_parser(
+        "role",
+        help="ask one of the box's named roles, with an empty context and a brief",
+        description=(
+            "A role is started empty: a new session per step, the orchestrator's brief as the prompt, "
+            "its own short notes as the only state between calls, and a bounded report back. The full "
+            "answer is kept in the role's home beside the task."
+        ),
+    )
+    role_actions = role.add_subparsers(dest="role_action", required=True, metavar="action")
+    role_ask = role_actions.add_parser("ask", help="one step of a task, answered by the role")
+    role_ask.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    role_ask.add_argument("--role", required=True, help="aurelius, explorator or censor")
+    role_ask.add_argument("--task", required=True, help="task id: the border of one chain")
+    role_ask.add_argument("--text", default=None, help="the brief itself")
+    role_ask.add_argument("--file", default=None, help="read the brief from this file instead")
+    role_ask.add_argument("--previous", default=None, help="file with the previous report")
+    role_ask.add_argument(
+        "--paths", default=None, help="comma-separated files the role must read itself"
+    )
+    role_ask.add_argument("--json", action="store_true", help="the whole result as one object")
+    role_ask.set_defaults(handler=_role)
 
     up = commands.add_parser("up", help="start the box's container (mount only, no agent yet)")
     up.add_argument("name", nargs="?", default=None, help="box name")
@@ -1796,6 +1820,36 @@ def _list(args: argparse.Namespace, root: Path) -> int:
         return 0
     for box in found:
         print(f"{box.name:<20} {box.project}  created {box.created}")
+    return 0
+
+
+def _role(args: argparse.Namespace, root: Path) -> int:
+    """One empty-context step of a named role; the report comes back, the rest stays in the box."""
+    box = boxes.find_box(root, args.name, Path.cwd())
+    text = args.text
+    if args.file:
+        text = Path(args.file).read_text(encoding="utf-8")
+    if not text:
+        print("pantheon: role ask needs --text or --file", file=sys.stderr)
+        return EXIT_CANNOT
+    previous = None
+    if args.previous:
+        previous = Path(args.previous).read_text(encoding="utf-8")
+    files = tuple(item for item in (args.paths or "").split(",") if item.strip())
+    result = roles_module.ask(box, args.role, args.task, text, previous=previous, files=files)
+    if args.json:
+        print(json.dumps(result.json(), indent=2, ensure_ascii=False))
+        return 0
+    print(result.report)
+    print()
+    print(f"session    {result.session}")
+    print(f"brief      {result.brief_chars} chars")
+    if result.tokens:
+        print("tokens     " + ", ".join(f"{key} {value}" for key, value in result.tokens.items()))
+    if result.seconds:
+        print(f"seconds    {result.seconds:.1f}")
+    print(f"notes      {result.notes}")
+    print(f"saved      {result.saved}")
     return 0
 
 
