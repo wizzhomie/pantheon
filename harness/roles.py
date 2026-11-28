@@ -1,9 +1,9 @@
 """Roles: the box's named subagents, run with an empty context and a brief.
 
-The owner's rule, learned from how he worked with Claude: a subagent does not continue a dialogue. It
-is started empty, handed a prompt from the orchestrator, and keeps what it learned in a short notes
-file of its own — not by replaying its transcript. The orchestrator reads a bounded report, so its own
-context does not grow with every step.
+The owner's rule, learned from how he worked with Claude: a subagent does not continue a dialogue.
+It is started empty, handed a prompt from the orchestrator, and keeps what it learned in a short
+notes file of its own — not by replaying its transcript. The orchestrator reads a bounded report,
+so its own context does not grow with every step.
 
 Three bounds make that real instead of aspirational:
 
@@ -14,14 +14,17 @@ Three bounds make that real instead of aspirational:
   invocations, and it dies with the task;
 * **the report** comes back in fixed fields and is capped (``REPORT_LIMIT``).
 
-A task, not a step, is the border: one contract is one chain, however many steps it takes.
+A task, not a step, is the border: one contract is one chain, however many steps it takes. The
+chain itself is the orchestrator's to declare and the box's to enforce (ADR-078).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,9 +42,16 @@ TIMEOUT_SECONDS = 1800.0
 WORK = Path("work")
 """Per-task scratch inside the role's own home: ``work/<task>/notes.md`` and the reports."""
 HERMES = "/opt/hermes/.venv/bin/hermes"
+MODEL = "deepseek-flash"
+"""The model a role answers on: the box's own, the same one the executor is credited for."""
 CONTAINER_WORKDIR = "/opt/data"
+USAGE_DIR = Path("cella") / ".cache" / "roles"
+"""Where a role turn writes its own bill: one file per session, read back after the answer."""
+
+STATE_DB = Path("cella") / "state.db"
+"""The agent's own session store: a turn that never reported its price still left a row here."""
 REPORT_FENCE = "report"
-"""The role returns its report inside a fenced block named ``report``; everything else is chatter."""
+"""The report comes back inside a fenced block named ``report``; the rest is chatter."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +69,8 @@ class Report:
     brief_chars: int
     notes: Path
     saved: Path
+    cost_cents: float | None = None
+    """What the agent's own store says the turn cost, or ``None`` when it says nothing."""
 
     def json(self) -> dict[str, object]:
         return {
@@ -73,6 +85,7 @@ class Report:
             "brief_chars": self.brief_chars,
             "notes": str(self.notes),
             "saved": str(self.saved),
+            "cost_cents": self.cost_cents,
         }
 
 
@@ -135,12 +148,14 @@ def brief(
     parts += [
         "",
         "## Твои заметки",
-        f"Файл: {notes_path}. Прочитай его, если он есть, и в конце перепиши коротко: что проверил,",
+        f"Файл: {notes_path}. Прочитай его, если он есть, и в конце перепиши коротко: что "
+        "проверил,",
         f"что нашёл, что осталось. Не больше {NOTES_LIMIT} символов. Это единственная память между",
         "вызовами: диалог не продолжается, заметки остаются.",
         "",
         "## Что вернуть",
-        f"Отчёт в блоке ```{REPORT_FENCE} … ``` — не больше {REPORT_LIMIT} символов, поля по твоей роли.",
+        f"Отчёт в блоке ```{REPORT_FENCE} … ``` — не больше {REPORT_LIMIT} символов, поля по "
+        "твоей роли.",
         "Всё остальное — в заметках, а не в ответе.",
     ]
     joined = "\n".join(parts)
@@ -185,7 +200,10 @@ def ask(
         raise boxes.HarnessError(f"no such role {role!r}; the box names {known}")
     chosen = next_step(box, role, task) if step is None else step
     prompt = brief(box, role, task, text, previous=previous, files=files, step=chosen)
-    session = f"{role}-{task}-{chosen}"
+    step_name = f"{role}-{task}-{chosen}"
+    usage = box.root / USAGE_DIR / f"{step_name}.json"
+    usage.parent.mkdir(parents=True, exist_ok=True)
+    usage.unlink(missing_ok=True)
     argv = [
         *container.docker_prefix(),
         "exec",
@@ -197,16 +215,17 @@ def ask(
         HERMES,
         "--profile",
         role,
-        "chat",
-        "-Q",
-        "--format",
-        "stream-json",
-        "-c",
-        session,
-        "--create-if-missing",
-        "-q",
+        "--usage-file",
+        f"{CONTAINER_WORKDIR}/{(USAGE_DIR.relative_to('cella')).as_posix()}/{usage.name}",
+        "-z",
         prompt,
+        "-m",
+        MODEL,
+        "--provider",
+        container.AGENT_PROVIDER,
     ]
+    clock = time.monotonic()
+    started = time.time()
     try:
         done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=timeout)
     except subprocess.TimeoutExpired as error:
@@ -216,24 +235,114 @@ def ask(
         ) from error
     except (OSError, subprocess.SubprocessError) as error:
         raise boxes.HarnessError(f"cannot reach the box's agent: {error}") from error
-    answer = result_text(done.stdout)
-    if answer is None:
-        detail = (done.stderr or "").strip().splitlines()[-1:] or ["no message"]
+    seconds = time.monotonic() - clock
+    answer = done.stdout.strip()
+    if done.returncode != 0 or not answer:
+        detail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no message"]
         raise boxes.HarnessError(f"the {role} answered nothing: {detail[0][:300]}")
     report = Report(
         role=role,
         task=task,
         step=chosen,
-        session=session,
+        session=session_of(usage) or step_name,
         report=parse_report(answer),
         answer=answer,
-        tokens=result_tokens(done.stdout),
-        seconds=_result_seconds(done.stdout),
+        tokens=counted(usage),
+        seconds=round(seconds, 2),
         brief_chars=len(prompt),
         notes=notes(box, role, task),
         saved=reports(box, role, task) / f"{chosen}.json",
+        cost_cents=bill(box.root, started, usage),
     )
     return _save(report)
+
+
+def bill(box_root: Path, started: float, usage: Path | None = None) -> float | None:
+    """What the agent's own store says the turn cost, or ``None`` when it says nothing.
+
+    The agent writes its own bill beside the call (``--usage-file``); the store is the fallback
+    for a turn that ended without writing one. Read-only either way, and only rows that began
+    after this call. A step whose price cannot be read is not written down as free (ADR-078):
+    the record says the price was not reported, and the money guard charges the ceiling.
+    """
+    if usage is not None:
+        cost = _ledger(usage).get("estimated_cost_usd")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            return round(float(cost) * 100, 4)
+    path = box_root / STATE_DB
+    if not path.is_file():
+        return None
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1.0)
+        try:
+            row = db.execute(
+                "select sum(estimated_cost_usd), count(*) from session_model_usage "
+                "where first_seen >= ?",
+                (started - 2.0,),
+            ).fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    if not row or not row[1] or not isinstance(row[0], (int, float)):
+        return None
+    return round(float(row[0]) * 100, 4)
+
+
+def _ledger(path: Path) -> dict[str, object]:
+    """The step's own bill, as the agent wrote it; an unreadable file is no bill, not zero."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def counted(usage: Path) -> dict[str, int]:
+    """The tokens the ledger counts for the turn: prompt, answer and the two cache rows."""
+    ledger = _ledger(usage)
+    tokens: dict[str, int] = {}
+    for key in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"):
+        value = ledger.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value:
+            tokens[key] = value
+    return tokens
+
+
+def session_of(usage: Path) -> str | None:
+    """The session the agent named in its own bill, when it named one."""
+    value = _ledger(usage).get("session_id")
+    return value if isinstance(value, str) and value else None
+
+
+def kept_root(box_root: Path, task: str) -> tuple[dict[str, object], ...]:
+    """Every step already saved for this task, read from the box's files, not from memory.
+
+    The record is written from what is on disk: a step that was asked and left no file is
+    exactly the fact the box must be able to state (D78).
+    """
+    found: list[dict[str, object]] = []
+    for item in container.ROLES:
+        directory = box_root / "cella" / "profiles" / item.name / WORK / task
+        if not directory.is_dir():
+            continue
+        for path in sorted(
+            directory.glob("*.json"), key=lambda item: int(item.stem) if item.stem.isdigit() else 0
+        ):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(data, dict):
+                data.setdefault("role", item.name)
+                data["saved"] = str(path)
+                found.append(data)
+    return tuple(found)
+
+
+def kept(box: boxes.Box, task: str) -> tuple[dict[str, object], ...]:
+    """The same, with the box in hand: what the record and the page read."""
+    return kept_root(box.root, task)
 
 
 def result_text(stdout: str) -> str | None:
@@ -266,27 +375,18 @@ def result_tokens(stdout: str) -> dict[str, int]:
         if isinstance(event, dict) and event.get("type") == "result":
             counted = event.get("tokens")
             if isinstance(counted, dict):
-                return {str(key): int(value) for key, value in counted.items() if isinstance(value, int)}
+                return {
+                    str(key): int(value)
+                    for key, value in counted.items()
+                    if isinstance(value, int)
+                }
     return {}
-
-
-def _result_seconds(stdout: str) -> float:
-    for line in reversed(stdout.splitlines()):
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(event, dict) and event.get("type") == "result":
-            milliseconds = event.get("duration_ms")
-            return float(milliseconds) / 1000.0 if isinstance(milliseconds, (int, float)) else 0.0
-    return 0.0
 
 
 def _save(report: Report) -> Report:
     """Keep the whole answer beside the task, so the orchestrator can read only the report."""
     report.saved.parent.mkdir(parents=True, exist_ok=True)
-    report.saved.write_text(json.dumps(report.json(), indent=2, ensure_ascii=False), encoding="utf-8")
+    report.saved.write_text(
+        json.dumps(report.json(), indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     return report

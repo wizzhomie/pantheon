@@ -62,10 +62,11 @@ COMPRESSION = (
 )
 """When Hermes compresses its own transcript, and how much it keeps afterwards.
 
-The owner's rule for long work: compress near a third of the window occupied, not at half. A threshold
-of 0.30 does that by ratio; ``threshold_tokens`` is the absolute cap, because a third of a million-token
-window is still three hundred thousand tokens paid on every turn. ``target_ratio`` 0.15 keeps a smaller
-verbatim tail, so the turn after compression costs less than the turn before it. Hermes summaries the
+The owner's rule for long work: compress near a third of the window occupied, not at half. A
+threshold of 0.30 does that by ratio; ``threshold_tokens`` is the absolute cap, because a third of
+a million-token window is still three hundred thousand tokens paid on every turn. ``target_ratio``
+0.15 keeps a smaller verbatim tail, so the turn after compression costs less than the turn before
+it. Hermes summaries the
 middle itself with a cheap model and protects the first and last turns — the rules travel with the
 prompt and survive."""
 APPROVALS = (
@@ -84,9 +85,12 @@ ARCHITECT_PROFILE = "aurelius"
 
 Hermes reads one ``SOUL.md`` per home, so two roles in one home both say "I am Augustus" — the
 architect introduced himself as the orchestrator, which was correct for the files and wrong for the
-box. A named profile carries its own soul, memory and sessions while using the launch profile's model
+box. A named profile carries its own soul, memory and sessions while using the launch profile's
+model
 and key (ADR-066)."""
-ARCHITECT_DESCRIPTION = "Архитектор коробки: рамка, план и дыры в плане; код не пишет, вердикт считает код."
+ARCHITECT_DESCRIPTION = (
+    "Архитектор коробки: рамка, план и дыры в плане; код не пишет, вердикт считает код."
+)
 ARCHITECT_SOUL = "AURELIUS.md"
 ARCHITECT_GUARD = "guard-write.py"
 """The architect's own lock, shipped with the harness and copied into his home on every ``up``.
@@ -400,8 +404,8 @@ ROLES = (
         "explorator",
         "EXPLORATOR.md",
         "explorator.md",
-        "Разведчик и репродьюсер коробки: воспроизводит поломку, пишет красную до правки проверку и "
-        "отчёт о причине; ничего не чинит.",
+        "Разведчик и репродьюсер коробки: воспроизводит поломку, пишет красную до правки "
+        "проверку и отчёт о причине; ничего не чинит.",
         shell=True,
     ),
     Role(
@@ -423,13 +427,13 @@ GUARD_FLAG = "--allow-shell"
 
 
 def _prepare_roles(box: boxes.Box) -> None:
-    """Give every named role his own home, once: a profile, a soul, and the rights the role needs."""
+    """Give every role his own home, once: a profile, a soul, and the rights his role needs."""
     for role in ROLES:
         _prepare_role(box, role)
 
 
 def _prepare_role(box: boxes.Box, role: Role) -> None:
-    """One role: create the profile when it has no soul yet, then re-assert the lock every ``up``."""
+    """One role: create his profile when he has no soul, then re-assert the lock on every ``up``."""
     home = box.root / "cella" / "profiles" / role.name
     if not (home / "SOUL.md").is_file():
         _compose(

@@ -133,9 +133,15 @@ def stream_events(model: str, text: str, usage: dict[str, int]) -> list[tuple[st
             "message_start",
             {
                 "type": "message_start",
-                "message": {**body, "content": [], "stop_reason": None,
-                            "usage": {"input_tokens": body["usage"]["input_tokens"],
-                                      "output_tokens": 0}},  # type: ignore[index]
+                "message": {
+                    **body,
+                    "content": [],
+                    "stop_reason": None,
+                    "usage": {
+                        "input_tokens": int(usage.get("input", 0)),
+                        "output_tokens": 0,
+                    },
+                },
             },
         ),
         (

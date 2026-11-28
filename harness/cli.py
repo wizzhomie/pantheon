@@ -18,6 +18,8 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+from connectors.dsh_hermes import bridge
+
 from . import (
     archivum,
     augustus,
@@ -37,16 +39,17 @@ from . import (
     rails,
     records,
     reviewer,
-    roles as roles_module,
     runner,
     sensitivity,
     spec,
     study,
 )
-from connectors.dsh_hermes import bridge
 from . import box as boxes
 from . import (
     desk as desk_module,
+)
+from . import (
+    roles as roles_module,
 )
 from .ui import server as screen
 
@@ -684,9 +687,9 @@ def _parser() -> argparse.ArgumentParser:
         "connector",
         help="serve one surface's connector: somebody else's window, the box's own agent",
         description=(
-            "A connector is how a surface meets a box (see connectors/README.md). `dsh` serves the "
-            "DeepSeek Harness window: two model names answer from the box's Hermes sessions and every "
-            "other request goes upstream untouched."
+            "A connector is how a surface meets a box (see connectors/README.md). `dsh` serves "
+            "the DeepSeek Harness window: two model names answer from the box's Hermes sessions "
+            "and every other request goes upstream untouched."
         ),
     )
     connector_actions = connector.add_subparsers(
@@ -694,8 +697,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     connector_dsh = connector_actions.add_parser("dsh", help="serve the DeepSeek Harness connector")
     connector_dsh.add_argument("name", nargs="?", default=None, help=NAME_HELP)
-    connector_dsh.add_argument("--host", default="127.0.0.1", help="address to bind (default: localhost)")
-    connector_dsh.add_argument("--port", type=int, default=8788, help="port to bind (default: 8788)")
+    connector_dsh.add_argument(
+        "--host", default="127.0.0.1", help="address to bind (default: localhost)"
+    )
+    connector_dsh.add_argument(
+        "--port", type=int, default=8788, help="port to bind (default: 8788)"
+    )
     connector_dsh.add_argument(
         "--upstream",
         default="https://api.deepseek.com/anthropic",
@@ -707,9 +714,9 @@ def _parser() -> argparse.ArgumentParser:
         "role",
         help="ask one of the box's named roles, with an empty context and a brief",
         description=(
-            "A role is started empty: a new session per step, the orchestrator's brief as the prompt, "
-            "its own short notes as the only state between calls, and a bounded report back. The full "
-            "answer is kept in the role's home beside the task."
+            "A role is started empty: a new session per step, the orchestrator's brief as the "
+            "prompt, its own short notes as the only state between calls, and a bounded report "
+            "back. The full answer is kept in the role's home beside the task."
         ),
     )
     role_actions = role.add_subparsers(dest="role_action", required=True, metavar="action")

@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from harness import augustus, box as boxes, container, doctrine
+from harness import augustus, container, doctrine
+from harness import box as boxes
 
 
 def make_box(tmp_path: Path) -> boxes.Box:

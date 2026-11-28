@@ -1,13 +1,14 @@
 """The box's rules of orchestration: one text, frozen by a hash that every record names.
 
 The owner's own agent and the architect both describe how work is done. Their knowledge is the files
-they read, so a path that lives only in a conversation does not exist for them — the box described the
+they read, so a path that lives only in a conversation does not exist for them — the box described
 gates it could see and knew nothing of the reproducer, the repairer or the validator (ADR-068).
 
 Two things make this a mechanism instead of another promise:
 
-* the text sits in the box (``persona/RULES.md``), is mirrored into the agent's home as ``AGENTS.md``
-  — which Hermes injects into every turn — and the owner edits it in the box, not in this repository;
+* the text sits in the box (``persona/RULES.md``), is mirrored into the agent's home as
+  ``AGENTS.md`` — which Hermes injects into every turn — and the owner edits it in the box, not in
+  this repository;
 * its sha256 goes into every journal event, so a record says which rules judged it, and a record
   written without rules says that too instead of staying silent.
 """

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import augustus, aurelius, contour, spec
+from harness import augustus, aurelius, contour, roles, spec
 from harness import box as boxes
 from harness.cli import main
 
@@ -664,3 +664,132 @@ def test_a_hotfix_with_exact_files_is_closed_like_any_task(
     assert main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)]) == 0
     out = capsys.readouterr().out
     assert "state      closed" in out and "time       " in out
+
+
+def test_a_chain_names_only_the_steps_that_stand_around_the_repair(tmp_path: Path) -> None:
+    """The orchestrator chooses the route; the reader refuses a step that is not one."""
+    with pytest.raises(boxes.HarnessError, match="Artifex is the run itself"):
+        augustus.read_task(write_task(tmp_path, TASK + 'chain = ["artifex"]\n'))
+    with pytest.raises(boxes.HarnessError, match="twice"):
+        augustus.read_task(write_task(tmp_path, TASK + 'chain = ["explorator", "explorator"]\n'))
+    with pytest.raises(boxes.HarnessError, match="chain_why"):
+        augustus.read_task(write_task(tmp_path, TASK + "chain = []\n"))
+    with pytest.raises(boxes.HarnessError, match="declares no chain"):
+        augustus.read_task(write_task(tmp_path, TASK + 'chain_why = "both ends"\n'))
+    task = augustus.read_task(
+        write_task(
+            tmp_path,
+            TASK + 'chain = ["explorator", "censor"]\nchain_why = "both ends"\n',
+        )
+    )
+    assert task.chain == ("explorator", "censor") and task.chain_why == "both ends"
+    frozen = tmp_path / "frozen.toml"
+    frozen.write_text(augustus.task_text(task), encoding="utf-8")
+    again = augustus.read_task(frozen)
+    assert again.chain == task.chain and again.chain_why == task.chain_why
+    empty = augustus.read_task(
+        write_task(tmp_path, TASK + 'chain = []\nchain_why = "the check is the whole task"\n')
+    )
+    assert empty.chain == ()
+
+
+def save_step(box: boxes.Box, role: str, step: int, text: str) -> roles.Report:
+    """A step as ``role ask`` leaves it: the file the record reads instead of memory."""
+    report = roles.Report(
+        role=role,
+        task="t-1",
+        step=step,
+        session=f"{role}-t-1-{step}",
+        report=text,
+        answer=text,
+        tokens={"input": 900, "output": 40},
+        seconds=1.5,
+        brief_chars=300,
+        notes=roles.notes(box, role, "t-1"),
+        saved=roles.reports(box, role, "t-1") / f"{step}.json",
+        cost_cents=0.5,
+    )
+    report.saved.parent.mkdir(parents=True, exist_ok=True)
+    report.saved.write_text(json.dumps(report.json(), indent=2), encoding="utf-8")
+    return report
+
+
+@requires_trajan
+def test_the_declared_chain_runs_in_its_order_and_the_record_names_every_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, box = make_box(tmp_path)
+    patch = make_patch(tmp_path, project, "value = 2\n")
+    task = write_task(
+        tmp_path,
+        TASK
+        + f'change = "{patch}"\nchain = ["explorator", "censor"]\n'
+        + 'chain_why = "the defect is new to this box"\n',
+    )
+    called: list[str] = []
+
+    def asked(
+        item: boxes.Box, role: str, task_id: str, text: str, **kwargs: object
+    ) -> roles.Report:
+        called.append(role)
+        said = "воспроизвёл: значение одно" if role == "explorator" else "сходится: сверил диф"
+        return save_step(item, role, len(called), said)
+
+    monkeypatch.setattr(roles, "ask", asked)
+    assert main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)]) == 0
+    out = capsys.readouterr().out
+    assert called == ["explorator", "censor"]
+    assert "chain      explorator → run → censor — the defect is new to this box" in out
+    text = next((box.root / "acta").glob("*.md")).read_text()
+    assert "- chain: explorator → run → censor — the defect is new to this box" in text
+    assert "explorator step 1:" in text and "censor step 2:" in text
+    assert "chain: 1.00 cents over 2 step(s)" in text
+
+
+@requires_trajan
+def test_a_declared_step_that_leaves_no_report_keeps_the_task_from_closing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The route is a promise: a step that answered nothing is not a step taken."""
+    project, box = make_box(tmp_path)
+    patch = make_patch(tmp_path, project, "value = 2\n")
+    task = write_task(
+        tmp_path, TASK + f'change = "{patch}"\nchain = ["explorator"]\n'
+    )
+
+    def missing(*args: object, **kwargs: object) -> roles.Report:
+        raise boxes.HarnessError("the explorator answered nothing: no message")
+
+    monkeypatch.setattr(roles, "ask", missing)
+    assert main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)]) == 1
+    out = capsys.readouterr().out
+    assert "state      returned" in out
+    text = next((box.root / "acta").glob("*.md")).read_text()
+    assert "the declared explorator step left no report" in text
+    assert (project / "src" / "app.py").read_text() == "value = 1\n"
+
+
+@requires_trajan
+def test_an_undeclared_chain_is_named_in_the_record_instead_of_staying_silent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, box = make_box(tmp_path)
+    patch = make_patch(tmp_path, project, "value = 2\n")
+    task = write_task(tmp_path, TASK + f'change = "{patch}"\n')
+    assert main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)]) == 0
+    capsys.readouterr()
+    text = next((box.root / "acta").glob("*.md")).read_text()
+    assert "- chain: not declared" in text
+    assert "the orchestrator declared no chain" in text
+
+
+def test_a_chain_on_a_route_without_a_repair_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, box = make_box(tmp_path)
+    text = TASK.replace('kind = "bugfix"', 'kind = "docs"')
+    task = write_task(tmp_path, text + 'chain = ["censor"]\n')
+    assert main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)]) == 1
+    out = capsys.readouterr().out
+    assert "state      refused" in out and "has no repair" in out
+    assert (project / "src" / "app.py").read_text() == "value = 1\n"

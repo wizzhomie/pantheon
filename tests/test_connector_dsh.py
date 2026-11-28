@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from connectors.dsh_hermes import bridge
-from harness import box as boxes, container
+from harness import box as boxes
+from harness import container
 
 
 def make_box(tmp_path: Path) -> boxes.Box:
@@ -26,7 +27,7 @@ def test_the_window_gets_two_names_and_everything_else_is_the_providers() -> Non
 
 
 def test_only_the_last_thing_the_person_said_reaches_the_agent() -> None:
-    payload = {
+    payload: dict[str, object] = {
         "model": "hermes-architect",
         "messages": [
             {"role": "user", "content": "первое"},
@@ -46,14 +47,21 @@ def test_the_answer_has_the_shape_the_window_reads() -> None:
 
 
 def test_the_stream_opens_with_a_message_and_closes_with_a_stop() -> None:
-    events = bridge.stream_events("hermes-architect", "я" * (bridge.CHUNK + 10), {"input": 5, "output": 3})
+    events = bridge.stream_events(
+        "hermes-architect", "я" * (bridge.CHUNK + 10), {"input": 5, "output": 3}
+    )
     names = [name for name, _ in events]
     assert names[0] == "message_start"
     assert names[1] == "content_block_start"
     assert names[-2] == "message_delta" and names[-1] == "message_stop"
     deltas = [data for name, data in events if name == "content_block_delta"]
     assert len(deltas) == 2
-    assert "".join(item["delta"]["text"] for item in deltas) == "я" * (bridge.CHUNK + 10)
+    def delta_text(data: dict[str, object]) -> str:
+        delta = data.get("delta")
+        assert isinstance(delta, dict)
+        return str(delta.get("text", ""))
+
+    assert "".join(delta_text(item) for item in deltas) == "я" * (bridge.CHUNK + 10)
     wire = bridge.render(events)
     assert wire.startswith(b"event: message_start\ndata: {")
     assert b"event: message_stop" in wire
@@ -81,7 +89,10 @@ def test_our_model_is_answered_by_the_agent_not_by_a_model(
         return bridge.Answer(text="Аврелий: план в порядке", usage={"input": 7, "output": 3})
 
     connector = bridge.Bridge(box, "https://example.invalid/anthropic", asker=fake_asker)
-    payload = {"model": "hermes-architect", "messages": [{"role": "user", "content": "как дела?"}]}
+    payload: dict[str, object] = {
+        "model": "hermes-architect",
+        "messages": [{"role": "user", "content": "как дела?"}],
+    }
     place = connector.ours(payload)
     assert place == bridge.Target("aurelius", "pantheon-architect")
     model, answer = connector.answered(payload, place)
@@ -99,7 +110,9 @@ def test_a_model_that_is_not_ours_goes_upstream(tmp_path: Path) -> None:
 
 def test_an_empty_request_is_a_window_error_not_an_agent_failure(tmp_path: Path) -> None:
     box = make_box(tmp_path)
-    connector = bridge.Bridge(box, "https://example.invalid", asker=lambda *args: bridge.Answer("", {}))
+    connector = bridge.Bridge(
+        box, "https://example.invalid", asker=lambda *args: bridge.Answer("", {})
+    )
     with pytest.raises(ValueError):
         connector.answered({"model": "hermes-orchestrator", "messages": []}, bridge.Target("", "x"))
 
@@ -122,13 +135,17 @@ def test_the_relay_never_asks_for_gzip_and_never_relabels_a_body() -> None:
     )
     assert forward == {"authorization": "Bearer k"}
     reply = bridge.reply_headers(
-        {"content-encoding": "gzip", "connection": "keep-alive", "content-type": "text/event-stream"}
+        {
+            "content-encoding": "gzip",
+            "connection": "keep-alive",
+            "content-type": "text/event-stream",
+        }
     )
     assert reply == {"content-type": "text/event-stream"}
 
 
 def test_a_path_with_the_windows_prefix_is_still_ours() -> None:
-    # The window mounts the provider under `/anthropic`; the connector claims the suffix, because both
+    # The window mounts the provider under `/anthropic`; the connector claims the suffix, since both
     # `baseURL = http://127.0.0.1:8788` and `.../anthropic` must reach the agent, not the provider.
     for path in ("/v1/messages", "/anthropic/v1/messages", "/v1/messages/"):
         assert path.rstrip("/").endswith(bridge.MESSAGES), path
