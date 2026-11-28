@@ -22,7 +22,10 @@ def test_a_new_box_carries_the_rules(tmp_path: Path) -> None:
     rules = box.root / "persona" / "RULES.md"
     assert rules.is_file()
     text = rules.read_text(encoding="utf-8")
-    assert "Репродьюсер" in text and "Ремонтник" in text and "Валидатор" in text
+    for name in ("Explorator", "Artifex", "Censor"):
+        assert name in text, name
+    assert "путь, а не единственная схема" in text
+    assert "неподвижно" in text.lower()
 
 
 def test_the_hash_is_the_file_and_changes_with_it(tmp_path: Path) -> None:
@@ -79,4 +82,4 @@ def test_up_puts_the_rules_where_the_agent_reads_them(
     container.up(box, "nousresearch/hermes-agent@sha256:" + "a" * 64)
     mirror = box.root / "cella" / "AGENTS.md"
     assert mirror.is_file()
-    assert "Репродьюсер" in mirror.read_text(encoding="utf-8")
+    assert "Explorator" in mirror.read_text(encoding="utf-8")
