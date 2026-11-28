@@ -285,6 +285,35 @@ def test_a_refused_step_is_a_fact_the_next_step_reads(
 
 
 @requires_trajan
+def test_the_outbox_sums_every_paid_call_not_the_last_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused step is money spent: the record must total the calls it paid for.
+
+    The record used to name only the last answer, so a run with a refused first step and a
+    second step read as one call. The total is the fact the owner budgets by, so it is summed
+    from every attempt folder the run left.
+    """
+    monkeypatch.setenv("FAKE_STEP_MODE", "refuse-first")
+    project = make_project(tmp_path)
+    box = boxes.new_box(tmp_path / "castra", project)
+    write_profile(box, write_executor(tmp_path))
+    assert dispatch(box, write_task(tmp_path, task(repro=FIXED))) == 0
+    capsys.readouterr()
+    payload = record(box)
+    spent = payload["spent"]
+    assert isinstance(spent, dict)
+    assert spent["total_cents"] == pytest.approx(0.2)
+    calls_made = spent["calls"]
+    assert isinstance(calls_made, list)
+    assert [call["what"] for call in calls_made] == ["executor step 1", "executor step 2"]
+    text = next((box.root / "acta").glob("*.md")).read_text(encoding="utf-8")
+    assert "total: 0.20 cents over 2 paid call(s)" in text
+    assert "- executor step 1: 0.10 cents" in text
+    assert "- executor step 2: 0.10 cents" in text
+
+
+@requires_trajan
 def test_a_green_visible_check_still_reads_the_project_checks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -376,6 +376,33 @@ class Dispatch:
 
 
 @dataclass(frozen=True, slots=True)
+class Bill:
+    """One paid call of a dispatch: who was asked, what it cost, and what it counted.
+
+    The acta sums these; before it existed the record named only the last executor answer, so
+    a run with a refused step or a second step read as cheaper than it was.
+    """
+
+    label: str
+    cents: float | None
+    seconds: float | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    model: str | None = None
+
+    def line(self) -> str:
+        money = "cost not reported" if self.cents is None else f"{self.cents:.2f} cents"
+        detail: list[str] = []
+        if self.prompt_tokens is not None and self.completion_tokens is not None:
+            detail.append(f"{self.prompt_tokens} in / {self.completion_tokens} out tokens")
+        if self.model:
+            detail.append(f"model {self.model}")
+        if self.seconds is not None:
+            detail.append(f"{self.seconds:.1f} s")
+        return f"{self.label}: {money}" + (f" ({', '.join(detail)})" if detail else "")
+
+
+@dataclass(frozen=True, slots=True)
 class StepsRun:
     """What a loop of calls produced: the steps, the last answer, and why the loop ended.
 
@@ -3769,6 +3796,7 @@ def dispatch_json(result: Dispatch) -> dict[str, object]:
         else {"status": result.arch.status, "kept": result.arch.kept, "broken": result.arch.broken},
         "attempt": None if result.attempt is None else caesar.attempt_json(result.attempt),
         "budget": dict(result.task.budget),
+        "spent": _spent_json(result),
         "executor": None if result.proposal is None else executor.proposal_json(result.proposal),
         "context": None if result.context is None else result.context.json(),
         "reading": None if result.proposal is None else result.proposal.reading,
@@ -4983,30 +5011,32 @@ def _reading_line(result: executor.Proposal | None) -> str:
 
 
 def _cost_lines(result: Dispatch) -> list[str]:
-    """What the dispatch spent, in the outbox: money, tokens, and the budget it was given.
+    """What the dispatch spent, in the outbox: every paid call, the total, and the budget.
 
-    The executor and the reader are two separate bills, and each is reported even when the
-    other did not run: a review that cost a cent is not "0 — no model was called".
+    The total is the point. The record used to name only the last executor answer, so a run
+    with a refused step or a second step read as cheaper than it was. Every call the box paid
+    for — each executor attempt, each chain step, the reading, the contract comparison — is a
+    bill here, and an unpriced call is named rather than counted as free.
     """
     proposal = result.proposal
     review = result.verify.review if result.verify is not None else None
+    bills = _bills(result)
     lines: list[str] = []
-    if proposal is None:
+    if not bills:
         lines.append(
             "0 — no executor was asked in this dispatch: the change came from the task itself."
         )
     else:
-        usage = proposal.usage
-        if usage is None:
-            lines.append("unknown — the executor reported no usage: the cost is not zero.")
-        else:
-            money = (
-                "cost not reported" if usage.cost_cents is None else f"{usage.cost_cents:.2f} cents"
+        priced = [bill for bill in bills if bill.cents is not None]
+        unpriced = len(bills) - len(priced)
+        total = sum(bill.cents or 0.0 for bill in priced)
+        total_line = f"total: {total:.2f} cents over {len(bills)} paid call(s)"
+        if unpriced:
+            total_line += (
+                f" + {unpriced} call(s) that did not report a price — an unpriced call is not free"
             )
-            lines.append(
-                f"{money} ({executor.tokens_line(usage)}, model {usage.model or 'not named'}, "
-                f"{usage.seconds:.1f} s)"
-            )
+        lines.append(total_line)
+        lines.extend("- " + bill.line() for bill in bills)
     if proposal is not None and proposal.reading is not None:
         lines.append("reading: " + _reading_line(proposal))
     if review is not None:
@@ -5031,6 +5061,122 @@ def _cost_lines(result: Dispatch) -> list[str]:
     if result.task.budget:
         lines.append("budget declared in the task: " + ", ".join(_budget_bits(result.task.budget)))
     return lines
+
+
+def _bills(result: Dispatch) -> list[Bill]:
+    """Every call the dispatch paid for, in the order it was answered.
+
+    Executor attempts are read from the outbox they wrote (``proposal-*/proposal.json``): the
+    record keeps them all, and the run's own directory is the one place that does not lose the
+    earlier ones. When the outbox has none (a dispatch built in a test, or one whose change came
+    with the task), the single proposal, if any, is the bill.
+    """
+    bills = _executor_bills(result)
+    if result.compared is not None and result.compared.checked:
+        bills.append(Bill("contract comparison", result.compared.cost_cents))
+    review = result.verify.review if result.verify is not None else None
+    if review is not None and not review.cached:
+        bills.append(Bill("reading the change", review.cost_cents))
+    bills.extend(
+        Bill(
+            f"{step.role} step {step.step}",
+            step.cost_cents,
+            seconds=step.seconds,
+        )
+        for step in result.chain
+    )
+    return bills
+
+
+def _executor_bills(result: Dispatch) -> list[Bill]:
+    bills: list[Bill] = []
+    for directory in _proposal_directories(result.directory):
+        bills.append(_one_bill(directory, len(bills) + 1))
+    if bills:
+        return bills
+    if result.proposal is None:
+        return []
+    usage = result.proposal.usage
+    if usage is None:
+        return [Bill("executor step 1", None)]
+    return [
+        Bill(
+            "executor step 1",
+            usage.cost_cents,
+            usage.seconds,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.model,
+        )
+    ]
+
+
+def _proposal_directories(directory: Path) -> list[Path]:
+    """The attempt folders in their call order: ``proposal-2`` is the second call, not the tenth."""
+    found: list[tuple[int, Path]] = []
+    try:
+        entries = list(directory.glob("proposal-*"))
+    except OSError:
+        return []
+    for entry in entries:
+        suffix = entry.name.removeprefix("proposal-")
+        if suffix.isdigit():
+            found.append((int(suffix), entry))
+    return [entry for _, entry in sorted(found)]
+
+
+def _one_bill(directory: Path, fallback: int) -> Bill:
+    """One executor call as it stands in its own folder, and what it said it cost."""
+    number = directory.name.removeprefix("proposal-")
+    label = f"executor step {number}" if number.isdigit() else f"executor step {fallback}"
+    path = directory / "proposal.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return Bill(label, None)
+    if not isinstance(raw, dict):
+        return Bill(label, None)
+    usage = raw.get("usage")
+    if not isinstance(usage, dict):
+        return Bill(label, None)
+    return Bill(
+        label,
+        _number(usage.get("cost_cents")),
+        _number(usage.get("seconds")),
+        _count(usage.get("prompt_tokens")),
+        _count(usage.get("completion_tokens")),
+        usage.get("model") if isinstance(usage.get("model"), str) else None,
+    )
+
+
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _count(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _spent_json(result: Dispatch) -> dict[str, object]:
+    """The same bills for a machine: the total, and each call it is made of."""
+    bills = _bills(result)
+    priced = [bill for bill in bills if bill.cents is not None]
+    return {
+        "total_cents": round(sum(bill.cents or 0.0 for bill in priced), 4),
+        "calls": [
+            {
+                "what": bill.label,
+                "cost_cents": bill.cents,
+                "seconds": bill.seconds,
+            }
+            for bill in bills
+        ],
+        "unpriced_calls": len(bills) - len(priced),
+    }
 
 
 def _budget_bits(budget: dict[str, int]) -> list[str]:
