@@ -28,6 +28,7 @@ from . import (
     contour,
     contradiction,
     debt,
+    doctrine,
     executor,
     fluxus,
     frame,
@@ -806,6 +807,12 @@ def _status(args: argparse.Namespace, root: Path) -> int:
     lines.insert(-1, f"executor   {executor.describe(agent)}")
     reader = reviewer.read_config(box.root / reviewer.PROFILE_FILE)
     lines.insert(-1, f"reviewer   {reviewer.describe(reader)}")
+    rules = doctrine.digest(box.root)
+    lines.insert(
+        -1,
+        "rules      "
+        + (f"{rules[:12]}  persona/RULES.md" if rules is not None else "no rules file"),
+    )
     lines.insert(-1, f"contracts  {contradiction.describe(comparison)}")
     lines.insert(-1, f"frame      {frame.standing(box).line()}")
     lines.insert(-1, f"rails      {rails.standing(box).line()}")

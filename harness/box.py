@@ -35,6 +35,9 @@ BOX_DIRS = (
 PROFILE_TEMPLATE = Path(__file__).with_name("profiles") / "augustus.md"
 """The agent's starting profile: copied into the box, then edited there, not here."""
 
+RULES_TEMPLATE = Path(__file__).with_name("profiles") / "rules.md"
+"""The box's rules of orchestration: the path of the work, copied in and edited in the box."""
+
 ARCHITECT_TEMPLATE = Path(__file__).with_name("profiles") / "aurelius.md"
 """The architect's starting profile: the second voice in the box, edited there like the first."""
 
@@ -233,6 +236,9 @@ def new_box(
     )
     (root / "persona" / "AURELIUS.md").write_text(
         ARCHITECT_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (root / "persona" / "RULES.md").write_text(
+        RULES_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
     )
     box.file.write_text(render_box(box), encoding="utf-8")
     box.compose.write_text(render_compose(), encoding="utf-8")

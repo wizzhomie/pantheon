@@ -32,7 +32,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import box as boxes
-from . import desk
+from . import desk, doctrine
 
 SERVICE = "augustus"
 PROJECT_PREFIX = "pantheon-"
@@ -300,6 +300,9 @@ def _prepare(box: boxes.Box) -> None:
     # The desk and the skill that explains it: the agent's hands must exist before it wakes.
     desk.ensure(box)
     desk.install_skill(box)
+    # The rules of orchestration are what the agent reads as conventions, and they are refreshed
+    # on every `up`: a stale mirror is a rule the box stopped following without saying so.
+    doctrine.mirror(box.root)
     soul = box.root / "persona" / "SOUL.md"
     target = home / "SOUL.md"
     if soul.is_file() and not target.exists():

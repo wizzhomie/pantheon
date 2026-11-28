@@ -30,6 +30,7 @@ from . import (
     contour,
     contradiction,
     debt,
+    doctrine,
     executor,
     frame,
     rails,
@@ -4449,6 +4450,9 @@ def event(
         "reason": detail,
         "links": list(links),
     }
+    rules = doctrine.digest(box_root)
+    if rules is not None:
+        entry["rules"] = rules
     if data is not None:
         entry["data"] = data
     with path.open("a", encoding="utf-8") as handle:
