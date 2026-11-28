@@ -216,7 +216,7 @@ def ask(
         ) from error
     except (OSError, subprocess.SubprocessError) as error:
         raise boxes.HarnessError(f"cannot reach the box's agent: {error}") from error
-    answer = _result_text(done.stdout)
+    answer = result_text(done.stdout)
     if answer is None:
         detail = (done.stderr or "").strip().splitlines()[-1:] or ["no message"]
         raise boxes.HarnessError(f"the {role} answered nothing: {detail[0][:300]}")
@@ -227,7 +227,7 @@ def ask(
         session=session,
         report=parse_report(answer),
         answer=answer,
-        tokens=_result_tokens(done.stdout),
+        tokens=result_tokens(done.stdout),
         seconds=_result_seconds(done.stdout),
         brief_chars=len(prompt),
         notes=notes(box, role, task),
@@ -236,7 +236,7 @@ def ask(
     return _save(report)
 
 
-def _result_text(stdout: str) -> str | None:
+def result_text(stdout: str) -> str | None:
     """The last ``result`` event of a stream-json turn, or ``None`` when there was none."""
     found: str | None = None
     for line in stdout.splitlines():
@@ -254,7 +254,7 @@ def _result_text(stdout: str) -> str | None:
     return found
 
 
-def _result_tokens(stdout: str) -> dict[str, int]:
+def result_tokens(stdout: str) -> dict[str, int]:
     for line in stdout.splitlines():
         line = line.strip()
         if not line.startswith("{"):

@@ -1,0 +1,16 @@
+[Unit]
+Description=DSH connector: the window's hermes-* models answered by the box's own agent
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/pantheon
+Environment=PYTHONPATH=/home/ubuntu/pantheon
+ExecStart=/usr/bin/python3 -m harness connector dsh docflow --host 127.0.0.1 --port 8788
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

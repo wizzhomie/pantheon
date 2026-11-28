@@ -43,6 +43,7 @@ from . import (
     spec,
     study,
 )
+from connectors.dsh_hermes import bridge
 from . import box as boxes
 from . import (
     desk as desk_module,
@@ -678,6 +679,29 @@ def _parser() -> argparse.ArgumentParser:
     desk.add_argument("--watch", action="store_true", help="keep reading, one sweep every 3 s")
     desk.add_argument("--json", action="store_true", help="the receipts as one object")
     desk.set_defaults(handler=_desk)
+
+    connector = commands.add_parser(
+        "connector",
+        help="serve one surface's connector: somebody else's window, the box's own agent",
+        description=(
+            "A connector is how a surface meets a box (see connectors/README.md). `dsh` serves the "
+            "DeepSeek Harness window: two model names answer from the box's Hermes sessions and every "
+            "other request goes upstream untouched."
+        ),
+    )
+    connector_actions = connector.add_subparsers(
+        dest="connector_action", required=True, metavar="surface"
+    )
+    connector_dsh = connector_actions.add_parser("dsh", help="serve the DeepSeek Harness connector")
+    connector_dsh.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    connector_dsh.add_argument("--host", default="127.0.0.1", help="address to bind (default: localhost)")
+    connector_dsh.add_argument("--port", type=int, default=8788, help="port to bind (default: 8788)")
+    connector_dsh.add_argument(
+        "--upstream",
+        default="https://api.deepseek.com/anthropic",
+        help="provider for every request the connector does not claim",
+    )
+    connector_dsh.set_defaults(handler=_connector_dsh)
 
     role = commands.add_parser(
         "role",
@@ -1820,6 +1844,13 @@ def _list(args: argparse.Namespace, root: Path) -> int:
         return 0
     for box in found:
         print(f"{box.name:<20} {box.project}  created {box.created}")
+    return 0
+
+
+def _connector_dsh(args: argparse.Namespace, root: Path) -> int:
+    """Serve the DSH window's model endpoint, backed by the box's own agent sessions."""
+    box = boxes.find_box(root, args.name, Path.cwd())
+    bridge.serve(box, args.host, args.port, args.upstream)
     return 0
 
 
