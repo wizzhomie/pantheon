@@ -113,3 +113,22 @@ def test_the_connector_names_the_box_it_serves(tmp_path: Path) -> None:
 def test_the_catalog_names_are_the_ones_the_window_will_show() -> None:
     assert set(bridge.TARGETS) == {"hermes-orchestrator", "hermes-architect"}
     assert json.dumps(sorted(bridge.TARGETS)) .startswith('["hermes-architect"')
+
+
+def test_the_relay_never_asks_for_gzip_and_never_relabels_a_body() -> None:
+    # Two real failures, now two rules: the first cost a 404, the second a closed stream.
+    forward = bridge.forward_headers(
+        {"accept-encoding": "gzip", "Host": "127.0.0.1:8788", "authorization": "Bearer k"}
+    )
+    assert forward == {"authorization": "Bearer k"}
+    reply = bridge.reply_headers(
+        {"content-encoding": "gzip", "connection": "keep-alive", "content-type": "text/event-stream"}
+    )
+    assert reply == {"content-type": "text/event-stream"}
+
+
+def test_a_path_with_the_windows_prefix_is_still_ours() -> None:
+    # The window mounts the provider under `/anthropic`; the connector claims the suffix, because both
+    # `baseURL = http://127.0.0.1:8788` and `.../anthropic` must reach the agent, not the provider.
+    for path in ("/v1/messages", "/anthropic/v1/messages", "/v1/messages/"):
+        assert path.rstrip("/").endswith(bridge.MESSAGES), path

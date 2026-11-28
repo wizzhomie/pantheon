@@ -54,6 +54,32 @@ TARGETS: dict[str, Target] = {
 """The model names the window offers. Everything else in the catalog is the provider's business."""
 
 
+FORWARD_DROP = frozenset({"host", "accept-encoding"})
+"""Headers never forwarded upstream.
+
+``accept-encoding`` is the second half of a bug that cost two failed runs: the connector used to pass it
+through, the provider answered gzip, and the reply came back with a body the window read as text — the
+stream parser called it closed. Not asking for compression keeps the answer plain and the promise honest.
+``host`` belongs to the provider, not to the window we are relaying for."""
+
+REPLY_DROP = frozenset({"transfer-encoding", "connection", "content-encoding"})
+"""Headers never returned to the window.
+
+The body we hand back is always plain bytes with an explicit ``content-length``; a relayed
+``content-encoding`` or ``transfer-encoding`` would describe a body we are not sending, and a relayed
+``connection`` would fight the one the server decides."""
+
+
+def forward_headers(headers: dict[str, str]) -> dict[str, str]:
+    """What goes upstream: everything except the two headers that break the relay."""
+    return {key: value for key, value in headers.items() if key.lower() not in FORWARD_DROP}
+
+
+def reply_headers(headers: dict[str, str]) -> dict[str, str]:
+    """What goes back to the window: everything except headers that describe a different body."""
+    return {key: value for key, value in headers.items() if key.lower() not in REPLY_DROP}
+
+
 def target(model: object) -> Target | None:
     """The box session that answers this model, or ``None`` when it is not ours."""
     return TARGETS.get(model) if isinstance(model, str) else None
@@ -237,11 +263,7 @@ class Bridge:
         self, method: str, path: str, headers: dict[str, str], body: bytes
     ) -> tuple[int, dict[str, str], bytes]:
         """Forward as-is, so the rest of the window keeps working (the connector holds no key)."""
-        clean = {
-            key: value
-            for key, value in headers.items()
-            if key.lower() not in {"host", "accept-encoding"}
-        }
+        clean = forward_headers(headers)
         request = urllib.request.Request(
             self.upstream_url(path), data=body if method != "GET" else None, headers=clean, method=method
         )
@@ -317,9 +339,7 @@ def handler(bridge: Bridge) -> type[BaseHTTPRequestHandler]:
         def _send(self, result: tuple[int, dict[str, str], bytes]) -> None:
             status, headers, payload = result
             self.send_response(status)
-            for key, value in headers.items():
-                if key.lower() in {"transfer-encoding", "connection", "content-encoding"}:
-                    continue
+            for key, value in reply_headers(headers).items():
                 self.send_header(key, value)
             self.send_header("content-length", str(len(payload)))
             self.end_headers()
