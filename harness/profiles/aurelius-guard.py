@@ -34,6 +34,10 @@ WRITE_TOOLS = {
 # Исполнение и оболочка: архитектору не нужны вовсе, но если вернут — замок держит.
 SHELL_TOOLS = {"terminal", "bash", "shell", "execute_code", "run_command"}
 
+# Разведчику нужно запускать проверки: его хук вызывается с этим флагом. Права на запись это не
+# расширяет — только на исполнение, и только у роли, которая без него не работает.
+ALLOW_SHELL = "--allow-shell" in sys.argv[1:]
+
 
 def paths_in(value: object, found: list[str]) -> None:
     """Every path-looking string in the tool input, however deeply nested."""
@@ -78,7 +82,7 @@ def main() -> None:
     except (json.JSONDecodeError, UnicodeDecodeError):
         sys.exit(0)
     tool = str(payload.get("tool_name") or "")
-    if tool in SHELL_TOOLS:
+    if tool in SHELL_TOOLS and not ALLOW_SHELL:
         deny(
             "Аврелий не исполняет команд: чтение и разбор — его работа, запуск — Августа (D67).",
             tool,

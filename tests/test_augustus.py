@@ -618,6 +618,37 @@ def test_a_hotfix_refuses_a_pattern_instead_of_exact_files(
     assert "state      refused" in out and "exact files" in out
 
 
+def test_a_hotfix_refuses_a_budget_that_belongs_to_a_bigger_lane(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _project, box = make_box(tmp_path)
+    task = write_task(
+        tmp_path,
+        TASK.replace('kind = "bugfix"', 'kind = "hotfix"')
+        .replace('paths = ["src/**"]', 'paths = ["src/app.py"]')
+        + "[budget]\nmax_cents = 50\n",
+    )
+    assert main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)]) == 1
+    out = capsys.readouterr().out
+    assert "state      refused" in out
+    assert "not a hotfix" in out and "50" in out
+
+
+def test_a_hotfix_inside_its_ceiling_is_not_refused_for_the_budget(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _project, box = make_box(tmp_path)
+    task = write_task(
+        tmp_path,
+        TASK.replace('kind = "bugfix"', 'kind = "hotfix"')
+        .replace('paths = ["src/**"]', 'paths = ["src/app.py"]')
+        + "[budget]\nmax_cents = 3\nmax_seconds = 120\n",
+    )
+    main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)])
+    out = capsys.readouterr().out
+    assert "a hotfix stays inside" not in out
+
+
 @requires_trajan
 def test_a_hotfix_with_exact_files_is_closed_like_any_task(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]

@@ -560,6 +560,27 @@ def routes_for(
     return {**table, task.kind: ("run", *table[task.kind])}
 
 
+HOTFIX_CEILING = {"max_cents": 5, "max_seconds": 300, "max_read_chars": 60_000}
+"""What a hotfix may spend, per key of its budget: the lane exists to be cheap and unread.
+
+The numbers are a ceiling, not a target. A change that needs more money, more time or a look at the
+tree is not a hotfix — it is a bugfix or a feature, and it goes through its own contract (ADR-071)."""
+
+
+def _hotfix_ceiling_breach(task: Task) -> str | None:
+    """The first budget key a hotfix asks past its ceiling, or ``None``."""
+    for key in ("max_cents", "max_seconds", "max_read_chars"):
+        declared = task.budget.get(key)
+        ceiling = HOTFIX_CEILING[key]
+        if declared is not None and declared > ceiling:
+            return (
+                f"a hotfix stays inside {ceiling} {key.removeprefix('max_')}, but this one asks "
+                f"for {declared}: that is a bugfix or a feature, not a hotfix — it needs its own "
+                "contract and its own lane"
+            )
+    return None
+
+
 def _is_pattern(path: str) -> bool:
     """Whether a declared path is a pattern; the hotfix lane names exact files instead."""
     return any(char in path for char in "*?[")
@@ -585,6 +606,10 @@ def refusal(
                 f"a hotfix names exact files, not patterns ({pattern!r}): a pattern reads the "
                 "whole tree, which is the cost the hotfix lane exists to avoid"
             )
+    if task.kind == "hotfix":
+        breach = _hotfix_ceiling_breach(task)
+        if breach is not None:
+            return breach
     if not route(task, routes):
         return f"no route for kind {task.kind!r}; known kinds: {', '.join(sorted(routes))}"
     if task.role == "architect" and task.kind != "architecture":

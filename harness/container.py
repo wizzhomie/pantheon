@@ -344,19 +344,66 @@ def _prepare(box: boxes.Box) -> None:
             key,
             value,
         )
-    _prepare_architect(box)
+    _prepare_roles(box)
     secret = _model_key_from_env()
     if secret is not None:
         _write_secret(box, secret)
 
 
-def _prepare_architect(box: boxes.Box) -> None:
-    """Give the architect his own home, once: a named profile with his own soul.
+@dataclass(frozen=True, slots=True)
+class Role:
+    """Another voice in the box: his own Hermes profile, his own soul, his own rights.
 
-    The profile is created only when its ``SOUL.md`` is missing, so an owner's edit is never
-    overwritten and a recreated container does not reset the architect's memory.
+    One Hermes home carries one ``SOUL.md``, so a role that must speak for himself needs a profile
+    (ADR-066) and, when his role is read-only, a lock that is a mechanism rather than a promise
+    (ADR-067). ``shell`` says whether the role may run commands at all: the reproducer must, the
+    architect and the censor must not.
     """
-    home = box.root / "cella" / "profiles" / ARCHITECT_PROFILE
+
+    name: str
+    soul: str
+    template: str
+    description: str
+    shell: bool
+
+
+ROLES = (
+    Role(ARCHITECT_PROFILE, ARCHITECT_SOUL, "aurelius.md", ARCHITECT_DESCRIPTION, shell=False),
+    Role(
+        "explorator",
+        "EXPLORATOR.md",
+        "explorator.md",
+        "Разведчик и репродьюсер коробки: воспроизводит поломку, пишет красную до правки проверку и "
+        "отчёт о причине; ничего не чинит.",
+        shell=True,
+    ),
+    Role(
+        "censor",
+        "CENSOR.md",
+        "censor.md",
+        "Цензор коробки: сверяет правку с отчётом и контрактом, ничего не правит и не запускает.",
+        shell=False,
+    ),
+)
+"""The box's named subagents. The names are the ones the rules use (ADR-069, ADR-070)."""
+
+ROLE_TOOLSETS_OFF = ("delegation", "cronjob", "image_gen", "computer_use")
+"""What no box role has any use for: none of them spawns work or drives a desktop."""
+SHELL_TOOLSETS = ("terminal", "code_execution")
+"""The toolsets a read-only role must not have at all, whatever the hook says."""
+GUARD_FLAG = "--allow-shell"
+"""Given to the guard only for a role that has to run commands (the reproducer)."""
+
+
+def _prepare_roles(box: boxes.Box) -> None:
+    """Give every named role his own home, once: a profile, a soul, and the rights the role needs."""
+    for role in ROLES:
+        _prepare_role(box, role)
+
+
+def _prepare_role(box: boxes.Box, role: Role) -> None:
+    """One role: create the profile when it has no soul yet, then re-assert the lock every ``up``."""
+    home = box.root / "cella" / "profiles" / role.name
     if not (home / "SOUL.md").is_file():
         _compose(
             box,
@@ -368,16 +415,16 @@ def _prepare_architect(box: boxes.Box) -> None:
             HERMES,
             "profile",
             "create",
-            ARCHITECT_PROFILE,
+            role.name,
             "--description",
-            ARCHITECT_DESCRIPTION,
+            role.description,
         )
-        soul = box.root / "persona" / ARCHITECT_SOUL
+        soul = box.root / "persona" / role.soul
         if not soul.is_file():
-            soul = REPO / "harness" / "profiles" / "aurelius.md"
+            soul = REPO / "harness" / "profiles" / role.template
         home.mkdir(parents=True, exist_ok=True)
         (home / "SOUL.md").write_text(soul.read_text(encoding="utf-8"), encoding="utf-8")
-    _lock_architect(box, home)
+    _lock_role(box, role, home)
     # The same approvals as the launch profile, for the same reason (ADR-064): nobody is at
     # the other end of a `-q` turn, so a flagged action must not come back as "blocked".
     for key, value in APPROVALS:
@@ -390,7 +437,7 @@ def _prepare_architect(box: boxes.Box) -> None:
             SERVICE,
             HERMES,
             "--profile",
-            ARCHITECT_PROFILE,
+            role.name,
             "config",
             "set",
             key,
@@ -398,7 +445,7 @@ def _prepare_architect(box: boxes.Box) -> None:
         )
 
 
-def _lock_architect(box: boxes.Box, home: Path) -> None:
+def _lock_role(box: boxes.Box, role: Role, home: Path) -> None:
     """Write the lock, not the promise: the guard script, the hook that fires it, narrow toolsets.
 
     The script is refreshed on every ``up`` (it is code, not the owner's text); the hook entry is
@@ -412,11 +459,14 @@ def _lock_architect(box: boxes.Box, home: Path) -> None:
     config = home / "config.yaml"
     text = config.read_text(encoding="utf-8") if config.is_file() else ""
     if "pre_tool_call" not in text:
+        command = f"{ARCHITECT_PYTHON} {STATE_MOUNT}/profiles/{role.name}/hooks/{ARCHITECT_GUARD}"
+        if role.shell:
+            command += f" {GUARD_FLAG}"
         block = ARCHITECT_HOOK.format(
             lead="\n" if text and not text.endswith("\n") else "",
             matcher=ARCHITECT_MATCHER,
-            python=ARCHITECT_PYTHON,
-            guard=f"{STATE_MOUNT}/profiles/{ARCHITECT_PROFILE}/hooks/{ARCHITECT_GUARD}",
+            python=command.split(" ", 1)[0],
+            guard=command.split(" ", 1)[1],
         )
         config.parent.mkdir(parents=True, exist_ok=True)
         with config.open("a", encoding="utf-8") as stream:
@@ -433,12 +483,13 @@ def _lock_architect(box: boxes.Box, home: Path) -> None:
             SERVICE,
             HERMES,
             "--profile",
-            ARCHITECT_PROFILE,
+            role.name,
             "config",
             "set",
             "hooks_auto_accept",
             "true",
         )
+    off = ROLE_TOOLSETS_OFF if role.shell else (*SHELL_TOOLSETS, *ROLE_TOOLSETS_OFF)
     _compose(
         box,
         "run",
@@ -448,10 +499,10 @@ def _lock_architect(box: boxes.Box, home: Path) -> None:
         SERVICE,
         HERMES,
         "--profile",
-        ARCHITECT_PROFILE,
+        role.name,
         "tools",
         "disable",
-        *ARCHITECT_TOOLSETS_OFF,
+        *off,
     )
 
 

@@ -220,6 +220,34 @@ def test_up_gives_the_architect_his_own_home_once(
     assert again.count("profile create aurelius") == 1
 
 
+def test_every_named_role_has_his_own_home_and_his_own_rights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_DOCKER_RUNNING", "1")
+    monkeypatch.setenv("FAKE_DOCKER_AGENT", "  Gateway:      ✓ running\n")
+    box = make_box(tmp_path)
+    container.up(box, IMAGE)
+    log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    for role in ("aurelius", "explorator", "censor"):
+        home = box.root / "cella" / "profiles" / role
+        assert (home / "SOUL.md").is_file(), role
+        assert (home / "hooks" / "guard-write.py").is_file(), role
+    assert "Explorator" in (box.root / "persona" / "EXPLORATOR.md").read_text()
+    assert "Censor" in (box.root / "persona" / "CENSOR.md").read_text()
+    # The reproducer must run commands; the other two must not have the shell at all.
+    explorator = [line for line in log.splitlines() if "profile explorator tools disable" in line]
+    assert explorator and "terminal" not in explorator[0].split(), explorator
+    assert "--allow-shell" in (
+        box.root / "cella" / "profiles" / "explorator" / "config.yaml"
+    ).read_text()
+    for role in ("aurelius", "censor"):
+        line = [ln for ln in log.splitlines() if f"profile {role} tools disable" in ln]
+        assert line and "terminal" in line[0].split(), line
+        assert "--allow-shell" not in (
+            box.root / "cella" / "profiles" / role / "config.yaml"
+        ).read_text()
+
+
 def test_the_architect_has_a_lock_not_a_promise(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

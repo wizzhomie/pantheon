@@ -38,6 +38,13 @@ PROFILE_TEMPLATE = Path(__file__).with_name("profiles") / "augustus.md"
 RULES_TEMPLATE = Path(__file__).with_name("profiles") / "rules.md"
 """The box's rules of orchestration: the path of the work, copied in and edited in the box."""
 
+SUBAGENT_TEMPLATES = {
+    "EXPLORATOR.md": "explorator.md",
+    "CENSOR.md": "censor.md",
+}
+"""The box's named subagents, seeded like the two voices: the owner edits them in the box."""
+"""The box's rules of orchestration: the path of the work, copied in and edited in the box."""
+
 ARCHITECT_TEMPLATE = Path(__file__).with_name("profiles") / "aurelius.md"
 """The architect's starting profile: the second voice in the box, edited there like the first."""
 
@@ -240,6 +247,11 @@ def new_box(
     (root / "persona" / "RULES.md").write_text(
         RULES_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
     )
+    for target, source in SUBAGENT_TEMPLATES.items():
+        (root / "persona" / target).write_text(
+            (Path(__file__).with_name("profiles") / source).read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
     box.file.write_text(render_box(box), encoding="utf-8")
     box.compose.write_text(render_compose(), encoding="utf-8")
     return box
