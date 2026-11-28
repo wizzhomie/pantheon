@@ -55,6 +55,19 @@ DOCKER_ENV = "PANTHEON_DOCKER"
 HERMES = "/opt/hermes/.venv/bin/hermes"
 AGENT_MODEL = "deepseek-flash"
 AGENT_PROVIDER = "deepseek"
+COMPRESSION = (
+    ("compression.threshold", "0.30"),
+    ("compression.threshold_tokens", "150000"),
+    ("compression.target_ratio", "0.15"),
+)
+"""When Hermes compresses its own transcript, and how much it keeps afterwards.
+
+The owner's rule for long work: compress near a third of the window occupied, not at half. A threshold
+of 0.30 does that by ratio; ``threshold_tokens`` is the absolute cap, because a third of a million-token
+window is still three hundred thousand tokens paid on every turn. ``target_ratio`` 0.15 keeps a smaller
+verbatim tail, so the turn after compression costs less than the turn before it. Hermes summaries the
+middle itself with a cheap model and protects the first and last turns — the rules travel with the
+prompt and survive."""
 APPROVALS = (
     ("approvals.single_query_mode", "approve"),
     ("approvals.unattended_mode", "approve"),
@@ -330,6 +343,20 @@ def _prepare(box: boxes.Box) -> None:
                 key,
                 value,
             )
+    for key, value in COMPRESSION:
+        _compose(
+            box,
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            SERVICE,
+            HERMES,
+            "config",
+            "set",
+            key,
+            value,
+        )
     for key, value in APPROVALS:
         _compose(
             box,

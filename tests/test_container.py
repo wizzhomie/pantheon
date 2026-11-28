@@ -183,6 +183,8 @@ def test_up_seeds_the_agent_home_once(tmp_path: Path, monkeypatch: pytest.Monkey
     # still belongs to the caller because compose carries HERMES_UID/HERMES_GID and the
     # image remaps what it writes. A `-u` here is the old attempt at the same thing.
     assert "run --rm --no-deps -T augustus" in log
+    assert "config set compression.threshold 0.3" in log
+    assert "config set compression.threshold_tokens 150000" in log
     seeds = [line for line in log.splitlines() if "config set" in line]
     assert seeds and all(" -u " not in line for line in seeds), seeds
     assert f"HERMES_UID={os.getuid()}" in (box.root / "compose.yaml").read_text(encoding="utf-8")
