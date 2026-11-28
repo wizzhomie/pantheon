@@ -316,8 +316,30 @@ def test_the_bridge_asks_the_agent_in_the_box(
     assert argv[:3] == ["docker", "exec", "-u"]
     assert "pantheon-project-augustus-1" in argv
     joined = " ".join(argv)
-    assert "/opt/hermes/.venv/bin/hermes chat -Q --format stream-json" in joined
+    # The architect speaks from his own home: one Hermes home carries one SOUL.md, and in the
+    # shared one he introduced himself as the orchestrator (ADR-066).
+    assert "/opt/hermes/.venv/bin/hermes --profile aurelius chat -Q --format stream-json" in joined
     assert "-c pantheon-architect --create-if-missing -q что дальше?" in joined
+
+
+def test_the_orchestrator_stays_the_boxs_own_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    seen: dict[str, Any] = {}
+
+    def fake_run(argv: list[str], **kwargs: Any) -> Any:
+        seen["argv"] = argv
+        line = json.dumps({"type": "result", "session_id": "local-1", "text": "готово"})
+        return subprocess.CompletedProcess(argv, 0, stdout=line + "\n", stderr="")
+
+    monkeypatch.setattr(agent, "available", lambda item: True)
+    monkeypatch.setattr(container, "docker_prefix", lambda: ("docker",))
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    agent.ask(box, "orchestrator", "привет")
+    joined = " ".join(seen["argv"])
+    assert "--profile" not in joined
+    assert "/opt/hermes/.venv/bin/hermes chat -Q" in joined
 
 
 FRAME = """\

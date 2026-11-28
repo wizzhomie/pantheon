@@ -66,6 +66,15 @@ container: the image's default denies flagged actions there, which turned ``exec
 tool that answers "blocked" instead of running. The owner's rule (ADR-062) is that the agent has no
 ceilings except secrets, and a secret is still asked for by the agent itself, not by this gate.
 ``up`` sets both keys, so a recreated container is not a new, quieter agent."""
+ARCHITECT_PROFILE = "aurelius"
+"""The architect's own home inside the box: a second soul, second memory, second session store.
+
+Hermes reads one ``SOUL.md`` per home, so two roles in one home both say "I am Augustus" — the
+architect introduced himself as the orchestrator, which was correct for the files and wrong for the
+box. A named profile carries its own soul, memory and sessions while using the launch profile's model
+and key (ADR-066)."""
+ARCHITECT_DESCRIPTION = "Архитектор коробки: рамка, план и дыры в плане; код не пишет, вердикт считает код."
+ARCHITECT_SOUL = "AURELIUS.md"
 MODEL_KEY_ENV = "DEEPSEEK_API_KEY"
 """How Hermes names the key; ``PANTHEON_MODEL_KEY`` is mapped onto it when ``up`` runs."""
 STARTUP_SECONDS = 45
@@ -303,9 +312,57 @@ def _prepare(box: boxes.Box) -> None:
             key,
             value,
         )
+    _prepare_architect(box)
     secret = _model_key_from_env()
     if secret is not None:
         _write_secret(box, secret)
+
+
+def _prepare_architect(box: boxes.Box) -> None:
+    """Give the architect his own home, once: a named profile with his own soul.
+
+    The profile is created only when its ``SOUL.md`` is missing, so an owner's edit is never
+    overwritten and a recreated container does not reset the architect's memory.
+    """
+    home = box.root / "cella" / "profiles" / ARCHITECT_PROFILE
+    if not (home / "SOUL.md").is_file():
+        _compose(
+            box,
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            SERVICE,
+            HERMES,
+            "profile",
+            "create",
+            ARCHITECT_PROFILE,
+            "--description",
+            ARCHITECT_DESCRIPTION,
+        )
+        soul = box.root / "persona" / ARCHITECT_SOUL
+        if not soul.is_file():
+            soul = REPO / "harness" / "profiles" / "aurelius.md"
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "SOUL.md").write_text(soul.read_text(encoding="utf-8"), encoding="utf-8")
+    # The same approvals as the launch profile, for the same reason (ADR-064): nobody is at
+    # the other end of a `-q` turn, so a flagged action must not come back as "blocked".
+    for key, value in APPROVALS:
+        _compose(
+            box,
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            SERVICE,
+            HERMES,
+            "--profile",
+            ARCHITECT_PROFILE,
+            "config",
+            "set",
+            key,
+            value,
+        )
 
 
 def _model_key_from_env() -> str | None:

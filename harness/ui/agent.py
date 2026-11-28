@@ -30,8 +30,15 @@ TIMEOUT_SECONDS = 900.0
 """An agent turn is work, not a request: it may read, run checks and spawn subagents. The
 ceiling is the page's patience, not a policy — a turn that outlives it keeps running in the box."""
 
-SESSIONS = {"orchestrator": "pantheon-orchestrator", "architect": "pantheon-architect"}
-"""One named session per role, created on first use: the agent's own memory of that conversation."""
+SESSIONS = {
+    "orchestrator": ("", "pantheon-orchestrator"),
+    "architect": (container.ARCHITECT_PROFILE, "pantheon-architect"),
+}
+"""One named session per role, created on first use: the agent's own memory of that conversation.
+
+The architect speaks from his own home (a Hermes profile with its own SOUL.md and memory), because
+one home carries one soul: in the shared home he introduced himself as the orchestrator (ADR-066).
+The empty profile means the launch profile — the orchestrator is the box's own agent."""
 
 NOISE = ("install out of sync", "Could not back up")
 """Lines the image prints about itself, not about the answer: never quoted as a refusal."""
@@ -60,6 +67,11 @@ def name(box: boxes.Box) -> str:
     return f"{container.project_name(box)}-{container.SERVICE}-1"
 
 
+def profile(name: str) -> list[str]:
+    """The launch profile is the box's own agent: only a named role says ``--profile``."""
+    return ["--profile", name] if name else []
+
+
 def available(box: boxes.Box) -> bool:
     """Whether the box's agent is up and can be asked at all."""
     try:
@@ -70,8 +82,8 @@ def available(box: boxes.Box) -> bool:
 
 def ask(box: boxes.Box, role: str, text: str, *, timeout: float = TIMEOUT_SECONDS) -> Answer:
     """One turn in the role's session, or the reason it did not happen."""
-    session = SESSIONS.get(role)
-    if session is None:
+    chosen = SESSIONS.get(role)
+    if chosen is None:
         raise boxes.HarnessError(
             f"no agent session for role {role!r}; the two are " + ", ".join(sorted(SESSIONS))
         )
@@ -89,12 +101,13 @@ def ask(box: boxes.Box, role: str, text: str, *, timeout: float = TIMEOUT_SECOND
         WORKDIR,
         name(box),
         HERMES,
+        *profile(chosen[0]),
         "chat",
         "-Q",
         "--format",
         "stream-json",
         "-c",
-        session,
+        chosen[1],
         "--create-if-missing",
         "-q",
         text,

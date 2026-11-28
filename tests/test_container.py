@@ -167,6 +167,9 @@ def test_the_box_carries_its_agent_profile(tmp_path: Path) -> None:
     soul = box.root / "persona" / "SOUL.md"
     assert soul.is_file()
     assert "Август" in soul.read_text()
+    architect = box.root / "persona" / "AURELIUS.md"
+    assert architect.is_file()
+    assert "Аврелий" in architect.read_text()
 
 
 def test_up_seeds_the_agent_home_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -193,6 +196,28 @@ def test_up_seeds_the_agent_home_once(tmp_path: Path, monkeypatch: pytest.Monkey
     # recreated container must not come back quieter than the owner asked for.
     again = (tmp_path / "docker.log").read_text(encoding="utf-8").count("config set model.")
     assert again == model_sets
+
+
+def test_up_gives_the_architect_his_own_home_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_DOCKER_RUNNING", "1")
+    monkeypatch.setenv("FAKE_DOCKER_AGENT", "  Gateway:      ✓ running\n")
+    box = make_box(tmp_path)
+    container.up(box, IMAGE)
+    soul = box.root / "cella" / "profiles" / "aurelius" / "SOUL.md"
+    assert soul.is_file()
+    assert "Аврелий" in soul.read_text()
+    log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert "profile create aurelius" in log
+    # The architect's home gets the same approvals as the box's own agent (ADR-064, ADR-066).
+    assert "--profile aurelius config set approvals.single_query_mode approve" in log
+    soul.write_text("edited by the owner", encoding="utf-8")
+    (box.root / "cella" / "config.yaml").write_text("model: fake\n", encoding="utf-8")
+    container.up(box, IMAGE)
+    assert soul.read_text() == "edited by the owner"
+    again = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert again.count("profile create aurelius") == 1
 
 
 def test_a_container_without_an_answering_agent_is_not_called_working(
