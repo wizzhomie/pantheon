@@ -220,6 +220,32 @@ def test_up_gives_the_architect_his_own_home_once(
     assert again.count("profile create aurelius") == 1
 
 
+def test_the_architect_has_a_lock_not_a_promise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_DOCKER_RUNNING", "1")
+    monkeypatch.setenv("FAKE_DOCKER_AGENT", "  Gateway:      ✓ running\n")
+    box = make_box(tmp_path)
+    container.up(box, IMAGE)
+    home = box.root / "cella" / "profiles" / "aurelius"
+    guard = home / "hooks" / "guard-write.py"
+    assert guard.is_file()
+    assert "не пишет вне своего дома" in guard.read_text()
+    config = home / "config.yaml"
+    text = config.read_text(encoding="utf-8")
+    assert "pre_tool_call" in text and "guard-write.py" in text
+    assert "hooks_auto_accept: true" in text
+    log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert "--profile aurelius tools disable terminal code_execution" in log
+    # The web stays his: he looks things up while the architecture is discussed.
+    disabled = [line.split() for line in log.splitlines() if "tools disable" in line]
+    assert disabled
+    assert "web" not in disabled[0] and "file" not in disabled[0], disabled
+    container.up(box, IMAGE)
+    again = config.read_text(encoding="utf-8")
+    assert again.count("pre_tool_call") == 1
+
+
 def test_a_container_without_an_answering_agent_is_not_called_working(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

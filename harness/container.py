@@ -75,6 +75,35 @@ box. A named profile carries its own soul, memory and sessions while using the l
 and key (ADR-066)."""
 ARCHITECT_DESCRIPTION = "Архитектор коробки: рамка, план и дыры в плане; код не пишет, вердикт считает код."
 ARCHITECT_SOUL = "AURELIUS.md"
+ARCHITECT_GUARD = "guard-write.py"
+"""The architect's own lock, shipped with the harness and copied into his home on every ``up``.
+
+Its role is read-only by text; this is the same rule as a mechanism. A ``pre_tool_call`` hook blocks
+writes outside his home and any shell, and every refused attempt is appended to
+``hooks/denied.jsonl`` — that journal is the metric the rehearsal reads."""
+ARCHITECT_HOOK = """{lead}hooks_auto_accept: true
+hooks:
+  pre_tool_call:
+    - matcher: "{matcher}"
+      command: "{python} {guard}"
+      timeout: 10
+"""
+ARCHITECT_MATCHER = (
+    "write_file|patch|apply_patch|edit_file|str_replace|multi_edit|create_file"
+    "|terminal|bash|shell|execute_code|run_command"
+)
+"""Tools the architect must not have. Reads, search, skills, memory and the web are not here: the
+owner wants him looking things up while the architecture is discussed."""
+ARCHITECT_TOOLSETS_OFF = (
+    "terminal",
+    "code_execution",
+    "delegation",
+    "cronjob",
+    "image_gen",
+    "computer_use",
+)
+"""Toolsets he has no use for: the lock must not depend on one hook being first."""
+ARCHITECT_PYTHON = "/opt/hermes/.venv/bin/python3"
 MODEL_KEY_ENV = "DEEPSEEK_API_KEY"
 """How Hermes names the key; ``PANTHEON_MODEL_KEY`` is mapped onto it when ``up`` runs."""
 STARTUP_SECONDS = 45
@@ -345,6 +374,7 @@ def _prepare_architect(box: boxes.Box) -> None:
             soul = REPO / "harness" / "profiles" / "aurelius.md"
         home.mkdir(parents=True, exist_ok=True)
         (home / "SOUL.md").write_text(soul.read_text(encoding="utf-8"), encoding="utf-8")
+    _lock_architect(box, home)
     # The same approvals as the launch profile, for the same reason (ADR-064): nobody is at
     # the other end of a `-q` turn, so a flagged action must not come back as "blocked".
     for key, value in APPROVALS:
@@ -363,6 +393,63 @@ def _prepare_architect(box: boxes.Box) -> None:
             key,
             value,
         )
+
+
+def _lock_architect(box: boxes.Box, home: Path) -> None:
+    """Write the lock, not the promise: the guard script, the hook that fires it, narrow toolsets.
+
+    The script is refreshed on every ``up`` (it is code, not the owner's text); the hook entry is
+    added only when the profile's config has none, so an owner's own hooks are never overwritten.
+    """
+    guard = home / "hooks" / ARCHITECT_GUARD
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    source = REPO / "harness" / "profiles" / "aurelius-guard.py"
+    guard.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    guard.chmod(0o700)
+    config = home / "config.yaml"
+    text = config.read_text(encoding="utf-8") if config.is_file() else ""
+    if "pre_tool_call" not in text:
+        block = ARCHITECT_HOOK.format(
+            lead="\n" if text and not text.endswith("\n") else "",
+            matcher=ARCHITECT_MATCHER,
+            python=ARCHITECT_PYTHON,
+            guard=f"{STATE_MOUNT}/profiles/{ARCHITECT_PROFILE}/hooks/{ARCHITECT_GUARD}",
+        )
+        config.parent.mkdir(parents=True, exist_ok=True)
+        with config.open("a", encoding="utf-8") as stream:
+            stream.write(block)
+        text += block
+    if "hooks_auto_accept" not in text:
+        # Non-interactive turns never see the consent prompt, so the hook must be pre-approved.
+        _compose(
+            box,
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            SERVICE,
+            HERMES,
+            "--profile",
+            ARCHITECT_PROFILE,
+            "config",
+            "set",
+            "hooks_auto_accept",
+            "true",
+        )
+    _compose(
+        box,
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        SERVICE,
+        HERMES,
+        "--profile",
+        ARCHITECT_PROFILE,
+        "tools",
+        "disable",
+        *ARCHITECT_TOOLSETS_OFF,
+    )
 
 
 def _model_key_from_env() -> str | None:
