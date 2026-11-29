@@ -13,6 +13,12 @@ The design rule is **rigid in control, flexible in execution**: a small task may
 call, a complex one needs an agent that reads, runs the check and changes its approach — and both
 answer to the same gate, budget and verdict.
 
+![The box: one project inside three rings](docs/assets/pantheon-01-box.jpg)
+
+*The project sits in the middle. **Caesar** decides who may write where, **Aurelius** asks whether the
+design still holds, **Trajan** asks whether it actually works. **Augustus** conducts the run, the
+executor only proposes a change, and every station leaves a record.*
+
 ## Two ways to run a task
 
 A small task does not need an agent: one bounded call, one diff, one verdict. A complex task does: the
@@ -39,6 +45,11 @@ the base tree and, when a known fix is named, pass on that commit. A reproductio
 green does not describe a live defect, and the preflight says so instead of letting the box spend a
 call and record a failure.
 
+The task's reproduction is the criterion inside the task; a **ruler** sits outside it. After a run the
+same acceptance probe is executed against the resulting tree — the agent never sees it, and a probe
+that fails on a green suite is a false green. Today that probe is run by hand, not by the harness, so
+it is evidence a person gathered, and it is named as such.
+
 Building features is a different scenario and this rule deliberately does not cover it: there is no
 failing defect, the criterion is a specification written before the work and the owner's acceptance.
 Mixing the two would make features invent a defect and repairs accept a green test as proof.
@@ -52,6 +63,12 @@ is visible (command, file, screen), the boundaries (what must not change) and th
 `expected`; the other four points are a `[contract]` table. The contract is frozen with the task, and
 a task without one is not handed on — `dispatch` refuses it before any call: if the criterion cannot be derived — reading the repository is
 allowed for that question only, never for the cause — the owner is asked instead of guessing.
+
+![Life of a task: eight stations, red stops the line](docs/assets/pantheon-02-task.jpg)
+
+*One change, eight stations: contract, preflight, executor, Caesar, Aurelius, Trajan, you, archive.
+A refusal before any model is paid for costs nothing; a red verdict stops the change before it
+reaches the project.*
 
 Acceptance has three marks, not one: the check passed (code), the cause is confirmed (the validator's
 counterexample, which is evidence and not a verdict), the requirement is accepted (the owner). The
@@ -75,7 +92,7 @@ contradiction stops the task before the executor is paid — a reversed decision
 
 | Part | State |
 |---|---|
-| **Trajan** — independent verification (`trajan/`) | **works**, covered by tests and measured on a held-out set: 690 tests, 25 benchmark cases, verdicts computed by code, 3 of 3 planted defects held and 0 of 4 clean changes held on the live run |
+| **Trajan** — independent verification (`trajan/`) | **works**, covered by tests and measured on a held-out set: 693 tests, 25 benchmark cases, verdicts computed by code, 3 of 3 planted defects held and 0 of 4 clean changes held on the live run |
 | **Box** — one project, one directory, one record | **works up to the agent**: `pantheon new` creates the box, `status` describes project, policy and requirements, `verify` runs trajan and keeps the report (a settled verdict about an unchanged tree is reused, with `reused from` in the record), `run` gates a patch by a contract, `dispatch` takes a task through its contours, and `up`/`down` start and stop the box's container — the image pinned by digest, the project mounted read-only, the state writable, 1 GB. The container runs the agent (`gateway run` under the image's own supervisor), and `status` asks it how it is instead of assuming |
 | **Caesar** — execution gates: contracts, permissions, attempts | **works**: `pantheon run` reads `mandata/<id>.contract.toml` and applies a patch only when every path it touches is inside the declared scope; a delete the contract forbids is refused, `.git/` can never be authorised, and the attempt, its paths and the refusal land in the box either way |
 | **Aurelius** — architecture model and deterministic drift check | **works**: `.pantheon/architecture.toml` compiles into one `import-linter` layers contract plus a forbidden contract per rule, and `pantheon arch` runs it. Two models are in the repository (trajan, the harness) and both hold; a third project was checked by hand. Without the tool the answer is `unchecked` with exit 2, never a silent pass |
@@ -92,9 +109,13 @@ contradiction stops the task before the executor is paid — a reversed decision
 | **Flow** — the stream: brief, attempts, queue | **works without a daemon**: `pantheon flow` shows the brief (what is being built and why, serving a milestone the accepted frame declares), the queue of frozen task copies and the feed of attempts; `--enqueue` puts a task down, `--next` runs the oldest through the same dispatch under a lock, `--discard` keeps the reason an approach was abandoned, and `--mark-read` says the verdicts were read. The operator drives `--next`; there is no background worker yet |
 | **Study** — the R&D cycle: question, experiments, numbers | **works for command runs**: a study is `.pantheon/studia/<id>.toml` — one question, when it counts as closed, and experiments with a hypothesis, metrics (unit, direction, threshold, expected number, extraction pattern, aggregate) and runs (command, parameter matrix, repeats, cwd, env, time limit). `pantheon study --run` expands the matrix, runs the commands, pulls the numbers, aggregates them, gives the hypothesis a verdict against the thresholds and follows the declared `on_confirmed` / `on_refuted` table. A run without a number is `failed`, not `refuted`. An experiment cannot declare a change yet, so the code verdict says no gate ran |
 
-The table is the honest status, not a roadmap promise: thirteen rows are running code today, and both
-engines run. The steps engine fixed live defect `c-d11` in one step: 15 498 thinking tokens,
-1.95 cents, a pass by the hidden check. The rails are new: the frame is
+The table is the honest status, not a roadmap promise: sixteen rows are running code today, and both
+engines run. The steps loop now starts from a green tree: before the first paid call the box runs the
+project's own suite and stops on a red one for free, and after every applied step it runs that suite
+again, handing the failing assertion to the next step (ADR-081). The record names the whole bill —
+every paid call in one total, not the price of the last answer (ADR-082). The steps engine fixed live
+defect `c-d11` in one step: 15 498 thinking tokens, 1.95 cents, a pass by the hidden check. The rails
+are new: the frame is
 recorded and accepted, and a task now names the milestone it serves; revisions with a risk note
 are recorded. The flow is new too: a brief, a queue and a feed exist, but no background worker
 drives them yet. The change is still produced as a proposal and applied on the host through
@@ -156,7 +177,6 @@ the system Python. Its tests are the other half of `make check`.
 A project gets its own box — a directory with its own container, its own records (`fasti/`) and its own memory —
 so project context never mixes with another project's, and a box can be tarred up and reopened on
 another machine. Your personal assistant agent stays outside every box and only reads summaries.
-
 ## Why trust the verdict
 
 The verifier does not ask the agent how it went. It runs the project's own checks, reads the change
@@ -171,11 +191,29 @@ itself, and computes one of four answers:
 
 A model may propose findings; it cannot change the verdict. That is the whole point of the project.
 
-Fresh measurements (2026-11-26) name the price of that trust: on five click tasks the box matched a
-bare agent given the same check (5/5) and cost 45% more — about 0.4¢ per task. What it buys is not
-better patches but a guarantee (red never enters the tree), a record (who, what, why, how much) and
-bounds; the archive and the context pack have not paid for themselves yet — see
-[docs/09-evaluation.md](docs/09-evaluation.md).
+![A claim is not evidence](docs/assets/pantheon-03-verdict.jpg)
+
+*"Done. All tests pass" is a claim, checked by nobody; the four answers are computed from evidence the
+box gathered itself. The numbers at the bottom are the 26 November run — 3 of 3 planted defects held,
+0 of 4 clean changes blocked, and the price of that guarantee 45%, about 0.4¢ a task. Later runs put
+the box within a few percent of a bare agent on a correctly scoped repair, and the spread between
+runs is wider than the gap — the price is not the claim.*
+
+Fresh measurements name the price of that trust. On 26 November, five click tasks: the box matched a
+bare agent given the same check (5/5) and cost 45% more — about 0.4¢ a task. On 29 November, the
+dedupe repair with a correctly scoped contract: one step, 4.74¢ and 614 s, the hidden acceptance
+probe 7 of 7, 318 project tests — the bare agent spent 5.13¢ and 657 s on the same task and left no
+commit. On the money trap it was the other way round: bare 1.99¢ against the box's 2.55–5.82¢ over
+three runs. An earlier "+25–27%" turned out to be an undercount — the record named only the last
+call (ADR-082) — so what the box buys is not the price but a guarantee (red never enters the tree), a
+record (who, what, why, how much) and bounds; the archive and the context pack have not paid for
+themselves yet — see [docs/09-evaluation.md](docs/09-evaluation.md).
+
+![Why use it: six things a bare agent does not give you](docs/assets/pantheon-04-why.jpg)
+
+*Rigid in control, flexible in execution: red stays out, the verdict is computed by code, every change
+carries its reason, spend has a ceiling, contexts never mix, and the frame and the final "OK" stay
+the owner's.*
 
 ## Documents
 
