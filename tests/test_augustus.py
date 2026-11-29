@@ -774,7 +774,8 @@ def test_the_readers_may_not_eat_the_change_s_quarter(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A task that declares 8 cents gives the readers 2: a 3-cent reading is recorded as an
-    overrun, and the next reader is skipped so the change keeps the rest."""
+    overrun, and the next reader is skipped — and because the route declared it, the run
+    returns instead of closing without the reading it promised."""
     project, box = make_box(tmp_path)
     patch = make_patch(tmp_path, project, "value = 2\n")
     task = write_task(
@@ -798,11 +799,14 @@ def test_the_readers_may_not_eat_the_change_s_quarter(
 
     monkeypatch.setattr(roles, "ask", asked)
     monkeypatch.setattr(augustus, "_guard", lambda *a, **k: SimpleNamespace(stop=None))
-    main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)])
+    assert main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)]) == 1
     out = capsys.readouterr().out
     assert called == ["explorator"]
     assert "the Explorator overran its quarter" in out
     assert "the censor is skipped: the readers have already spent 3.00 of their 2 cents" in out
+    assert "state      returned" in out
+    text = next((box.root / "acta").glob("*.md")).read_text()
+    assert "the declared censor step left no report" in text
 
 
 @requires_trajan

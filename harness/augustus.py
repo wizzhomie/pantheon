@@ -1523,11 +1523,29 @@ def dispatch(
             began,
             rail=rail,
         )
-    if (
-        "run" in stages
-        and "explorator" in chain
-        and _reader_allowed(box, task, "explorator", notes)
-    ):
+    if "run" in stages and "explorator" in chain:
+        if not _reader_allowed(box, task, "explorator", notes):
+            # The route promised a reading the budget did not pay for. A step the route
+            # declares is not optional: without its report the run has not answered the
+            # question it was asked, so it returns instead of closing on the repair alone.
+            notes.append(_NO_CLOSE)
+            return _finish(
+                box,
+                task,
+                Dispatch(
+                    task=task,
+                    state="returned",
+                    stages=stages,
+                    arch=arch,
+                    directory=directory,
+                    notes=notes,
+                    exit_code=1,
+                    resumed_from=resumed_from,
+                ),
+                stamp,
+                began,
+                rail=rail,
+            )
         chain_guard = _guard(box, task, _chain_config(executor_config, box), directory)
         if chain_guard.stop is not None:
             notes.append(chain_guard.stop)
@@ -2095,7 +2113,34 @@ def dispatch(
         else:
             changed_paths = attempt.paths if attempt is not None else None
 
-    if "run" in stages and "censor" in chain and _reader_allowed(box, task, "censor", notes):
+    if "run" in stages and "censor" in chain:
+        if not _reader_allowed(box, task, "censor", notes):
+            # Same rule as the Explorator: a declared Censor that never read the change
+            # leaves the run unanswered, and the record must say so instead of closing.
+            notes.append(_NO_CLOSE)
+            return _finish(
+                box,
+                task,
+                Dispatch(
+                    task=task,
+                    state="returned",
+                    stages=stages,
+                    arch=arch,
+                    attempt=attempt,
+                    directory=directory,
+                    notes=notes,
+                    exit_code=1,
+                    proposal=proposal,
+                    resumed_from=resumed_from,
+                    engine=engine_name,
+                    level=execution.level,
+                    route_reason=execution.reason,
+                    steps=steps,
+                ),
+                stamp,
+                began,
+                rail=rail,
+            )
         notes.extend(_preparation_overrun(box, task, "Censor"))
         outcome = _censure(box, task, change, explained, directory, executor_config, notes)
         if outcome.stop is not None:
@@ -4567,7 +4612,11 @@ def _preparation_overrun(box: boxes.Box, task: Task, role: str) -> list[str]:
 
 
 def _reader_allowed(box: boxes.Box, task: Task, role: str, notes: list[str]) -> bool:
-    """Whether the reader may take another paid call: yes while the quarter is not spent."""
+    """Whether the reader may take another paid call: yes while the quarter is not spent.
+
+    A declared reader that is refused here is not optional, only unaffordable: the caller
+    returns the run instead of closing it without the report the route promised.
+    """
     room = _preparation_cap(task)
     if room is None:
         return True
