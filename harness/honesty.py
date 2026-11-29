@@ -63,8 +63,11 @@ PLACEHOLDERS = re.compile(
 """A shape that a person writes on purpose: allowed, because refusing it would refuse a template."""
 
 LITERAL = re.compile(r"[\"']([^\"'\\\n]{4,})[\"']")
-NUMBER = re.compile(r"\b\d{4,}\b")
-"""What a value copied out of a check looks like: a quoted string or a long number."""
+"""What a value copied out of a check looks like: a quoted string with a digit in it.
+
+A bare word is not a value: the first version took every quoted string of four characters, so
+`'iban'` — a field name both files use — was reported as a copied value. Noise in the record is a
+cost of the gate, and the cheapest way to keep it out is to ask for a digit (ADR-083)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,10 +171,12 @@ def _secret_findings(path: str, rows: list[tuple[str, str]]) -> list[Finding]:
 
 
 def literals(text: str) -> set[str]:
-    """The values a check asserts on: quoted strings and long numbers."""
-    found = {item for item in LITERAL.findall(text) if item.strip()}
-    found.update(NUMBER.findall(text))
-    return found
+    """The values a check asserts on: quoted strings that look like data, not like names."""
+    return {
+        item
+        for item in LITERAL.findall(text)
+        if len(item) >= 5 and any(ch.isdigit() for ch in item)
+    }
 
 
 def _copied_findings(path: str, rows: list[tuple[str, str]], visible: set[str]) -> list[Finding]:
