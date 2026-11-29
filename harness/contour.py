@@ -103,6 +103,8 @@ class Check:
     status: str
     tail: str
     selected: bool = True
+    stdout: Path | None = None
+    """The check's whole output, when the run kept it: the tail is only its end."""
 
     @property
     def passed(self) -> bool:
@@ -705,9 +707,23 @@ def read_checks(report: Path) -> tuple[Check, ...]:
                 status=str(item.get("status") or "unknown"),
                 tail=str(item.get("output_tail") or ""),
                 selected=item.get("selected") is not False,
+                stdout=_kept_output(report, item.get("stdout_path")),
             )
         )
     return tuple(found)
+
+
+def _kept_output(report: Path, raw: object) -> Path | None:
+    """The full output file the report points at, when it is still on disk.
+
+    The report keeps only the end of a check's output; the whole file is beside it. A step's
+    request wants the assertion, which sits above that end, so the box reads the file when it
+    is there and falls back to the tail when it is not.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    candidate = report.parent / raw
+    return candidate if candidate.is_file() else None
 
 
 def _read_review(section: object) -> Review | None:

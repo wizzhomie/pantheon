@@ -867,6 +867,22 @@ def _strip(path: str, prefix: str) -> str:
 HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 
 
+def _next_file(lines: list[str], index: int) -> bool:
+    """Whether ``index`` starts the next file's ``---``/``+++`` pair, not a removed line.
+
+    A removed line's marker is ``-``, and a file header's is ``--- a/``: without this the
+    recount read the second file's header as a body line, wrote a hunk count the body did not
+    have, and a two-file patch with contextless hunks was refused as not applying.
+    """
+    if index + 1 >= len(lines):
+        return False
+    head, follow = lines[index], lines[index + 1]
+    if not (head.startswith("--- ") and follow.startswith("+++ ")):
+        return False
+    path = head[4:]
+    return path.startswith("a/") or path.startswith("/dev/null")
+
+
 def _recount(change: str) -> tuple[str, str]:
     """Rewrite each hunk header from its body: git trusts the count and drops what exceeds it.
 
@@ -891,6 +907,8 @@ def _recount(change: str) -> tuple[str, str]:
         removed = added = 0
         touched = False
         while start < len(lines):
+            if _next_file(lines, start):
+                break
             body = lines[start]
             if body.startswith(" "):
                 removed += 1

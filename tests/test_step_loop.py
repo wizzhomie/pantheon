@@ -18,8 +18,8 @@ from typing import cast
 
 import pytest
 
+from harness import augustus, contour, executor
 from harness import box as boxes
-from harness import contour, executor
 from harness.cli import main
 
 PASSING = """\
@@ -33,12 +33,22 @@ purpose = "a check that always passes"
 
 OTHER_CHECK = (
     "import pathlib, sys; t = pathlib.Path('src/other.py').read_text(); "
-    "print('other.py says', t.strip()); sys.exit(0 if 'state = 2' in t else 1)"
+    "print('other.py says', t.strip()); sys.exit(0 if 'state = 1' in t else 1)"
 )
 OTHER = (
     'name = "probe"\n\n[[checks]]\nid = "suite"\n'
     f'argv = ["python", "-c", {json.dumps(OTHER_CHECK)}]\n'
     'purpose = "a second promise the visible check does not cover"\n'
+)
+
+EXTRA_CHECK = (
+    "import pathlib, sys; bad = list(pathlib.Path('src').glob('extra*.txt')); "
+    "sys.exit(0 if not bad else 1)"
+)
+EXTRA = (
+    'name = "probe"\n\n[[checks]]\nid = "suite"\n'
+    f'argv = ["python", "-c", {json.dumps(EXTRA_CHECK)}]\n'
+    'purpose = "a promise that fails when a step leaves a file behind"\n'
 )
 
 FIXED = (
@@ -124,11 +134,17 @@ elif mode == "refuse-first":
     else:
         patch("--- a/docs/note.txt\\n+++ b/docs/note.txt\\n@@ -1 +1 @@\\n-a\\n+b\\n")
 elif mode == "two-files":
-    # Step 1 satisfies the check the task shows; the project's own check is still red.
+    # Step 1 satisfies the check the task shows and breaks the project's other promise;
+    # step 2 puts the other promise back. The tree is green before the task, as it must be.
     if applied:
-        patch("--- a/src/other.py\\n+++ b/src/other.py\\n@@ -1 +1 @@\\n-state = 1\\n+state = 2\\n")
+        patch("--- a/src/other.py\\n+++ b/src/other.py\\n@@ -1 +1 @@\\n-state = 2\\n+state = 1\\n")
     else:
-        patch("--- a/src/app.py\\n+++ b/src/app.py\\n@@ -1 +1 @@\\n-value = 1\\n+value = 3\\n")
+        patch("--- a/src/app.py\\n+++ b/src/app.py\\n@@ -1 +1 @@\\n-value = 1\\n+value = 3\\n"
+              "--- a/src/other.py\\n+++ b/src/other.py\\n@@ -1 +1 @@\\n-state = 1\\n+state = 2\\n")
+elif mode == "add-file":
+    # Every answer leaves a new file behind: the project's check fails the same way twice.
+    number = len(applied) + 1
+    patch(f"--- /dev/null\\n+++ b/src/extra{number}.txt\\n@@ -0,0 +1 @@\\n+x\\n")
 elif mode == "cut":
     print(json.dumps({
         "error": "the answer was cut before any text: the model spent the whole room on "
@@ -345,13 +361,13 @@ def test_a_green_visible_check_still_reads_the_project_checks(
     assert isinstance(box_check, dict)
     assert box_check["status"] == "failed"
     assert box_check["failed"] == ["suite"]
-    assert "state = 1" in str(box_check), "the failing check's own words travel, not a summary"
+    assert "other.py says state = 2" in str(box_check), "the check's own words travel"
     payload = record(box)
     assert payload["state"] == "closed"
     steps = payload["steps"]
     assert isinstance(steps, list)
     assert [step["box_check"]["status"] for step in steps] == ["failed", "passed"]
-    assert (project / "src" / "other.py").read_text() == "state = 2\n"
+    assert (project / "src" / "other.py").read_text() == "state = 1\n"
     notes = payload["notes"]
     assert isinstance(notes, list)
     assert any("the box's own checks on the tree failed at suite" in str(note) for note in notes)
@@ -359,17 +375,17 @@ def test_a_green_visible_check_still_reads_the_project_checks(
 
 @requires_trajan
 def test_two_steps_that_leave_the_same_check_red_stop_before_a_third(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("FAKE_STEP_MODE", "add-file")
     project = make_project(tmp_path)
-    (project / ".trajan" / "policy.toml").write_text(OTHER, encoding="utf-8")
-    (project / "src" / "other.py").write_text("state = 1\n", encoding="utf-8")
+    (project / ".trajan" / "policy.toml").write_text(EXTRA, encoding="utf-8")
     git(project, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
-    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "second promise")
+    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "green before")
     box = boxes.new_box(tmp_path / "castra", project)
     write_profile(box, write_executor(tmp_path))
-    # The check the task shows passes every time; the project's own check never does. Two
-    # answers that leave the same check red are not moving, so the third call is not paid for.
+    # The tree is green before the task. Every answer leaves a different file behind, so the
+    # project's check fails both times at the same check: the third call is not paid for.
     always = "import sys; sys.exit(0)"
     text = task(check=always, repro=FIXED, max_steps=6)
     assert dispatch(box, write_task(tmp_path, text)) == 1
@@ -381,6 +397,41 @@ def test_two_steps_that_leave_the_same_check_red_stop_before_a_third(
     steps = payload.get("steps")
     assert isinstance(steps, list) and len(steps) == 2
     assert [step["box_check"]["status"] for step in steps] == ["failed", "failed"]
+
+
+@requires_trajan
+def test_a_red_tree_before_the_task_stops_it_before_any_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Red before the task is not the step's fault, and paying for a step cannot fix it."""
+    project = make_project(tmp_path)
+    (project / ".trajan" / "policy.toml").write_text(OTHER, encoding="utf-8")
+    box = boxes.new_box(tmp_path / "castra", project)
+    write_profile(box, write_executor(tmp_path))
+    assert dispatch(box, write_task(tmp_path, task(repro=FIXED))) == 2
+    capsys.readouterr()
+    assert calls(tmp_path) == 0, "the tree was red before the task: nothing was paid for"
+    payload = record(box)
+    assert payload["state"] == "stopped"
+    assert "red before the task" in str(payload["stop_reason"])
+    base = json.loads(
+        (box.root / "tabularium" / "t-1" / "box-check-base.json").read_text(encoding="utf-8")
+    )
+    assert base["status"] == "failed" and base["failed"] == ["suite"]
+
+
+def test_a_failing_check_tail_starts_at_the_assertion_not_the_summary() -> None:
+    """The end of a pytest run is the coverage table; the assertion sits above it."""
+    output = (
+        "....F\n\n=== FAILURES ===\n"
+        "____ test_the_value ____\n\n>       assert value == 3\n"
+        "E       assert 2 == 3\n\n=== short test summary ===\n"
+        "FAILED tests/test_app.py::test_the_value\n"
+    )
+    tail = augustus._tail_of(output)
+    assert tail.startswith("=== FAILURES ===")
+    assert "assert 2 == 3" in tail
+    assert "test_the_value" in tail
 
 
 @requires_trajan

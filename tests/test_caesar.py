@@ -525,3 +525,14 @@ def test_a_task_declares_how_big_the_change_is(tmp_path: Path) -> None:
     )
     with pytest.raises(boxes.HarnessError, match="is not one of patch, file, multi"):
         augustus.read_task(path)
+
+
+def test_a_two_file_patch_keeps_each_files_own_count() -> None:
+    """The second file's ``---`` header is not a removed line of the first hunk."""
+    diff = (
+        "--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-value = 1\n+value = 3\n"
+        "--- a/src/other.py\n+++ b/src/other.py\n@@ -1 +1 @@\n-state = 1\n+state = 2\n"
+    )
+    change, repaired = caesar._recount(diff)
+    assert change == diff, "a header written correctly must not be rewritten"
+    assert repaired == ""

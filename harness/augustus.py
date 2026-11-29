@@ -1103,6 +1103,12 @@ def _run_steps(
 
 BOX_CHECK_FILE = "box-check.json"
 """The project's own checks on the tree after a step, beside the check the task showed."""
+BOX_CHECK_BASE_FILE = "box-check-base.json"
+"""What the project's checks said before the first paid call: the step is not blamed for it."""
+
+PYTEST_FAILURES = "=== FAILURES ==="
+"""Where pytest puts the assertion text: above the summary the old tail kept."""
+
 BOX_CHECK_LINES = 25
 """How many lines of one failing check's output travel to the next step: the end, where it says
 why, not the whole transcript."""
@@ -1159,7 +1165,7 @@ def _box_check(
             {
                 "id": item.check_id,
                 "status": item.status,
-                "tail": _tail_of(item.tail),
+                "tail": _tail_of(_whole_output(item)),
             }
             for item in selected
         ],
@@ -1169,11 +1175,31 @@ def _box_check(
     }
 
 
+def _whole_output(item: contour.Check) -> str:
+    """The check's own output: the whole file when the run kept it, its tail otherwise."""
+    if item.stdout is None:
+        return item.tail
+    try:
+        return item.stdout.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return item.tail
+
+
 def _tail_of(text: str) -> str:
-    """The end of a check's output: the lines that say what broke, capped for one prompt."""
+    """The part of a check's output that says what broke, capped for one prompt.
+
+    For pytest the end of the output is the coverage table and the list of names: the old tail
+    named the failing test but not its assertion. When the failures section is there, the tail
+    starts at it, so the next step reads the words that failed and not only the count.
+    """
     body = text.rstrip("\n")
     if not body:
         return ""
+    start = body.find(PYTEST_FAILURES)
+    if start >= 0:
+        lines = body[start:].splitlines()[: BOX_CHECK_LINES * 3]
+        tail = "\n".join(lines)
+        return tail[:BOX_CHECK_CHARS]
     lines = body.splitlines()[-BOX_CHECK_LINES:]
     tail = "\n".join(lines)
     if len(tail) > BOX_CHECK_CHARS:
@@ -1197,6 +1223,28 @@ def _box_check_line(turn: int, box_check: dict[str, object]) -> str:
         )
     reason = str(box_check.get("reason") or box_check.get("verdict") or "no report")
     return f"step {turn}: the box's own checks could not settle ({reason})"
+
+
+def _baseline(
+    box: boxes.Box,
+    directory: Path,
+    when: datetime,
+    trajan_root: Path,
+    trajan_python: Path,
+) -> dict[str, object]:
+    """The project's checks before the first paid call of a steps run.
+
+    A red tree before the task is not the step's doing, and a step cannot be asked to fix what it
+    did not break: the box refuses to pay for an answer on a tree it cannot read as green. The
+    result is kept beside the attempts so the record says what the tree was before the work.
+    """
+    base = _box_check(
+        box, directory, when, trajan_root, trajan_python, paths=None, label="base"
+    )
+    (directory / BOX_CHECK_BASE_FILE).write_text(
+        json.dumps(base, indent=2) + "\n", encoding="utf-8"
+    )
+    return base
 
 
 def dispatch(
@@ -1564,6 +1612,56 @@ def dispatch(
                         began,
                         rail=rail,
                     )
+                if engine_name == "steps" and not continuing:
+                    base = _baseline(box, directory, stamp, trajan_root, trajan_python)
+                    base_status = base.get("status")
+                    if base_status == "passed":
+                        base_checks = base.get("checks")
+                        count = len(base_checks) if isinstance(base_checks, list) else 0
+                        notes.append(
+                            "baseline: the project's checks passed before the task "
+                            f"({count} check(s)) — redness after a step belongs to that step"
+                        )
+                    elif base_status == "failed":
+                        base_failed = base.get("failed")
+                        names = (
+                            ", ".join(str(item) for item in base_failed)
+                            if isinstance(base_failed, list)
+                            else "?"
+                        )
+                        reason = (
+                            f"the tree was red before the task at {names}: a step would be "
+                            "blamed for redness it did not cause, so nothing was paid for an "
+                            "answer"
+                        )
+                        notes.append(reason)
+                        return _finish(
+                            box,
+                            task,
+                            Dispatch(
+                                task=task,
+                                state="stopped",
+                                stages=stages,
+                                arch=arch,
+                                directory=directory,
+                                notes=notes,
+                                exit_code=2,
+                                resumed_from=resumed_from,
+                                stop_reason=reason,
+                                engine=engine_name,
+                                level=execution.level,
+                                route_reason=execution.reason,
+                            ),
+                            stamp,
+                            began,
+                            rail=rail,
+                        )
+                    else:
+                        detail = str(base.get("reason") or base.get("verdict") or "no report")
+                        notes.append(
+                            "baseline: the project's checks could not be read before the task "
+                            f"({detail[:200]}): the run goes on without it"
+                        )
                 if task.repro:
                     code, tail = contour.run_repro(
                         box.project, task.repro, root=trajan_root, python=trajan_python

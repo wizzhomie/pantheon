@@ -276,3 +276,34 @@ def test_without_a_project_venv_the_trajan_interpreter_leads(tmp_path: Path) -> 
     project.mkdir()
     env = contour._environment(root, Path("/usr/bin/python3"), project)
     assert env["PATH"].split(os.pathsep)[0] == "/usr/bin"
+
+
+def test_a_failing_check_can_name_the_whole_output_beside_its_report(tmp_path: Path) -> None:
+    """The report keeps the end of the output; the file beside it keeps the whole thing."""
+    (tmp_path / "checks").mkdir()
+    (tmp_path / "checks" / "tests.stdout.txt").write_text("=== FAILURES ===\nassert 2 == 3\n")
+    data = {
+        "run": {
+            "run_id": "r1",
+            "checks": [
+                {
+                    "check_id": "tests",
+                    "status": "failed",
+                    "output_tail": "coverage table",
+                    "stdout_path": "checks/tests.stdout.txt",
+                },
+                {
+                    "check_id": "assistant",
+                    "status": "failed",
+                    "output_tail": "gone",
+                    "stdout_path": "checks/not-kept.txt",
+                },
+            ],
+        },
+        "verdict": {"status": "fail", "reasons": [], "blocking_findings": []},
+    }
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    checks = contour.read_checks(path)
+    assert checks[0].stdout == tmp_path / "checks" / "tests.stdout.txt"
+    assert checks[1].stdout is None, "a path the run did not keep is not a file"
