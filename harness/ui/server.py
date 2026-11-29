@@ -398,7 +398,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _allowed(self, query: dict[str, list[str]]) -> bool:
         given = (query.get("t") or [""])[0] or self.headers.get("X-Pantheon-Token") or ""
-        return bool(given) and given == self.server.token
+        # A constant-time comparison: `==` on a token answers faster for a longer shared
+        # prefix, which is a way to guess a token one character at a time.
+        return bool(given) and secrets.compare_digest(given, self.server.token)
 
     def _page(self, name: str) -> None:
         if name not in PAGES and not FONT.match(name):

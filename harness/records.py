@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import atomic
 from . import box as boxes
 
 SCHEMA_VERSION = 1
@@ -176,11 +177,7 @@ def write(box: boxes.Box, digest: Digest | None = None) -> Digest:
     digest = digest or build(box)
     path = box.root / RECORDS / DIGEST_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(
-        json.dumps(digest.json(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    tmp.replace(path)
+    atomic.write_text(path, json.dumps(digest.json(), indent=2, ensure_ascii=False) + "\n")
     return digest
 
 

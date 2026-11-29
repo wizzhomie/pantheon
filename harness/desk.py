@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import augustus
+from . import atomic, augustus
 from . import box as boxes
 
 DIR = Path("desk")
@@ -137,7 +137,7 @@ def record(
     }
     ensure(box)
     path = box.root / OUTBOX / f"{task_id}.run.json"
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic.write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return path
 
 
@@ -237,9 +237,7 @@ def _refused(
 
 def _write(box: boxes.Box, receipt: Receipt) -> None:
     path = box.root / OUTBOX / f"{receipt.id}.json"
-    path.write_text(
-        json.dumps(receipt.json(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic.write_text(path, json.dumps(receipt.json(), ensure_ascii=False, indent=2) + "\n")
 
 
 def _event(box: boxes.Box, task_id: str, kind: str, detail: str) -> None:

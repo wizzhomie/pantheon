@@ -45,6 +45,11 @@ DOCTRINE_MOUNT = "/work/docs"
 REPO = Path(__file__).resolve().parent.parent
 MEMORY_LIMIT = boxes.DEFAULT_MEM_LIMIT
 """The old name for the default cap: what a box that declares nothing gets."""
+PIDS_LIMIT = 256
+"""How many processes one box may have: s6, the gateway and the checks it runs fit easily.
+
+A fork bomb inside the box would otherwise take the host's process table with it; the number
+is a constant, not a field, because it is a safety rail rather than an appetite."""
 BOX_PACKAGES = ("less",)
 """What the image does not carry and the project's checks do need.
 
@@ -215,6 +220,31 @@ def render_compose(box: boxes.Box, image: str | None = None) -> str:
             f"      - {harness_mount}",
             f"      - {doctrine_mount}",
             f"    mem_limit: {box.mem_limit}",
+            # A box needs no kernel capability: it reads a read-only tree, writes two
+            # directories and talks to the model over the network. Dropping them all means a
+            # bug in the agent cannot chown, mount, or poke the host.
+            "    cap_drop:",
+            "      - ALL",
+            # The image's supervisor starts as root and hands the agent the host's uid with
+            # s6-applyuidgid; without SETUID/SETGID that call fails and the container never
+            # reaches the gateway ("unable to set supplementary group list"). CHOWN is what
+            # the entrypoint needs to make the box's volume belong to that uid. Only the
+            # supervisor has them: the agent itself runs without a single capability.
+            "    cap_add:",
+            "      - SETUID",
+            "      - SETGID",
+            "      - CHOWN",
+            # The box's volume is 0700 and belongs to the agent's uid; root without this
+            # capability cannot even enter it, and the image's entrypoint does exactly that
+            # ("cd: can't cd to /opt/data") before the gateway starts.
+            "      - DAC_OVERRIDE",
+            # No setuid binary may raise the process's rights again: the caps are not
+            # "dropped for now", they are gone for the life of the container.
+            "    security_opt:",
+            '      - "no-new-privileges:true"',
+            # One process per check, and a check that forks in a loop stops at this number
+            # instead of taking the host's process table with it.
+            f"    pids_limit: {PIDS_LIMIT}",
             '    restart: "no"',
             "",
         ]

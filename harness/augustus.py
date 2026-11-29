@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import (
     archivum,
+    atomic,
     aurelius,
     caesar,
     container,
@@ -4828,9 +4829,9 @@ def _finish(
     )
     # The summary is written from the finished record, not from the one handed in: the frame is
     # read here, and a summary that omitted it would be the quietest gap of all.
-    outbox.write_text(_summary(finished, when), encoding="utf-8")
+    atomic.write_text(outbox, _summary(finished, when))
     payload = dispatch_json(finished)
-    record.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    atomic.write_text(record, json.dumps(payload, indent=2) + "\n")
     _event(box.root, when, "task.finished", task, f"{result.state}")
     _event(box.root, when, "acta.written", task, str(outbox.relative_to(box.root)))
     _archive(box, payload, when)

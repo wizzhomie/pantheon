@@ -55,6 +55,23 @@ def test_the_compose_file_declares_the_mounts_and_the_limit(tmp_path: Path) -> N
     assert "DEEPSEEK_API_KEY" not in text and "user:" not in text and "sleep" not in text
 
 
+def test_the_compose_file_takes_the_kernel_rights_away(tmp_path: Path) -> None:
+    """A box reads a read-only tree and writes two directories: it needs no capability.
+
+    The three keys are the lock, not a promise: ``cap_drop: ALL`` takes them away,
+    ``no-new-privileges`` keeps a setuid binary from giving them back, and ``pids_limit``
+    stops a checking script that forks in a loop from taking the host with it.
+    """
+    box = make_box(tmp_path)
+    text = container.render_compose(box, IMAGE)
+    assert "    cap_drop:\n      - ALL\n" in text
+    caps = "    cap_add:\n      - SETUID\n      - SETGID\n      - CHOWN\n      - DAC_OVERRIDE\n"
+    assert caps in text
+    assert '    security_opt:\n      - "no-new-privileges:true"\n' in text
+    assert f"    pids_limit: {container.PIDS_LIMIT}\n" in text
+    assert container.PIDS_LIMIT >= 64
+
+
 def test_a_box_that_declares_more_memory_carries_it_into_compose(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     declared = replace(box, mem_limit="3g")

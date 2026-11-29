@@ -1,10 +1,10 @@
 """Voice input: a recording becomes text through the machine's own recogniser.
 
 The browser records and the page cannot reach a service on this machine, so the server asks for
-it: one POST to the speech-to-text server that already runs here (``docflow-voice``, port 8081,
-the same one DSH's own voice input uses). The service speaks WAV — 16 kHz, mono, PCM16 — and the
-page encodes exactly that, so nothing here transcodes: a format the service refuses becomes a
-sentence the owner can read, not an empty answer.
+it: one POST to the speech-to-text server named by ``PANTHEON_STT_URL`` (a default address on
+this machine, never a service name). The service speaks WAV — 16 kHz, mono, PCM16 — and the page
+encodes exactly that, so nothing here transcodes: a format the service refuses becomes a sentence
+the owner can read, not an empty answer.
 """
 
 from __future__ import annotations
@@ -81,8 +81,8 @@ def transcribe(audio: bytes) -> Transcript:
         ) from error
     except OSError as error:
         raise Unavailable(
-            f"the recogniser is not answering at {address}: {error}. It is the voice service on "
-            "127.0.0.1:8081 (`systemctl status docflow-voice`)"
+            f"the recogniser is not answering at {address}: {error}. Set PANTHEON_STT_URL to "
+            "the service's own address, or start that service"
         ) from error
     return _read(body, address)
 
