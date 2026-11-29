@@ -13,6 +13,7 @@ import os
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -744,6 +745,64 @@ def test_the_declared_chain_runs_in_its_order_and_the_record_names_every_step(
     assert "- chain: explorator → run → censor — the defect is new to this box" in text
     assert "explorator step 1:" in text and "censor step 2:" in text
     assert "chain: 1.00 cents over 2 step(s)" in text
+
+
+@requires_trajan
+def test_readers_are_optional_when_the_task_carries_a_contract_and_a_hidden_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Explorator and censor stand around the repair; a contract and a hidden check already do
+    their job, so skipping them is a decision the record has to name."""
+    project, box = make_box(tmp_path)
+    patch = make_patch(tmp_path, project, "value = 2\n")
+    task = write_task(
+        tmp_path,
+        TASK
+        + f'change = "{patch}"\n'
+        + 'repro = ["python", "-c", "import sys; sys.exit(0)"]\n'
+        + CONTRACT,
+    )
+    assert main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)]) == 0
+    out = capsys.readouterr().out
+    assert "readers: none declared — the contract and the hidden check stand in" in out
+    record = next((box.root / "tabularium" / "t-1").glob("dispatch-*.json"))
+    assert any("readers: none declared" in note for note in json.loads(record.read_text())["notes"])
+
+
+@requires_trajan
+def test_the_readers_may_not_eat_the_change_s_quarter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A task that declares 8 cents gives the readers 2: a 3-cent reading is recorded as an
+    overrun, and the next reader is skipped so the change keeps the rest."""
+    project, box = make_box(tmp_path)
+    patch = make_patch(tmp_path, project, "value = 2\n")
+    task = write_task(
+        tmp_path,
+        TASK
+        + f'change = "{patch}"\nchain = ["explorator", "censor"]\nchain_why = "read it"\n'
+        + "[budget]\nmax_cents = 8\n"
+        + CONTRACT,
+    )
+    called: list[str] = []
+
+    def asked(
+        item: boxes.Box, role: str, task_id: str, text: str, **kwargs: object
+    ) -> roles.Report:
+        called.append(role)
+        report = dataclasses.replace(
+            save_step(item, role, len(called), "воспроизвёл: значение одно"), cost_cents=3.0
+        )
+        report.saved.write_text(json.dumps(report.json(), indent=2), encoding="utf-8")
+        return report
+
+    monkeypatch.setattr(roles, "ask", asked)
+    monkeypatch.setattr(augustus, "_guard", lambda *a, **k: SimpleNamespace(stop=None))
+    main(["--castra", str(box.root.parent), "dispatch", "probe", "--task", str(task)])
+    out = capsys.readouterr().out
+    assert called == ["explorator"]
+    assert "the Explorator overran its quarter" in out
+    assert "the censor is skipped: the readers have already spent 3.00 of their 2 cents" in out
 
 
 @requires_trajan

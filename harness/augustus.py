@@ -1493,6 +1493,14 @@ def dispatch(
 
     explained: ChainStep | None = None
     chain = task.chain or ()
+    if not chain and task.contract is not None and task.repro:
+        # The readers are optional by design: a contract that names the symptom, the visible
+        # check and the boundaries, plus a hidden check to judge the result, is the evidence a
+        # reader would otherwise supply. Skipping them is a decision, so it is written down.
+        notes.append(
+            "readers: none declared — the contract and the hidden check stand in for explorator "
+            "and censor (their steps are optional when the task carries both)"
+        )
     if chain and "run" not in stages:
         notes.append(
             f"the task declares a chain ({', '.join(chain)}), but its route has no repair: a "
@@ -1515,7 +1523,11 @@ def dispatch(
             began,
             rail=rail,
         )
-    if "run" in stages and "explorator" in chain:
+    if (
+        "run" in stages
+        and "explorator" in chain
+        and _reader_allowed(box, task, "explorator", notes)
+    ):
         chain_guard = _guard(box, task, _chain_config(executor_config, box), directory)
         if chain_guard.stop is not None:
             notes.append(chain_guard.stop)
@@ -1561,6 +1573,7 @@ def dispatch(
             )
         explained = _chain_step(answer)
         notes.append(f"chain: {_chain_line(explained)}")
+        notes.extend(_preparation_overrun(box, task, "Explorator"))
 
     proposal: executor.Proposal | None = None
     pack: context_pack.Pack | None = None
@@ -2082,7 +2095,8 @@ def dispatch(
         else:
             changed_paths = attempt.paths if attempt is not None else None
 
-    if "run" in stages and "censor" in chain:
+    if "run" in stages and "censor" in chain and _reader_allowed(box, task, "censor", notes):
+        notes.extend(_preparation_overrun(box, task, "Censor"))
         outcome = _censure(box, task, change, explained, directory, executor_config, notes)
         if outcome.stop is not None:
             notes.append(outcome.stop)
@@ -4533,6 +4547,61 @@ def _chain_brief(box: boxes.Box, task: Task, role: str) -> str:
     if task.paths:
         lines += ["", "## Границы по путям", ", ".join(task.paths)]
     return "\n".join(lines)
+
+
+
+
+
+def _preparation_overrun(box: boxes.Box, task: Task, role: str) -> list[str]:
+    """The reader's bill against its quarter: a soft limit that is named when it is crossed."""
+    room = _preparation_cap(task)
+    if room is None:
+        return []
+    spent = _preparation_spent(box, task)
+    if spent <= room:
+        return []
+    return [
+        f"the {role} overran its quarter: the readers spent {spent:.2f} of {room} cents; the "
+        "repair keeps only what is left"
+    ]
+
+
+def _reader_allowed(box: boxes.Box, task: Task, role: str, notes: list[str]) -> bool:
+    """Whether the reader may take another paid call: yes while the quarter is not spent."""
+    room = _preparation_cap(task)
+    if room is None:
+        return True
+    spent = _preparation_spent(box, task)
+    if spent < room:
+        return True
+    notes.append(
+        f"the {role} is skipped: the readers have already spent {spent:.2f} of their {room} "
+        f"cents (a quarter of the task's {task.budget.get('max_cents')}), so the change keeps "
+        "the rest"
+    )
+    return False
+
+
+def _preparation_cap(task: Task) -> int | None:
+    """A quarter of the task's money: the most the readers may take before the repair gets it.
+
+    The readers are useful and optional; the change is neither. A task that declares
+    ``max_cents = 8`` and lets the Explorator spend 4.46 of it has bought a reading and no
+    repair — that is the arithmetic this floor exists to stop. The limit is soft: a reader that
+    crosses it in one call is recorded, not refused, because the money is already spent.
+    """
+    declared = task.budget.get("max_cents")
+    return None if declared is None else max(1, declared // 4)
+
+
+def _preparation_spent(box: boxes.Box, task: Task) -> float:
+    """What the readers have already cost: the kept steps' own bills, summed."""
+    total = 0.0
+    for report in roles.kept(box, task.id):
+        cents = report.get("cost_cents")
+        if isinstance(cents, (int, float)) and not isinstance(cents, bool):
+            total += float(cents)
+    return total
 
 
 def _chain_config(

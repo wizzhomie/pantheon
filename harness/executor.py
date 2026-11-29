@@ -189,7 +189,12 @@ EXAMPLE = """\
 # decision, like the model, and the record names it.
 # engine = "one-shot"
 # [engines]
+# docs = "one-shot"
+# hotfix = "one-shot"
 # bugfix = "steps"
+# feature = "steps"
+# architecture = "one-shot"
+# security = "steps"
 """
 
 
