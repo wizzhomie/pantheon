@@ -315,6 +315,12 @@ class ExecutorConfig:
     """The engine a kind without its own entry gets: one answer, or a loop of answers."""
     engines: dict[str, str] = field(default_factory=dict)
     """Which engine a kind of task runs under: the box's decision, like the model table."""
+    forced_level: int | None = None
+    """A level a measurement pinned, not the box's choice: the record says it was forced.
+
+    `pantheon dispatch --level 1|2` exists to build the price-and-reliability table of ADR-085:
+    without a way to run the same task at a chosen level there is no table, and without the
+    record saying it was forced a measurement would look like a decision."""
     models: dict[str, ModelChoice] = field(default_factory=dict)
     """Which model a kind of task asks for: the box's decision, not the model's own."""
 
@@ -803,6 +809,19 @@ def route_for(config: ExecutorConfig, task: TaskView) -> ExecutionRoute:
     A box without the policy keeps the old engine table, and the route says so.
     """
     declared, declared_reason = engine_for(config, task.kind)
+    if config.forced_level is not None:
+        if config.forced_level not in (1, 2):
+            raise boxes.HarnessError(
+                "level must be 1 or 2: level 3 is the agent-in-a-copy lane this box already runs "
+                "as its executor, and forcing it would prove nothing new"
+            )
+        engine = "one-shot" if config.forced_level == 1 else "steps"
+        return ExecutionRoute(
+            config.forced_level,
+            engine,
+            f"level {config.forced_level} was forced for a measurement; the policy would have "
+            f"chosen by the engine table ({declared_reason})",
+        )
     policy = config.execution
     if policy is None:
         return ExecutionRoute(

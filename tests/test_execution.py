@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 
+from harness import box as boxes
 from harness import executor
 
 PROFILE = """\
@@ -137,3 +139,25 @@ def test_a_box_without_a_policy_keeps_the_old_engine_table(tmp_path: Path) -> No
     assert route.level is None
     assert route.engine == "steps"
     assert "no execution policy" in route.reason
+
+
+def test_a_forced_level_is_the_measurement_s_choice_and_the_record_says_so(tmp_path: Path) -> None:
+    """ADR-085: the table needs the same task at a chosen level; without the note a forced
+    route would look like the box's own decision."""
+    forced = dataclasses.replace(config(tmp_path), forced_level=1)
+    route = executor.route_for(forced, task(self_check=("python", "-m", "pytest", "-q")))
+    assert route.level == 1 and route.engine == "one-shot"
+    assert "forced for a measurement" in route.reason
+    assert "policy would have" in route.reason
+
+    forced = dataclasses.replace(config(tmp_path), forced_level=2)
+    route = executor.route_for(forced, task())
+    assert route.level == 2 and route.engine == "steps"
+
+
+def test_a_forced_third_level_is_refused_rather_than_guessed(tmp_path: Path) -> None:
+    import pytest
+
+    forced = dataclasses.replace(config(tmp_path), forced_level=3)
+    with pytest.raises(boxes.HarnessError, match="level must be 1 or 2"):
+        executor.route_for(forced, task())

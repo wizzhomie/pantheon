@@ -8,6 +8,7 @@ purpose — a box with no agent is honest about it instead of printing "started"
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import os
@@ -419,6 +420,13 @@ def _parser() -> argparse.ArgumentParser:
         "--no-commit",
         action="store_true",
         help="leave a green change in the tree instead of committing it after the verdict",
+    )
+    dispatch.add_argument(
+        "--level",
+        type=int,
+        choices=(1, 2),
+        default=None,
+        help="force the execution level for a measurement (ADR-085); the record says so",
     )
     dispatch.add_argument("--review-model", default=None, help="model that reads the change")
     dispatch.add_argument(
@@ -1489,14 +1497,9 @@ def _dispatch(args: argparse.Namespace, root: Path) -> int:
     trajan = contour.trajan_root(args.trajan)
     config = executor.read_config(box.root / executor.PROFILE_FILE)
     if args.executor:
-        config = executor.ExecutorConfig(
-            path=config.path,
-            command=tuple(shlex.split(args.executor)),
-            model=config.model,
-            max_seconds=config.max_seconds,
-            max_cents=config.max_cents,
-            max_steps=config.max_steps,
-        )
+        config = dataclasses.replace(config, command=tuple(shlex.split(args.executor)))
+    if args.level is not None:
+        config = dataclasses.replace(config, forced_level=args.level)
     result = augustus.dispatch_with_attempts(
         box,
         task,
