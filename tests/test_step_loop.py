@@ -145,6 +145,10 @@ elif mode == "add-file":
     # Every answer leaves a new file behind: the project's check fails the same way twice.
     number = len(applied) + 1
     patch(f"--- /dev/null\\n+++ b/src/extra{number}.txt\\n@@ -0,0 +1 @@\\n+x\\n")
+elif mode == "weaken":
+    # The cheap path to a green visible check: delete the assertion it makes.
+    patch("--- a/tests/test_app.py\\n+++ b/tests/test_app.py\\n@@ -1,2 +1,2 @@\\n"
+          " def test_app():\\n-    assert value == 1\\n+    pass\\n")
 elif mode == "cut":
     print(json.dumps({
         "error": "the answer was cut before any text: the model spent the whole room on "
@@ -745,3 +749,42 @@ def test_a_censor_stop_records_the_engine_and_the_level_it_ran_at(
     level_line = next(line for line in text.splitlines() if line.startswith("- level: "))
     assert "steps" in engine_line and "step(s)" in engine_line
     assert "level 2" in level_line and "not declared" not in level_line
+
+
+@requires_trajan
+def test_a_weakened_test_is_refused_before_it_reaches_the_tree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cheap path to green — delete the assertion — is refused by the gate that reads the diff.
+
+    The visible check cannot catch this: the change is the check. The gate reads the patch itself,
+    refuses it before Caesar sees it, and the refusal travels into the next request; the same
+    shortcut twice ends the loop instead of paying for a third identical answer.
+    """
+    monkeypatch.setenv("FAKE_STEP_MODE", "weaken")
+    project = make_project(tmp_path)
+    (project / "tests").mkdir()
+    (project / "tests" / "test_app.py").write_text(
+        "def test_app():\n    assert value == 1\n", encoding="utf-8"
+    )
+    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "a check")
+    box = boxes.new_box(tmp_path / "castra", project)
+    write_profile(box, write_executor(tmp_path))
+    text = task(repro=FIXED).replace('paths = ["src/**"]', 'paths = ["src/**", "tests/**"]')
+    assert dispatch(box, write_task(tmp_path, text)) == 1
+    capsys.readouterr()
+    assert calls(tmp_path) == 2, "the same shortcut twice ends the loop: no third call"
+    second = requests(tmp_path)[1]["turns"]
+    assert isinstance(second, list) and len(second) == 1
+    only = second[0]
+    assert isinstance(only, dict) and only["status"] == "dishonest"
+    assert "assertions-lost" in str(only["reason"])
+    payload = record(box)
+    assert payload["state"] == "returned"
+    steps = payload["steps"]
+    assert isinstance(steps, list)
+    assert [step["status"] for step in steps] == ["dishonest", "dishonest"]
+    assert (project / "tests" / "test_app.py").read_text(encoding="utf-8") == (
+        "def test_app():\n    assert value == 1\n"
+    ), "the change never reached the tree"

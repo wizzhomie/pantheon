@@ -34,6 +34,7 @@ from . import (
     doctrine,
     executor,
     frame,
+    honesty,
     rails,
     records,
     roles,
@@ -99,6 +100,8 @@ RETRYABLE_FAILURES = frozenset({FAILURE_INCOMPLETE, FAILURE_NARROWED})
 """The failures a second attempt may address: the others are not about the change."""
 REPAIR_ATTEMPTS = 2
 """How many times one task is asked: the second is paid only for a retryable class."""
+HONESTY_ATTEMPTS = 2
+"""How many shortcuts in a row the loop pays for: the second refusal ends it, not a third call."""
 SENSITIVITY_PIECES = 3
 """Inside a dispatch the reversal is the smaller run: the verdict belongs to the checks."""
 SENSITIVITY_SECONDS = 60
@@ -646,6 +649,25 @@ def _contract(raw: object, path: Path) -> Contract | None:
     return Contract(**points)
 
 
+def _visible_texts(project: Path, command: tuple[str, ...]) -> tuple[str, ...]:
+    """The files the task's visible check names, read for the values a change could copy.
+
+    The check the model is shown is the only place a value can be copied from: the hidden check
+    (``repro``) is never read by the model, so it cannot be the source (ADR-040, ADR-083).
+    """
+    texts: list[str] = []
+    for item in command:
+        candidate = Path(item)
+        if not candidate.is_absolute():
+            candidate = project / candidate
+        try:
+            if candidate.is_file():
+                texts.append(candidate.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+    return tuple(texts)
+
+
 def read_routes(path: Path | None) -> dict[str, tuple[str, ...]]:
     """The routing table: declared kind to contours. Absent means the default table."""
     if path is None:
@@ -944,6 +966,7 @@ def _run_steps(
     stop: str | None = None
     repeated: str | None = None
     terminal: str | None = None
+    dishonest = 0
     while True:
         guard = _guard(box, task, config, directory)
         if guard.stop is not None:
@@ -1015,6 +1038,38 @@ def _run_steps(
                 )
                 break
         assert proposal.patch is not None
+        findings = honesty.audit(
+            proposal.patch, visible=_visible_texts(box.project, task.self_check)
+        )
+        if findings:
+            _event(
+                box.root,
+                when,
+                "task.honesty",
+                task,
+                honesty.refusal(findings) or honesty.noted(findings) or "",
+                {"findings": [item.as_dict() for item in findings]},
+            )
+        shortcut = honesty.refusal(findings)
+        if shortcut is not None:
+            dishonest += 1
+            step = {
+                "turn": turn,
+                "status": "dishonest",
+                "reason": shortcut,
+                "honesty": [item.as_dict() for item in findings],
+            }
+            _write_step(directory, proposal, step)
+            steps.append(step)
+            notes.append(f"step {turn}: the honesty gate refused the change: {shortcut}")
+            if dishonest >= HONESTY_ATTEMPTS:
+                terminal = (
+                    f"step {turn}: the same shortcut came back {dishonest} times; the loop "
+                    "stopped instead of paying for it again"
+                )
+                notes.append(terminal)
+                break
+            continue
         attempt = caesar.run_attempt(
             box.root, box.project, caesar.read_contract(contract_path), proposal.patch, when=when
         )
@@ -1938,6 +1993,40 @@ def dispatch(
                             )
                     patch = proposal.patch
         if patch is not None and not applied:
+            findings = honesty.audit(patch, visible=_visible_texts(box.project, task.self_check))
+            shortcut = honesty.refusal(findings)
+            if shortcut is not None:
+                notes.append(f"the honesty gate refused the change: {shortcut}")
+                _event(
+                    box.root,
+                    stamp,
+                    "task.honesty",
+                    task,
+                    shortcut,
+                    {"findings": [item.as_dict() for item in findings]},
+                )
+                return _finish(
+                    box,
+                    task,
+                    Dispatch(
+                        task=task,
+                        state="returned",
+                        stages=stages,
+                        arch=arch,
+                        directory=directory,
+                        notes=notes,
+                        exit_code=1,
+                        proposal=proposal,
+                        resumed_from=resumed_from,
+                        context=pack,
+                        engine=engine_name,
+                        level=execution.level,
+                        route_reason=execution.reason,
+                    ),
+                    stamp,
+                    began,
+                    rail=rail,
+                )
             contract = caesar.read_contract(contract_path)
             attempt = caesar.run_attempt(box.root, box.project, contract, patch, when=stamp)
             if not attempt.applied:
