@@ -190,10 +190,9 @@ def run(
     stopped = ""
     try:
         work = worktree.current(project, tree)
-        venv = project / ".venv"
-        if venv.is_dir():
-            (work / ".venv").symlink_to(venv)
-        code, tail = contour.run_repro(work, audit.check, root=root, python=python, timeout=seconds)
+        code, tail = contour.run_repro(
+            work, audit.check, root=root, python=python, timeout=seconds, environment=project
+        )
         if code == 124:
             raise boxes.HarnessError(
                 f"the check did not finish in {seconds}s on the tree as it is: an audit cannot "
@@ -266,7 +265,9 @@ def _one_break(
         if problem is not None:
             return Attempt(item, INVALID, problem)
         path.write_text(broken, encoding="utf-8")
-        code, tail = contour.run_repro(here, audit.check, root=root, python=python, timeout=seconds)
+        code, tail = contour.run_repro(
+            here, audit.check, root=root, python=python, timeout=seconds, environment=project
+        )
         if code == 124:
             return Attempt(item, TIMEOUT, f"the check did not finish in {seconds}s")
         said = tail.split(":", 1)[1].strip() if ":" in tail else tail

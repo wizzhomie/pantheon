@@ -118,6 +118,33 @@ SNAPSHOT_FILE = "task.json"
 SELF_CHECK_FILE = "self-check.json"
 """The visible check's result, written beside the attempt it judged: two of them are compared."""
 
+
+def _visible_check(
+    box: boxes.Box, task: Task, trajan_root: Path, trajan_python: Path
+) -> dict[str, object]:
+    """The check the task shows the model, with the environment it actually ran in.
+
+    This is a check of the project, so it reads the project's tree and must resolve ``python``
+    from the project's own ``.venv``. The interpreter's home is named separately from the tree:
+    a check that reads a copy still runs the project's packages, which the copy does not carry.
+    When there is no ``.venv`` the check still runs, and the answer says it fell back — a red
+    that is the environment's fault must not read as the change's.
+    """
+    run = contour.run_check(
+        box.project,
+        task.self_check,
+        root=trajan_root,
+        python=trajan_python,
+        environment=box.project,
+    )
+    return {
+        "status": "passed" if run.code == 0 else "failed",
+        "exit_code": run.code,
+        "tail": run.line(),
+        "environment": run.record(),
+    }
+
+
 STEP_FILE = "step.json"
 """One call of a steps run, written beside its proposal: the gate's answer and the check's words.
 
@@ -1091,16 +1118,13 @@ def _run_steps(
             continue
         check: dict[str, object] | None = None
         if task.self_check:
-            code, tail = contour.run_repro(
-                box.project, task.self_check, root=trajan_root, python=trajan_python
-            )
-            check = {"status": "passed" if code == 0 else "failed", "exit_code": code, "tail": tail}
+            check = _visible_check(box, task, trajan_root, trajan_python)
             (attempt.directory / SELF_CHECK_FILE).write_text(
                 json.dumps(check, indent=2) + "\n", encoding="utf-8"
             )
             notes.append(
                 f"step {turn}: applied; the check the task shows the model: {check['status']} "
-                f"({tail})"
+                f"({check['tail']})"
             )
         else:
             notes.append(f"step {turn}: applied; the task names no visible check")
@@ -1751,7 +1775,11 @@ def dispatch(
                         )
                 if task.repro:
                     code, tail = contour.run_repro(
-                        box.project, task.repro, root=trajan_root, python=trajan_python
+                        box.project,
+                        task.repro,
+                        root=trajan_root,
+                        python=trajan_python,
+                        environment=box.project,
                     )
                     if code == 0:
                         if continuing:
@@ -2094,19 +2122,13 @@ def dispatch(
             # carried its patch and a task whose executor proposed one are the same fact here.
             change = attempt.directory / "change.diff"
             if task.self_check:
-                code, tail = contour.run_repro(
-                    box.project, task.self_check, root=trajan_root, python=trajan_python
-                )
-                own_check = {
-                    "status": "passed" if code == 0 else "failed",
-                    "exit_code": code,
-                    "tail": tail,
-                }
+                own_check = _visible_check(box, task, trajan_root, trajan_python)
                 (attempt.directory / SELF_CHECK_FILE).write_text(
                     json.dumps(own_check, indent=2) + "\n", encoding="utf-8"
                 )
                 notes.append(
-                    f"the check the task shows the model: {own_check['status']} ({tail})"
+                    f"the check the task shows the model: {own_check['status']} "
+                    f"({own_check['tail']})"
                 )
         if applied:
             changed_paths = tuple(sorted({name for item in applied for name in item.paths})) or None

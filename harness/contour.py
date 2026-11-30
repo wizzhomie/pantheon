@@ -11,6 +11,12 @@ checkout. Which interpreter: ``--python``, then that checkout's venv, then the i
 running the harness. The contour's own checks resolve ``python`` on PATH, so the interpreter
 that runs trajan is put in front of PATH — otherwise a box would verify a project with a
 different Python than the one it was told to use.
+
+A project's own checks resolve ``python`` from the project's ``.venv`` first, when it has one.
+That virtualenv and the tree the check reads are named separately: a check may run in a copy
+of the project (``cwd`` is the copy, so the copy's sources are what it imports), while the
+packages it needs were installed into the real project's ``.venv`` — and a copy never carries
+that directory, because git ignores it.
 """
 
 from __future__ import annotations
@@ -341,20 +347,79 @@ def run_verify(
     return result
 
 
-def run_repro(
+@dataclass(frozen=True, slots=True)
+class CheckRun:
+    """One check as it ran: the tree it read, the interpreter it found, and how it ended.
+
+    The tree and the environment are two different facts. A check may read a copy — ``cwd``
+    there is what the command imports, and it is what must be judged — while the packages it
+    imports live in the real project's ``.venv``, which a copy never has. ``environment`` is the
+    project whose virtualenv was asked for; ``venv`` is the bin directory that actually led
+    PATH. Both are recorded when the check runs, so ``fell_back`` is a fact of this run and not
+    a guess read off the disk when the record is written.
+    """
+
+    tree: Path
+    code: int
+    tail: str
+    environment: Path | None = None
+    venv: Path | None = None
+    fallback: Path | None = None
+    """The interpreter that led PATH when the project's venv did not, kept for the record."""
+
+    @property
+    def fell_back(self) -> bool:
+        """The project's environment was asked for and was not there: the check still ran."""
+        return self.environment is not None and self.venv is None
+
+    def line(self) -> str:
+        """The result as one line; a fallback is said out loud, not left to be inferred.
+
+        The line is what travels to the model between steps, so a missing virtualenv appears in
+        the words the next request carries: a red check that is the environment's fault must not
+        read as a fact about the change.
+        """
+        line = f"exit {self.code}: {self.tail}"
+        if self.fell_back:
+            line += (
+                " (the project's .venv/bin was not found: the check ran on the interpreter that "
+                "runs trajan, not on the project's own environment)"
+            )
+        return line
+
+    def record(self) -> dict[str, object]:
+        """The environment as a machine-readable note beside the check's answer."""
+        led = self.venv or (self.fallback.parent if self.fallback is not None else None)
+        return {
+            "tree": str(self.tree),
+            "project": None if self.environment is None else str(self.environment),
+            "led": None if led is None else str(led),
+            "fell_back": self.fell_back,
+        }
+
+
+def run_check(
     project: Path,
     argv: tuple[str, ...],
     *,
     root: Path,
     python: Path,
     timeout: int = 120,
-) -> tuple[int, str]:
-    """Run the task's own reproduction against the tree as it is; the code and the last line.
+    environment: Path | None = None,
+) -> CheckRun:
+    """Run one of a project's checks; ``project`` is the tree, ``environment`` its interpreter.
 
-    The command resolves ``python`` from the project's venv first, like every other check the
-    box runs: a reproduction that ran under another interpreter would be evidence about the
-    wrong thing. A timeout is a failure with a number, not a crash of the box.
+    ``project`` is the cwd, so a command that imports the project imports from the tree named
+    here — the copy when the check is about a copy. ``environment`` names where the project's
+    ``.venv`` lives, which is the real project even when the tree under test is a copy. Without
+    it the check falls back to the interpreter that runs trajan, and the answer says so.
+
+    The command is run exactly as given: the box resolves a name like ``python`` through PATH
+    instead of rewriting the task's command. A timeout is a failure with a number, not a crash
+    of the box.
     """
+    where = environment if environment is not None else project
+    venv = _venv_bin(where)
     try:
         done = subprocess.run(
             list(argv),
@@ -363,15 +428,51 @@ def run_repro(
             text=True,
             check=False,
             timeout=timeout,
-            env=_environment(root, python, project),
+            env=_environment(root, python, project, environment=environment),
         )
     except subprocess.TimeoutExpired:
-        return 124, f"the reproduction did not finish in {timeout}s"
+        return CheckRun(
+            project,
+            124,
+            f"the reproduction did not finish in {timeout}s",
+            environment,
+            venv,
+            python,
+        )
     except OSError as error:
-        return 127, f"the reproduction could not be started: {error}"
+        return CheckRun(
+            project,
+            127,
+            f"the reproduction could not be started: {error}",
+            environment,
+            venv,
+            python,
+        )
     tail = (done.stderr or done.stdout).strip().splitlines()[-1:]
     line = tail[0][:200] if tail else f"exit {done.returncode}"
-    return done.returncode, f"exit {done.returncode}: {line}"
+    return CheckRun(project, done.returncode, line, environment, venv, python)
+
+
+def run_repro(
+    project: Path,
+    argv: tuple[str, ...],
+    *,
+    root: Path,
+    python: Path,
+    timeout: int = 120,
+    environment: Path | None = None,
+) -> tuple[int, str]:
+    """Run the task's own reproduction against the tree as it is; the code and the last line.
+
+    The tree may be a copy and ``environment`` the project it was copied from: the command then
+    keeps the copy as its cwd and resolves ``python`` from the project's venv, like every other
+    check the box runs. A reproduction that ran under another interpreter would be evidence
+    about the wrong thing, and the line says when that happened instead of hiding it.
+    """
+    run = run_check(
+        project, argv, root=root, python=python, timeout=timeout, environment=environment
+    )
+    return run.code, run.line()
 
 
 def run_directory(parent: Path, when: datetime) -> Path:
@@ -850,21 +951,41 @@ def result_json(result: VerifyResult, project: Path, box: str) -> dict[str, obje
     }
 
 
-def _environment(root: Path, python: Path, project: Path | None = None) -> dict[str, str]:
+def _venv_bin(project: Path) -> Path | None:
+    """The project's interpreter home, when it has one: ``.venv/bin``, or nothing."""
+    bin_dir = project / ".venv" / "bin"
+    return bin_dir if bin_dir.is_dir() else None
+
+
+def _environment(
+    root: Path,
+    python: Path,
+    project: Path | None = None,
+    *,
+    environment: Path | None = None,
+) -> dict[str, str]:
     """Trajan imports from its ``src``, and its checks resolve ``python`` from PATH.
 
     The project's own ``.venv/bin`` goes first when it exists: a foreign project's checks must
     run with the interpreter its dependencies were installed into, not with trajan's. The
     interpreter that runs trajan stays on PATH behind it, because trajan itself needs nothing
     from the project's environment.
+
+    ``project`` is the tree the check reads; ``environment`` is where that project's packages
+    live. They are the same directory unless the check runs in a copy, and a copy never carries
+    ``.venv`` — git ignores it — so a caller that names only the copy would silently run the
+    check on trajan's interpreter and blame the change for a missing dependency.
     """
     env = dict(os.environ)
     source = str(root / "src")
     existing = env.get("PYTHONPATH")
     env["PYTHONPATH"] = f"{source}{os.pathsep}{existing}" if existing else source
+    where = environment if environment is not None else project
     parts = []
-    if project is not None and (project / ".venv" / "bin").is_dir():
-        parts.append(str(project / ".venv" / "bin"))
+    if where is not None:
+        venv = _venv_bin(where)
+        if venv is not None:
+            parts.append(str(venv))
     parts.append(str(python.parent))
     env["PATH"] = os.pathsep.join([*parts, env.get("PATH", os.defpath)])
     return env

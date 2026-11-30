@@ -11,6 +11,7 @@ import dataclasses
 import json
 import os
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -856,3 +857,32 @@ def test_a_chain_on_a_route_without_a_repair_is_refused(
     out = capsys.readouterr().out
     assert "state      refused" in out and "has no repair" in out
     assert (project / "src" / "app.py").read_text() == "value = 1\n"
+
+
+def test_the_visible_check_records_which_environment_it_ran_in(tmp_path: Path) -> None:
+    """A project's check is recorded with its interpreter, not only its exit code.
+
+    A project without ``.venv`` still runs — on the interpreter that runs trajan — and the
+    record says so: a fallback that is not written down would read as a fact about the change.
+    """
+    project = make_project(tmp_path)
+    box = boxes.Box(root=tmp_path / "box", name="probe", project=project, created="now")
+    task = augustus.Task(
+        path=tmp_path / "t-1.toml",
+        id="t-1",
+        goal="change the app value",
+        kind="bugfix",
+        paths=("src/**",),
+        expected="the value is two",
+        change=None,
+        forbidden=(),
+        budget={"max_cents": 6},
+        self_check=("python", "-c", "print('ok')"),
+    )
+    check = augustus._visible_check(box, task, Path(sys.prefix), Path(sys.executable))
+    environment = check["environment"]
+    assert isinstance(environment, dict)
+    assert check["status"] == "passed"
+    assert environment["project"] == str(project)
+    assert environment["fell_back"] is True
+    assert "was not found" in str(check["tail"])

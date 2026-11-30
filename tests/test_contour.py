@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -276,6 +277,114 @@ def test_without_a_project_venv_the_trajan_interpreter_leads(tmp_path: Path) -> 
     project.mkdir()
     env = contour._environment(root, Path("/usr/bin/python3"), project)
     assert env["PATH"].split(os.pathsep)[0] == "/usr/bin"
+
+
+COPY_CHECK = (
+    "import pathlib, shutil; "
+    "import only_in_copy; "
+    "print('resolved=' + str(shutil.which('python')) + ' cwd=' + str(pathlib.Path.cwd()) "
+    "+ ' imported=' + only_in_copy.VALUE)"
+)
+"""What the check in a copy prints: which ``python`` won, where it ran, what it imported."""
+
+
+def _project_and_copy(tmp_path: Path, *, venv: bool = True) -> tuple[Path, Path, Path]:
+    """A project (with a venv shim when asked) and a copy of it that has no ``.venv``."""
+    root = tmp_path / "trajan"
+    (root / "src").mkdir(parents=True)
+    project = tmp_path / "project"
+    project.mkdir()
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    (copy / "only_in_copy.py").write_text("VALUE = 'the copy'\n", encoding="utf-8")
+    if venv:
+        shim = project / ".venv" / "bin" / "python"
+        shim.parent.mkdir(parents=True)
+        shim.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n",
+            encoding="utf-8",
+        )
+        shim.chmod(0o755)
+    return root, project, copy
+
+
+def test_a_check_in_a_copy_reads_the_copy_and_runs_the_projects_python(tmp_path: Path) -> None:
+    """The tree under test and the interpreter's home are two facts, not one.
+
+    The copy is what the check must read — it is the cwd, so the copy's module is imported —
+    while the project's ``.venv`` is where its packages live. A copy never carries that
+    virtualenv, because git ignores it, so naming only the copy would silently run the check on
+    trajan's interpreter and blame the change for a missing dependency.
+    """
+    root, project, copy = _project_and_copy(tmp_path)
+    run = contour.run_check(
+        copy,
+        ("python", "-c", COPY_CHECK),
+        root=root,
+        python=Path(sys.executable),
+        environment=project,
+    )
+    assert run.code == 0, run.line()
+    assert run.tail == (
+        f"resolved={project / '.venv' / 'bin' / 'python'} cwd={copy} imported=the copy"
+    )
+    assert run.venv == project / ".venv" / "bin"
+    assert not run.fell_back
+    assert run.record()["project"] == str(project)
+    assert run.record()["led"] == str(project / ".venv" / "bin")
+    assert not (copy / ".venv").exists()
+
+
+def test_without_a_project_venv_the_check_runs_and_the_line_says_it_fell_back(
+    tmp_path: Path,
+) -> None:
+    """A fallback that is not said out loud would read as a fact about the change."""
+    root, project, copy = _project_and_copy(tmp_path, venv=False)
+    run = contour.run_check(
+        copy,
+        ("python", "-c", "print('ok')"),
+        root=root,
+        python=Path(sys.executable),
+        environment=project,
+    )
+    assert run.code == 0
+    assert run.tail == "ok"
+    assert run.fell_back and run.venv is None
+    assert "ok" in run.line() and "was not found" in run.line()
+    assert run.record()["fell_back"] is True
+    assert run.record()["led"] == str(Path(sys.executable).parent)
+
+
+def test_the_commands_words_are_passed_through_unchanged(tmp_path: Path) -> None:
+    """The box resolves ``python`` through PATH; it does not rewrite the task's command."""
+    root, project, copy = _project_and_copy(tmp_path)
+    seen = tmp_path / "argv.json"
+    shim = project / ".venv" / "bin" / "python"
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        f"open({str(seen)!r}, 'w', encoding='utf-8').write(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    argv = ("python", "-c", "print('never runs')", "a b", "--flag=1")
+    run = contour.run_check(
+        copy, argv, root=root, python=Path(sys.executable), environment=project
+    )
+    assert run.code == 0
+    assert json.loads(seen.read_text(encoding="utf-8")) == list(argv[1:])
+
+
+def test_the_environment_can_be_a_project_while_the_tree_is_a_copy(tmp_path: Path) -> None:
+    """The venv comes from the project; the cwd comes from the copy."""
+    root, project, copy = _project_and_copy(tmp_path)
+    env = contour._environment(root, Path("/usr/bin/python3"), copy, environment=project)
+    assert env["PATH"].split(os.pathsep)[0] == str(project / ".venv" / "bin")
+    assert env["PATH"].split(os.pathsep)[1] == "/usr/bin"
+    alone = contour._environment(root, Path("/usr/bin/python3"), copy)
+    assert alone["PATH"].split(os.pathsep)[0] == "/usr/bin"
 
 
 def test_a_failing_check_can_name_the_whole_output_beside_its_report(tmp_path: Path) -> None:

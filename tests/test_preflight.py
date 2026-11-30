@@ -213,3 +213,37 @@ def test_the_check_uses_the_projects_own_python(tmp_path: Path) -> None:
     # which is exactly what the preflight refuses.
     assert result.base.passed
     assert "does not describe a live defect" in str(result.refusal)
+
+
+def test_the_fix_worktree_runs_the_projects_own_python(tmp_path: Path) -> None:
+    """The fix is checked in a worktree, which has no ``.venv``: the project's one must lead.
+
+    A check given only the worktree would run on the interpreter that runs trajan and blame a
+    missing dependency on the fix. The worktree stays the tree under test — its ``value.txt`` is
+    what the check reads — while the interpreter comes from the project.
+    """
+    project = make_project(tmp_path)
+    shim = project / ".venv" / "bin" / "python"
+    shim.parent.mkdir(parents=True)
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        "print('the project venv ran this check', flush=True)\n"
+        "os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    task = SimpleNamespace(
+        id="t-1",
+        repro=(
+            "python",
+            "-c",
+            "import sys; sys.exit(0 if open('value.txt').read().strip() == '2' else 1)",
+        ),
+    )
+    result = preflight.check(
+        project, task, fix="fix", root=Path(sys.prefix), python=Path(sys.executable)
+    )
+    assert result.ok
+    assert result.fix is not None
+    assert "the project venv ran this check" in result.fix.tail

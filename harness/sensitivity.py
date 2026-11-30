@@ -148,10 +148,9 @@ def check(
     began = _now()
     try:
         work = _fix_tree(project, patch, tree, base)
-        venv = project / ".venv"
-        if venv.is_dir():
-            (work / ".venv").symlink_to(venv)
-        code, tail = contour.run_repro(work, repro, root=root, python=python, timeout=seconds)
+        code, tail = contour.run_repro(
+            work, repro, root=root, python=python, timeout=seconds, environment=project
+        )
         if code == 124:
             raise boxes.HarnessError(
                 f"the check did not finish in {seconds}s on the change itself: a check that "
@@ -174,7 +173,7 @@ def check(
                     f"{total_seconds} s, and a rehearsal may not outlast the verdict it informs"
                 )
                 break
-            attempt = _one_piece(work, piece, repro, root, python, seconds, parent)
+            attempt = _one_piece(project, work, piece, repro, root, python, seconds, parent)
             attempts.append(attempt)
     finally:
         worktree.remove(project, tree)
@@ -441,6 +440,7 @@ def _fix_tree(project: Path, patch: Path, tree: Path, base: str) -> Path:
 
 
 def _one_piece(
+    project: Path,
     tree: Path,
     piece: Piece,
     repro: tuple[str, ...],
@@ -449,7 +449,11 @@ def _one_piece(
     seconds: int,
     parent: Path,
 ) -> Attempt:
-    """Copy the tree, reverse the piece there, run the check, and read what it did."""
+    """Copy the tree, reverse the piece there, run the check, and read what it did.
+
+    The variant is the cwd, so the check imports the reversed copy; the project is the
+    interpreter's home, so it still runs the packages the project was installed with.
+    """
     variant = Path(tempfile.mkdtemp(prefix="variant-", dir=parent))
     target = variant / "tree"
     shutil.copytree(tree, target, symlinks=True, ignore=shutil.ignore_patterns(".git"))
@@ -458,7 +462,9 @@ def _one_piece(
         problem = _reverse(target, piece)
         if problem is not None:
             return Attempt(piece, SKIPPED, problem)
-        code, tail = contour.run_repro(target, repro, root=root, python=python, timeout=seconds)
+        code, tail = contour.run_repro(
+            target, repro, root=root, python=python, timeout=seconds, environment=project
+        )
         said = tail.split(":", 1)[1].strip() if ":" in tail else tail
         words = "" if said in {"", f"exit {code}"} else f" ({tail})"
         if code == 0:

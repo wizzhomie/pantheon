@@ -80,7 +80,9 @@ def check(
             f"task {task.id} declares no reproduction: a preflight checks a check, and this "
             "task brings none"
         )
-    code, tail = contour.run_repro(project, task.repro, root=root, python=python)
+    code, tail = contour.run_repro(
+        project, task.repro, root=root, python=python, environment=project
+    )
     base = Run("the base tree", code, tail)
     if base.passed:
         return Preflight(
@@ -178,8 +180,10 @@ def _run_at(
     """Run the reproduction in a worktree of the fix, and leave the project as it was.
 
     The worktree is the commit, not the working tree: files the check needs but git does not
-    track are not there. The project's own virtualenv is linked in when it exists, so the
-    check resolves the interpreter it would use in the working tree.
+    track are not there. The interpreter's home is named as the project, not the worktree: the
+    worktree is what the check reads, while the project's own virtualenv is where its packages
+    live, and linking that gitignored directory into the tree would put the environment inside
+    the thing being judged.
     """
     parent = Path(tempfile.mkdtemp(prefix="pantheon-preflight-"))
     tree = parent / "tree"
@@ -195,10 +199,7 @@ def _run_at(
                 "cannot check the fix in a separate tree: "
                 f"{added.stderr.strip()[-300:] or 'git refused the worktree'}"
             )
-        venv = project / ".venv"
-        if venv.is_dir() and not (tree / ".venv").exists():
-            (tree / ".venv").symlink_to(venv)
-        code, tail = contour.run_repro(tree, repro, root=root, python=python)
+        code, tail = contour.run_repro(tree, repro, root=root, python=python, environment=project)
         return Run(f"the fix {fix} ({commit[:12]})", code, tail)
     finally:
         subprocess.run(
