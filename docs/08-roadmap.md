@@ -1,404 +1,429 @@
 # 08. Implementation Roadmap
 
-Порядок отличается от §8 концепции: внутри «Этапа 1» работа идёт от того, что уже существует, к тому,
-чего нет. Причина простая — контур проверки написан и измерен, а оркестратор и коробка нет; начинать с
-непроверенного и заканчивать проверенным — значит тащить риск в самый дорогой момент.
+The order differs from §8 of the concept: inside "Stage 1" the work goes from what already exists to
+what does not. The reason is simple — the verification contour is written and measured, while the
+orchestrator and the box are not; starting with the unverified and ending with the verified would mean
+carrying risk into the most expensive moment.
 
-## Этап 0. Architecture Discovery (документация)
+## Stage 0. Architecture Discovery (documentation)
 
-**Выход:** эта документация, ADR-001…030, реестр рисков, спецификация MVP, стратегия оценки.
+**Output:** this documentation, ADR-001…030, the risk register, the MVP specification, the evaluation
+strategy.
 
-**Закрыт, когда:** решения D1–D10 приняты или явно отклонены; нет двух владельцев одного объекта;
-объявлены критерии MVP.
+**Closed when:** decisions D1–D10 are accepted or explicitly rejected; no object has two owners; the
+MVP criteria are declared.
 
-**Закрыт 2026-11-25:** выход есть целиком, владельцы объектов не дублируются, критерии объявлены
-в [07-mvp.md](07-mvp.md). D4–D10 подтверждены владельцем разом (а не оставлены «рекомендую, ждёт
-подтверждения»), таблица решений и ADR сведены в одно место: ADR-003 переведён в «Принято», у
-остальных статус не менялся. Попутно исправлено расхождение: ADR-005…012 были «Принято», а
-таблица решений держала их в ожидании.
-
----
-
-## Этап 1. Коробка и сквозной срез
-
-**1.1. Формат коробки.** `pantheon new|up|down|status`, `castrum.toml`, compose, профиль, монтирование.
-*Закрыт, когда:* коробка создаётся на копии репозитория и `status` показывает проект, политику и
-требования без запуска Августа.
-
-**1.2. Trajan как компонент.** trajan вызывается командой коробки: изменение + политика → отчёт.
-*Закрыт, когда:* отчёт читается машинно, вердикт совпадает с прямым запуском trajan на том же изменении.
-
-**1.3. Caesar как ворота.** Контракт, попытка, артефакты, отказ при выходе за объявленные пути.
-*Закрыт, когда:* попытка записи вне контракта отклонена окружением и записана как отказ.
-
-**1.4. Aurelius как проверка.** `architecture.toml` + детерминированная проверка поверх существующего
-инструмента границ.
-*Закрыт, когда:* на трёх репозиториях (один из них — trajan) проверка даёт воспроизводимый результат, а
-на заведомо корректной модели — ноль нарушений.
-
-**1.5. Augustus в контуре.** Задача, маршрутизация по таблице, вызовы 1.2–1.4, запись событий, acta.
-*Закрыт, когда:* задача проходит путь «текст → контракт → исполнение → вердикт → запись» и сценарий
-повторяется дважды с одинаковым итогом.
-
-**1.6. Приёмка MVP.** Сценарий из [07-mvp.md](07-mvp.md), восемь критериев.
-*Закрыт 2026-11-24:* сценарий пройден на чистом клоне, все восемь критериев выполнены после
-перепрогона; записи — в передаче смены (`memory/handoff.md`) и в коробках `/tmp/mvp-*`. Восьмой
-критерий закрыт вместе с исполнителем (1.7), который появился позже остальных.
-
-**1.7. Исполнитель.** `persona/executor.toml`, протокол «задача на stdin — патч и цена на stdout»,
-бюджет, защита от записи мимо ворот, эталонный адаптер по API и запись токенов с деньгами.
-*Закрыт 2026-11-24:* задача без патча прошла путь «текст → исполнитель → ворота → вердикт → запись»;
-живой прогон `deepseek-flash` записал 0,41 цента и 11 921/406 токенов в событие `task.executed`.
-Восьмой критерий приёмки закрыт. Протокол — [10-executor.md](10-executor.md).
-
-**Что это доказывает:** коробка — работающая единица, а не схема; каждый контур полезен отдельно.
-
-**1.8. Ревьюер.**
-*Закрыт 2026-11-24:* изменение читает тот же агент коробки, только с другой стороны контура:
-`pantheon verify --review` передаёт Траяну ревьюера-команду (`trajan.llm.command:from_env`),
-`bin/pantheon-review` кладёт системный промпт и диф в контейнер и возвращает ответ в форме
-`LLMResponse`, а Траян якорит каждую находку по репозиторию. Счёт чтения пишется рядом с прогоном
-(`review-usage.jsonl`), попадает в запись, acta и `status`. Живой прогон: малое изменение, которого
-не видят ни тесты, ни линт — 3 находки, все подтверждены, `pass_with_conditions`, 11 107+1 029
-токенов, 0,08 цента; `dispatch --review` — `pass`, `closed`, «read by deepseek-flash», 0,02 цента.
-
-*Что чтение приносит (замер 2026-11-24, клон `trajan`, агент коробки):* новая публичная функция с
-расхождением докстроки и кода, без защиты от деления на ноль — 3 находки, все подтверждены якорем
-(возвращает `int` при аннотации `float`, докстрока обещает десятые доли, `ZeroDivisionError` при
-`total == 0`), `pass_with_conditions`, 0,095 цента при зелёных проверках; правка из двух
-комментариев в существующем модуле — 0 находок, `pass`, 0,16 цента; заметка в `docs/` — 0 находок,
-`pass`, 0,016 цента, из проверок остались только lint и порог. Цена не следует за пользой: самое
-дешёвое чтение нашло три дефекта, самое дорогое — ни одного. Чтение возвращает своё на изменении,
-которое вводит поведение, и не возвращает ничего на комментариях и документации — поэтому читать
-стоит по путям, а не всегда.
-
-**1.9. Читатель объявлен коробкой.**
-*Закрыт 2026-11-24:* `persona/reviewer.toml` (`enabled`, `model`, `max_cents`) — тот же способ,
-каким коробка объявляет исполнителя; `pantheon new` кладёт выключенный пример, `status` печатает
-строку `reviewer`, `dispatch` и `resume` читают файл, а `--review`/`--no-review` перебивают его на
-один прогон. Потолок чтения не отменяет уже состоявшийся вызов, а называет его пробелом.
-Тесты: `tests/test_reviewer_profile.py` (12), `tests/test_unknowns.py` (3 объявленного читателя).
-*Дописано 2026-11-25:* `when_paths` — читаются только изменения, задевающие объявленные пути, а
-пропуск называется `not read by declaration` в выводе `dispatch`, в записи (`review_skipped`), в
-acta и в пробелах (D29, ADR-028). Живая проверка: документарная правка на коробке `retry` —
-чтения нет, 0 центов, `pass` за проверками.
-
-**1.10. Архитектурная роль, кампания и фазы проекта.**
-*Начат 2026-11-24: политика путей по видам сделана — встроенная таблица и `.pantheon/kinds.toml`,
-  отказ ворот `outside-kind` / `kind-forbidden`; коммит после вердикта — сделано 2026-11-24;
-  утверждение рамки записью с отпечатком — сделано 2026-11-24; роль архитектора в задаче — сделано
-  2026-11-24; объект кампании, вердикт кодом и запуск шага — сделано 2026-11-24; дайджест записей,
-  пакет контекста, предохранители и раннер кампании — сделано 2026-11-24.
-  Осталось: артефакты фаз как объекты. Решения по кампании и архитектору приняты и записаны
-  (ADR-013…030).* Вторая сессия того же агента — архитектор-советник:
-читает проект и историю git, не пишет код и тесты, не пушит; продукты — бриф, аудит, ADR, модель и
-требования, и попадают в проект только через ворота. Фазы проекта (бриф → аудит → архитектура →
-план → стройка) становятся объектами; бриф живёт в репозитории, аудит — в коробке. Кампания связывает
-рамку с работой: шаги с зависимостями и приёмкой, ревизии плана, вердикт кодом. Утверждение рамки —
-запись среды с отпечатком модели; вид задачи ограничивает пути в воротах; коммит — только после
-проверки, с вердиктом в сообщении.
-
-*Порядок работ (согласован 2026-11-24):* (1) политика путей по видам — сделано 2026-11-24; (2) коммит после
-проверки — сделано 2026-11-24: зелёный вердикт делает изменение коммитом (сборка во временном индексе,
-служебный автор, вердикт и отчёт в сообщении), `--no-commit` оставляет дерево и пишет причину, режим
-`auto` был объявлен, а исполняет его раннер с 2026-11-24 — см. (7); (3) пакет архитектуры и утверждение рамки — сделано
-2026-11-24: рамка это явный список (модель, политика путей, требования), `pantheon approve` пишет
-запись с отпечатком, отправка говорит `approved` / `changed` / `never` / `empty` и называет пробел;
-(4) сессия архитектора — сделано 2026-11-24: роль `role = "architect"` и вид `architecture` ходят парой,
-просьба к агенту строится по роли, утверждение проверяет, что пакет разбирается; (5) кампания и план —
-крупный, сделан 2026-11-24: файл кампании, проверка плана, вердикт кодом, запуск шага
-(`pantheon step`) и ревизия плана с причиной. Предохранители авто режима и правило повтора —
-сделаны 2026-11-24: `mode` и `attempts` в плане, `step --retry` по решению кода, откат черновика,
-остановка на том же диффе (D19–D22, ADR-018, ADR-019, ADR-021); (6) дайджест записей и пакет
-контекста — сделан 2026-11-24: код пишет память проекта и собирает пакет под задачу (D21, ADR-020);
-(7) автономный исполнитель кампании — сделан 2026-11-24: `pantheon advance` ведёт auto-кампанию по
-правилу повтора, потолок итераций — сумма попыток плана, остановка пишет причину в `run-*.json` и
-fasti (D23, ADR-022). Каждый шаг полезен сам по себе, без «сначала полгода фундамента».
-
-## Этап 2. Глубина
-
-**2.1. Агент в контейнере.**
-*Закрыт 2026-11-24:* `pantheon up` запускает `gateway run` под супервизором образа; `status`
-спрашивает агента (`hermes status`) и различает «контейнер поднят» и «агент отвечает»; проект и
-артефакты смонтированы `ro`, ключ модели живёт в `cella/.env` (600, вне git), UID-ремап делает
-файлы коробки файлами хоста. Исполнитель `bin/pantheon-executor-container` проводит задачу через
-агента внутри контейнера, а применяет её Caesar на машине. Живой прогон: 0,13 цента, диф
-применён, Trajan `pass`, `closed`.
-
-- Формализация архитектурных контрактов и `target`-модели; предложения Aurelius с подписью человека.
-- Расширение полномочий и разрешений: несколько инструментов, апрувы на критические действия.
-**2.2. Сбои и восстановление.**
-*Закрыт 2026-11-24:* `pantheon dispatch` замораживает задачу и объявленный патч в `tabularium/<id>/`;
-`pantheon resume` продолжает с того шага, где остановилось, не зовя модель, если изменение уже
-записано, и не применяя его, если вызов был дороже бюджета, пока лимит не поднят. Три задачи,
-прерванные на разных шагах (после ворот, по бюджету, с убитым исполнителем), дают тот же вердикт и
-то же дерево, что чистый прогон: `test_three_tasks_interrupted_in_different_ways_reach_the_same_verdict`.
-**2.3. Неопределённость.**
-*Закрыт 2026-11-24:* каждая запись и acta несут раздел «what we did not check»: вердикт
-только проверок (изменение не читали), переиспользованный вердикт, неподтверждённая архитектура,
-несостоявшаяся проверка, несообщённый расход, отсутствие бюджета. `status` показывает пробелы
-новейшей задачи, `dispatch --json` — списком. Пустой список печатается явно.
-- Воспроизводимость: дайджесты модели, политики, контекста, версии инструментов в каждом прогоне.
-
-*Закрыт, когда:* прерванная задача продолжается без ручной реконструкции, а повторный прогон даёт тот же
-вердикт на трёх задачах подряд.
+**Closed 2026-11-25:** the output exists in full, object owners are not duplicated, the criteria are
+declared in [07-mvp.md](07-mvp.md). D4–D10 were confirmed by the owner in one go (rather than left as
+"recommended, awaiting confirmation"), the decision table and the ADRs were brought into one place:
+ADR-003 was moved to "Accepted", the status of the others did not change. A discrepancy was fixed
+along the way: ADR-005…012 were "Accepted", while the decision table kept them pending.
 
 ---
 
-## Этап 3. Эффективность
+## Stage 1. The Box and an End-to-End Slice
 
-**3.1. Повтор проверок.**
-*Закрыт 2026-11-24, целым прогоном:* `pantheon verify` и проверка внутри `dispatch` считают
-отпечаток дерева, политики и Траяна и не гоняют проверки, если такой прогон уже был и он
-не старше суток. Переиспользуется только решённый вердикт (`pass`/`pass_with_conditions`);
-`hold` и `inconclusive` считаются заново, а `reused from` виден в записи и в acta. Живой
-прогон на коробке `trajan`: 58 с холодный, 0,1 с повторный, повтор после возврата файла —
-снова 0,1 с.
-*Дописано 2026-11-24 после ревьюера:* план проверок по путям тоже закрыт. Проверка объявляет
-`when_paths`, и при наличии изменения (а его контур получает только с читателем) непопавшая
-проверка честно помечается `not selected` с причиной. В политике самого `trajan` так объявлены
-`tests` и `types`; `lint` и порог тестов остаются всегда. Отпечаток повтора включил содержимое
-дифа и факт чтения, а записи самого Траяна (`.trajan/runs/`, `.trajan/cache/`) в него не входят.
-Живой прогон: правка в `docs/` — 1,4 с вместо ~60 с, повторный `dispatch` той же задачи — 0,17 с
-без вызова модели.
-- Кэш ревью и повторное использование доказательств: *ключ теперь включает сам дифф*
-  (2026-11-25) — иначе два разных изменения, которые после обрезки промпта выглядели
-  одинаково, получали одно ревью. *Сделано 2026-11-25:* читатель называет, какую часть изменения
-  он не увидел (D31, ADR-030): отчёт печатает `Files shown` и `truncated`, коробка пишет
-  «читатель видел N из M файлов» или «изменение обрезано до чтения» в пробелы; живая проверка —
-  дифф 368 КБ, читатель увидел ноль файлов, пробел назван, счёт 1,0965 цента при потолке 1.
-- Бюджеты и отказ заблаговременно, а не после превышения.
-- Выбор модели по сложности задачи — *сделано 2026-11-25:* таблица `[models.<вид>]` в
-  `persona/executor.toml` с моделью и тарифом, выбор по `kind` до вызова, решение в записи и
-  событии (D30, ADR-029). Ценности пока не измерено: нужен набор задач и числа.
-- Доступ к моделям без API-ключа: исполнитель через официальный headless-режим CLI
-  (`claude -p`, `codex exec`) как отдельный адаптер. Тогда бюджет задачи считается
-  попытками и минутами, а не центами, в отчёте честно стоит «модель не наша, лимиты
-  вендора», и сессия подписки становится секретом коробки. Решено: после MVP, не в нём.
+**1.1. Box format.** `pantheon new|up|down|status`, `castrum.toml`, compose, profile, mounting.
+*Closed when:* a box is created on a copy of the repository and `status` shows the project, the policy
+and the requirements without starting Augustus.
 
-*Закрыт, когда:* стоимость типовой задачи падает без падения качества на наборе из §09 (те же вердикты,
-меньше токенов).
+**1.2. Trajan as a component.** trajan is invoked by a box command: change + policy → report.
+*Closed when:* the report is machine-readable and the verdict matches a direct run of trajan on the
+same change.
 
-**3.2. Контекст-инжиниринг.**
-*Начато 2026-11-24, закрыто 2026-11-25.* Дайджест записей и пакет под задачу — сделано: код пишет
-память проекта (`tabularium/commentarii/digest.json`) и собирает к вызову модели рамку с отпечатком,
-прошлые задачи по путям с причиной отбора, указатели на полные записи и потолок размера; всё не
-вошедшее названо в пакете. Журнал прочитанного и потолок чтения на задачу — сделано: исполнитель
-отвечает блоком `reading`, задача или шаг объявляет `max_read_chars`, урезание названо. Адресация
-записей — сделано (D28, ADR-027): адрес `<задача>/<время>`, `records` в задаче или шаге, сверка с
-дайджестом до вызова модели. Замер закрытия: одна и та же задача `c-ab-median` в двух клонах с
-одинаковым текстом и моделью — без потолка 17 932 / 2 687 токенов и 0,78 цента (17 файлов), с
-`max_read_chars = 25000` — 10 132 / 2 440 и 0,54 цента (8 файлов), вердикт `pass` в обоих, диффы
-отличаются только докстрингами.
+**1.3. Caesar as the gates.** Contract, attempt, artifacts, refusal when a change goes outside the
+declared paths.
+*Closed when:* an attempt to write outside the contract is rejected by the environment and recorded as
+a refusal.
 
-*Закрыт, когда:* стоимость типовой задачи падает без падения качества на наборе из §09 (те же
-вердикты, меньше токенов). По токенам выполнено на одной паре: −44% входа и −31% цены при том же
-вердикте. Вызовов столько же — их сокращает кэш проверок (3.1), а не чтение; это записано как факт,
-а не выдано за успех. Выборка — одна пара прогонов, разброса нет.
+**1.4. Aurelius as a check.** `architecture.toml` + a deterministic check on top of the existing
+boundary tool.
+*Closed when:* on three repositories (one of them trajan) the check gives a reproducible result, and
+on a known-correct model — zero violations.
+
+**1.5. Augustus in the contour.** Task, routing by table, calls to 1.2–1.4, event recording, acta.
+*Closed when:* a task goes the way "text → contract → execution → verdict → record" and the scenario
+repeats twice with the same outcome.
+
+**1.6. MVP acceptance.** The scenario from [07-mvp.md](07-mvp.md), eight criteria.
+*Closed 2026-11-24:* the scenario was walked on a clean clone, all eight criteria were met after a
+re-run; the records are in the shift handoff (`memory/handoff.md`) and in the boxes `/tmp/mvp-*`. The
+eighth criterion was closed together with the executor (1.7), which appeared later than the rest.
+
+**1.7. Executor.** `persona/executor.toml`, the protocol "task on stdin — patch and price on stdout",
+budget, protection against writing past the gates, a reference API adapter and recording tokens with
+money.
+*Closed 2026-11-24:* a task without a patch went the way "text → executor → gates → verdict →
+record"; a live run of `deepseek-flash` recorded 0.41 cents and 11 921/406 tokens in the
+`task.executed` event. The eighth acceptance criterion is closed. Protocol — [10-executor.md](10-executor.md).
+
+**What this proves:** the box is a working unit, not a diagram; each contour is useful on its own.
+
+**1.8. Reviewer.**
+*Closed 2026-11-24:* the same box agent reads the change, only from the other side of the contour:
+`pantheon verify --review` passes a reviewer command to Trajan (`trajan.llm.command:from_env`),
+`bin/pantheon-review` puts the system prompt and the diff into the container and returns the answer in
+the form of `LLMResponse`, and Trajan anchors every finding to the repository. The reading bill is
+written next to the run (`review-usage.jsonl`) and lands in the record, the acta and `status`. Live
+run: a small change that neither the tests nor the linter see — 3 findings, all confirmed,
+`pass_with_conditions`, 11 107+1 029 tokens, 0.08 cents; `dispatch --review` — `pass`, `closed`,
+"read by deepseek-flash", 0.02 cents.
+
+*What reading brings (measurement 2026-11-24, clone `trajan`, the box's agent):* a new public function
+with a mismatch between docstring and code, without protection against division by zero — 3 findings,
+all confirmed by an anchor (it returns `int` with a `float` annotation, the docstring promises tenths,
+`ZeroDivisionError` when `total == 0`), `pass_with_conditions`, 0.095 cents with green checks; an edit
+of two comments in an existing module — 0 findings, `pass`, 0.16 cents; a note in `docs/` — 0 findings,
+`pass`, 0.016 cents, and of the checks only lint and the floor remained. Price does not follow value:
+the cheapest reading found three defects, the most expensive found none. Reading pays off on a change
+that introduces behaviour and pays nothing on comments and documentation — so it is worth reading by
+paths, not always.
+
+**1.9. The reader is declared by the box.**
+*Closed 2026-11-24:* `persona/reviewer.toml` (`enabled`, `model`, `max_cents`) — the same way the box
+declares the executor; `pantheon new` lays down a disabled example, `status` prints the `reviewer`
+line, `dispatch` and `resume` read the file, and `--review`/`--no-review` override it for one run. The
+reading ceiling does not cancel a call that has already happened; it names it as a gap.
+Tests: `tests/test_reviewer_profile.py` (12), `tests/test_unknowns.py` (3 for the declared reader).
+*Added 2026-11-25:* `when_paths` — only changes that touch the declared paths are read, and the skip
+is named `not read by declaration` in the `dispatch` output, in the record (`review_skipped`), in the
+acta and in the gaps (D29, ADR-028). Live check: a documentation edit in the `retry` box — no reading,
+0 cents, `pass` by the checks.
+
+**1.10. Architectural role, campaign and project phases.**
+*Started 2026-11-24: path policy by kind is done — the built-in table and `.pantheon/kinds.toml`, and
+  the gate refusal `outside-kind` / `kind-forbidden`; a commit after the verdict — done 2026-11-24;
+  frame approval by a record with a digest — done 2026-11-24; the architect role in a task — done
+  2026-11-24; the campaign object, a verdict by code and step launch — done 2026-11-24; the records
+  digest, the context pack, the safeguards and the campaign runner — done 2026-11-24.
+  Remaining: phase artifacts as objects. The decisions on the campaign and the architect are accepted
+  and recorded (ADR-013…030).* A second session of the same agent — the architect-adviser:
+it reads the project and the git history, does not write code or tests, does not push; its products —
+brief, audit, ADR, model and requirements — enter the project only through the gates. Project phases
+(brief → audit → architecture → plan → build) become objects; the brief lives in the repository, the
+audit in the box. A campaign ties the frame to the work: steps with dependencies and acceptance, plan
+revisions, a verdict computed by code. Frame approval is a record of the environment with the model's
+digest; the kind of task limits paths at the gates; a commit only after the check, with the verdict in
+the message.
+
+*Order of work (agreed 2026-11-24):* (1) path policy by kind — done 2026-11-24; (2) a commit after the
+check — done 2026-11-24: a green verdict turns the change into a commit (built in a temporary index, a
+service author, the verdict and the report in the message), `--no-commit` leaves the tree and writes
+the reason, the `auto` mode was declared and the runner has executed it since 2026-11-24 — see (7);
+(3) the architecture package and frame approval — done 2026-11-24: the frame is an explicit list
+(model, path policy, requirements), `pantheon approve` writes a record with a digest, a dispatch says
+`approved` / `changed` / `never` / `empty` and names the gap; (4) the architect session — done
+2026-11-24: the role `role = "architect"` and the kind `architecture` go together, the request to the
+agent is built from the role, approval checks that the package parses; (5) the campaign and the plan —
+large, done 2026-11-24: the campaign file, plan validation, a verdict by code, step launch
+(`pantheon step`) and plan revision with a reason. The auto-mode safeguards and the retry rule were
+done 2026-11-24: `mode` and `attempts` in the plan, `step --retry` by a code decision, draft rollback,
+a stop on the same diff (D19–D22, ADR-018, ADR-019, ADR-021); (6) the records digest and the context
+pack — done 2026-11-24: code writes the project's memory and assembles a pack for the task (D21,
+ADR-020); (7) the autonomous campaign runner — done 2026-11-24: `pantheon advance` drives an auto
+campaign by the retry rule, the iteration ceiling is the sum of the plan's attempts, and a stop writes
+the reason to `run-*.json` and fasti (D23, ADR-022). Each step is useful on its own, without "half a
+year of foundation first".
+
+## Stage 2. Depth
+
+**2.1. The agent in the container.**
+*Closed 2026-11-24:* `pantheon up` starts `gateway run` under the image's supervisor; `status` asks the
+agent (`hermes status`) and distinguishes "the container is up" from "the agent answers"; the project
+and artifacts are mounted `ro`, the model key lives in `cella/.env` (600, outside git), and UID
+remapping makes the box's files host files. The executor `bin/pantheon-executor-container` takes a task
+through the agent inside the container, while Caesar applies it on the host. Live run: 0.13 cents, the
+diff applied, Trajan `pass`, `closed`.
+
+- Formalisation of architectural contracts and the `target` model; Aurelius's proposals with a human signature.
+- Expanding powers and permissions: several tools, approvals for critical actions.
+**2.2. Failures and recovery.**
+*Closed 2026-11-24:* `pantheon dispatch` freezes the task and the declared patch in
+`tabularium/<id>/`; `pantheon resume` continues from the step where it stopped, without calling the
+model if the change is already recorded, and without applying it if the call cost more than the
+budget until the limit is raised. Three tasks interrupted at different steps (after the gates, by the
+budget, with a killed executor) give the same verdict and the same tree as a clean run:
+`test_three_tasks_interrupted_in_different_ways_reach_the_same_verdict`.
+**2.3. Uncertainty.**
+*Closed 2026-11-24:* every record and acta carries a "what we did not check" section: a verdict from
+the checks only (nobody read the change), a reused verdict, an unconfirmed architecture, a check that
+did not happen, an unreported spend, a missing budget. `status` shows the newest task's gaps,
+`dispatch --json` as a list. An empty list is printed explicitly.
+- Reproducibility: digests of the model, policy, context, and tool versions in every run.
+
+*Closed when:* an interrupted task continues without manual reconstruction, and a repeated run gives
+the same verdict on three tasks in a row.
 
 ---
 
-## Этап 4. Сторонние репозитории
+## Stage 3. Efficiency
 
-**4.0. Ворота тестирования.** *Открыты 2026-11-25: пять условий выполнены, тестирование можно
-начинать.* Пять условий, без которых прогон — демонстрация, а не тест:
+**3.1. Reuse of checks.**
+*Closed 2026-11-24, as a whole run:* `pantheon verify` and the check inside `dispatch` compute a
+digest of the tree, the policy and Trajan and do not run the checks if such a run has already happened
+and is no more than a day old. Only a settled verdict is reused (`pass`/`pass_with_conditions`);
+`hold` and `inconclusive` are computed again, and `reused from` is visible in the record and in the
+acta. Live run in the `trajan` box: 58 s cold, 0.1 s repeated, and a repeat after a file was restored —
+0.1 s again.
+*Added 2026-11-24 after the reviewer:* the check plan by paths is closed too. A check declares
+`when_paths`, and when a change is available (and the contour gets it only with a reader), a check
+that does not match is honestly marked `not selected` with a reason. In the policy of `trajan` itself,
+`tests` and `types` are declared that way; `lint` and the test floor always remain. The reuse digest
+now
+includes the content of the diff and the fact of reading, while Trajan's own records
+(`.trajan/runs/`, `.trajan/cache/`) are not in it. Live run: an edit in `docs/` — 1.4 s instead of
+~60 s, a repeated `dispatch` of the same task — 0.17 s without a model call.
+- The review cache and reuse of evidence: *the key now includes the diff itself*
+  (2026-11-25) — otherwise two different changes that looked the same after the prompt was truncated
+  got one review. *Done 2026-11-25:* the reader names which part of the change it did not see (D31,
+  ADR-030): the report prints `Files shown` and `truncated`, the box writes "the reader was shown N
+  of M files" or "the change was cut before reading" into the gaps; live check — a 368 KB diff, the
+  reader saw zero files, the gap was named, the bill was 1.0965 cents against a ceiling of 1.
+- Budgets and refusal in advance, not after an overspend.
+- Model choice by task complexity — *done 2026-11-25:* a `[models.<kind>]` table in
+  `persona/executor.toml` with a model and a rate, the choice by `kind` before the call, the decision
+  in the record and the event (D30, ADR-029). The value has not been measured yet: it needs a set of
+  tasks and numbers.
+- Access to models without an API key: the executor through the official headless CLI mode
+  (`claude -p`, `codex exec`) as a separate adapter. Then a task's budget is counted in attempts and
+  minutes, not cents, the report honestly says "the model is not ours, the vendor's limits", and the
+  subscription session becomes the box's secret. Decided: after the MVP, not in it.
 
-1. **D4–D10 подтверждены** — этап 0 закрыт формально, а не по факту работающего кода.
-2. **Протокол пилота в репозитории**: три кейса, ожидания до прогона, порог сравнения, шаблон записи
-   чисел (вердикт, находки, цена, вмешательства).
-3. **Чужой репозиторий подключён**: клон, коробка, черновая `architecture.toml` и её утверждение,
-   политика путей — без этого не проверяется кейс «незнакомая структура» из §09.
-4. **Прогон на копии, пуш запрещён** на уровне коробки: провал теста не трогает чужой код.
-5. **Потолок счёта на кейс с запасом и правило перерасхода**: перерасход пишется как факт и как
-   пробел, а не списывается молча.
+*Closed when:* the cost of a typical task falls without a fall in quality on the set from §09 (the same
+verdicts, fewer tokens).
 
-**Состояние ворот 2026-11-25:** протокол пилота записан (`pilot/README.md`, три dev-кейса и порог до
-прогона) — условие 2 закрыто. Первый чужой репозиторий подключён: `pallets/click` склонирован,
-окружение проекта поставлено (venv, `pytest`, сам click), `.trajan/policy.toml` и `.trajan/context.toml`
-написаны, рамка утверждена, `pantheon verify click` — `pass` (2628 тестов), `pantheon arch click` —
-`ok` — условие 3 закрыто. Условие 4 закрыто конструкцией: коробка не пушит (D14), пилот идёт на
-копиях. Условие 5 — потолок объявлен в кейсах и в правилах пилота, перерасход записывается.
-Условие 1 закрыто 2026-11-25: D4–D10 подтверждены владельцем, этап 0 закрыт формально (см. начало
-документа).
+**3.2. Context engineering.**
+*Started 2026-11-24, closed 2026-11-25.* The records digest and the pack for a task are done: code
+writes the project's memory (`tabularium/commentarii/digest.json`) and assembles for the model call the
+frame with its digest, past tasks by path with the reason they were selected, pointers to full records
+and a size ceiling; everything left out is named in the pack. The reading log and the reading ceiling
+per task are done: the executor answers with a `reading` block, a task or step declares
+`max_read_chars`, and any trimming is named. Record addressing is done (D28, ADR-027): the address
+`<task>/<time>`, `records` in a task or step, checked against the digest before the model call. The
+closing measurement: the same task `c-ab-median` in two clones with the same text and model — without
+a ceiling 17 932 / 2 687 tokens and 0.78 cents (17 files), with `max_read_chars = 25000` —
+10 132 / 2 440 and 0.54 cents (8 files), the verdict `pass` in both, the diffs differ only in
+docstrings.
 
-**Поиск настоящего дефекта 2026-11-25:** дефект `pallets/click#2847` воспроизведён руками, форма
-задачи найдена — один файл, одна названная функция, вход дефекта как проверка `repro`; коробка на всех
-прогонах держала вердикт (ни одного ложного `pass` после `c-d3`, ни одного тихого применения, включая
-оборванный ответ). Дефект при этом **не исправлен**: `deepseek-flash` (единственная модель, которую
-отдаёт endpoint — имя в запросе не меняет ответ) даёт верный по идее патч, но теряет место, а после
-~8,5 тыс. токенов промпта уходит в повтор одного хунка. Пять прогонов, 1,66 цента из добавленных
-десяти; предел этапа 4 — модель, а не постановка.
+*Closed when:* the cost of a typical task falls without a fall in quality on the set from §09 (the same
+verdicts, fewer tokens). By tokens it is met on one pair: −44% input and −31% price with the same
+verdict. The number of calls is the same — they are cut by the check cache (3.1), not by reading; this
+is recorded as a fact, not presented as a success. The sample is one pair of runs; there is no spread.
 
-**Направление уточнено 2026-11-25, вечер.** Владелец отложил этот дефект и принёс архитектурный
-бриф. Разбор по коду показал: слоёв в Пантеоне уже пять из восьми, а предел — режим «один выстрел,
-без инструментов, только дифф», а не сила модели и не потолок ответа. Поэтому следующий шаг —
-второй режим исполнения (шаги через ворота, видимая проверка после каждого шага), а не более
-сильная модель. Первый этап плана — бюджет задачи как сумма и остановка без прогресса — сделан
-2026-11-25 (`952a790`, D38/ADR-037); второй, настоящий, — движок `steps` — сделан 2026-11-25
-(D39/ADR-038): таблица `[engines.<вид>]`, цикл через ворота с видимой проверкой после каждого шага,
-`turn`/`turns` в протоколе, остановки из записей, коммит из всех шагов, продолжение цикла в
-`resume`. План и открытые вопросы — в памяти смены.
+---
 
-**Чего стоит живой прогон, а не код.** Приёмка движка — прогон на `c-d10` с предсказанием до запуска:
-вердикт по `repro`, не больше шести шагов и шести центов. Прогон сделан 2026-11-25 и **провален**:
-четыре вызова, ни одного применённого, 4,03 цента — каждый ответ был пустым, модель истратила
-потолок ответа на размышление (и в `steps`, и в контрольном `one-shot`). Причина измерена: на это
-задание нужно 17 402 токена размышления, а форма давала 8 192.
+## Stage 4. Third-Party Repositories
 
-**Комната исправлена 2026-11-26 (D40/ADR-039).** Деньги — бюджет, комната вызова — производная:
-коробка считает её из остатка `max_cents` (резерв на промпт и шаг), переводит в токены по цене
-выхода и обрезает потолком провайдера; форма объявляет только масштаб правки. Записи называют
-`finish_reason`, `billing_status`, комнату, `reasoning_tokens` и `answer_tokens`, а вызов без ключа
-больше не считается тратой. Приёмка «не меньше двух шагов» снята: успешный один шаг — успех, а
-продолжение цикла проверяется детерминированным тестом. Живой `c-d11` с бюджетом 6 центов прошёл
-2026-11-26: один шаг, 15 498 размышления + 250 ответа, 1,95 цента, 64,2 с, видимая проверка и
-`repro` — pass, коммит `2abb654`. Приёмка D выполнена; этап 4 закрыт.
+**4.0. The testing gate.** *Opened 2026-11-25: five conditions are met, testing can begin.* Five
+conditions without which a run is a demonstration, not a test:
 
-**Правка конверта и объяснение сделаны 2026-11-26 (D41/ADR-040).** `amend` пишет
-задачу-преемника с `parent`, `why`, разницей (пути, бюджет, потолок вызовов), событием
-`task.amended` и строкой «replaced by» в `status` и acta; `park` откладывает задачу с причиной, и
-`dispatch`/`resume` её не берут; `explain` — read-only резолвер тех же правил, что и `dispatch`
-(рамка, веха, маршрут, лимиты, комната, проверки, пробелы). Приёмка: `status` показывает обе задачи
-и связь, acta преемника называет разницу, `explain` не пишет на диск и совпадает с записью по
-маршруту, движку и вехе. Живая приёмка на click: `amend` c-d11 → `c-d11-b`, `status` с обеими
-задачами и связью, `explain` без записи; она же нашла сортировку `status` по времени и потолок
-коробки как границу суммы. Тесты: 431 в harness, 693 в trajan.
+1. **D4–D10 are confirmed** — stage 0 is closed formally, not on the strength of working code.
+2. **The pilot protocol is in the repository**: three cases, expectations before the run, a comparison
+   threshold, a template for recording numbers (verdict, findings, price, interventions).
+3. **A third-party repository is connected**: a clone, a box, a draft `architecture.toml` and its
+   approval, a path policy — without this the "unfamiliar structure" case from §09 is not tested.
+4. **Runs on a copy, pushing is forbidden** at the box level: a failed test does not touch someone
+   else's code.
+5. **A bill ceiling per case with headroom and an overspend rule**: an overspend is recorded as a fact
+   and as a gap, not written off silently.
 
-**E, первый прогон 2026-11-26 — измерение, не закрытие.** Конверт сам по себе не сделал
-модель лучше: на трёх задачах, которые влезли в комнату, голый текст, конверт без коробки и
-полная коробка решили всё; конверт без коробки оказался самым дорогим (5,64¢ против 4,29¢ у
-голого текста), а коробка — самой дешёвой (2,17¢) и быстрой, но за счёт денежной комнаты, а
-не формулировок. Отказ на `e-p3` показал разницу между «модель отказалась» и «ворота
-отказали». Свежий `e-p6` не влез в 32 768 токенов размышления, `e-p5` — в 120k контекста;
-оба записаны как предел модели/адаптера.
+**Gate state 2026-11-25:** the pilot protocol is recorded (`pilot/README.md`, three dev cases and the
+threshold before the run) — condition 2 is closed. The first third-party repository is connected:
+`pallets/click` is cloned, the project's environment is installed (venv, `pytest`, click itself),
+`.trajan/policy.toml` and `.trajan/context.toml` are written, the frame is approved,
+`pantheon verify click` — `pass` (2628 tests), `pantheon arch click` — `ok` — condition 3 is closed.
+Condition 4 is closed by construction: the box does not push (D14), the pilot runs on copies.
+Condition 5 — a ceiling is declared in the cases and in the pilot rules, and an overspend is recorded.
+Condition 1 was closed 2026-11-25: D4–D10 were confirmed by the owner, stage 0 is closed formally (see
+the beginning of the document).
 
-**E, второй прогон 2026-11-26 — свежие задачи и настоящий вердикт C.** Четыре кейса, все
-объявленные файлы влезали в контекст и ответ: A 0/3, B 1/3, C 1/3. B решил `e-r1` за 1,45¢
-и 39 с, C — за 3,80¢ и 180 с; A дал неприменимый патч. Остальные задачи не решил никто:
-патчи не ложились или модель сжигала 32 768 токенов на размышление. C впервые дал настоящий
-вердикт (`closed`/`returned` с `truncated`), а не стендовый `returned`. Ворота отклонили
-ручной патч вне путей, но модель такого патча не предложила: B и C держались объявленного
-объёма. Всего 12 вызовов, 33,57¢. Вывод тот же по существу: влезающих файлов недостаточно,
-предел — дисциплина ответа и бюджет размышления, а не конверт и не цена. Числа —
+**Search for a real defect 2026-11-25:** the defect `pallets/click#2847` was reproduced by hand, the
+shape of the task was found — one file, one named function, the defect's input as a `repro` check;
+across all runs the box held the verdict (not one false `pass` after `c-d3`, not one silent
+application, including a cut-off answer). The defect, however, **was not fixed**: `deepseek-flash` (the
+only model the endpoint serves — the name in the request does not change the answer) gives a patch
+correct in idea but loses the place, and after ~8.5 thousand prompt tokens goes into a repeat of one
+hunk. Five runs, 1.66 cents of the ten added; the limit of stage 4 is the model, not the task
+formulation.
+
+**Direction refined 2026-11-25, evening.** The owner set this defect aside and brought an architectural
+brief. A reading of the code showed: Pantheon already has five of eight layers, and the limit is the
+"one shot, no tools, diff only" mode, not the strength of the model and not the answer ceiling. So the
+next step is a second execution mode (steps through the gates, a visible check after each step), not a
+stronger model. The first part of the plan — the task budget as a total and a stop without progress —
+was done 2026-11-25 (`952a790`, D38/ADR-037); the second, the real one — the `steps` engine — was done
+2026-11-25 (D39/ADR-038): the `[engines.<kind>]` table, a loop through the gates with a visible check
+after each step, `turn`/`turns` in the protocol, stops from records, a commit from all steps,
+continuation of the loop in `resume`. The plan and open questions are in the shift memory.
+
+**What a live run costs, as opposed to code.** The engine's acceptance is a run on `c-d10` with a
+prediction made before the launch: a verdict by `repro`, at most six steps and six cents. The run was
+made 2026-11-25 and **failed**: four calls, none applied, 4.03 cents — every answer was empty, the
+model spent the answer ceiling on thinking (both in `steps` and in the control `one-shot`). The cause
+was measured: this task needs 17 402 thinking tokens, while the shape gave 8 192.
+
+**The room was fixed 2026-11-26 (D40/ADR-039).** Money is the budget, the call room is derived: the
+box computes it from what is left of `max_cents` (a reserve for the prompt and the step), converts it
+to tokens at the output price and cuts it by the provider's ceiling; the shape declares only the scale
+of the edit. Records name `finish_reason`, `billing_status`, the room, `reasoning_tokens` and
+`answer_tokens`, and a call without a key is no longer counted as a spend. The "at least two steps"
+acceptance was removed: one successful step is a success, and the loop's continuation is checked by a
+deterministic test. Live `c-d11` with a 6-cent budget passed 2026-11-26: one step, 15 498 thinking +
+250 answer, 1.95 cents, 64.2 s, the visible check and `repro` — pass, commit `2abb654`. Acceptance D
+is met; stage 4 is closed.
+
+**Envelope amendment and explanation were done 2026-11-26 (D41/ADR-040).** `amend` writes a successor
+task with `parent`, `why`, the difference (paths, budget, call ceiling), a `task.amended` event and a
+"replaced by" line in `status` and the acta; `park` sets a task aside with a reason, and
+`dispatch`/`resume` do not take it; `explain` is a read-only resolver of the same rules as `dispatch`
+(frame, milestone, route, limits, room, checks, gaps). Acceptance: `status` shows both tasks and the
+link, the successor's acta names the difference, `explain` writes nothing to disk and matches the
+record by route, engine and milestone. Live acceptance on click: `amend` c-d11 → `c-d11-b`, `status`
+with both tasks and the link, `explain` without a record; it also found `status` sorting by time and
+the box ceiling as the bound of the total. Tests: 431 in harness, 693 in trajan.
+
+**E, first run 2026-11-26 — a measurement, not a closure.** The envelope alone did not make the model
+better: on three tasks that fit in the room, bare text, the envelope without the box, and the full box
+solved everything; the envelope without the box turned out the most expensive (5.64¢ against 4.29¢ for
+bare text), and the box the cheapest (2.17¢) and fast, but thanks to the money room, not the wording.
+The refusal on `e-p3` showed the difference between "the model refused" and "the gates refused". Fresh
+`e-p6` did not fit in 32 768 thinking tokens, `e-p5` did not fit in 120k of context; both are recorded
+as a limit of the model/adapter.
+
+**E, second run 2026-11-26 — fresh tasks and a real C verdict.** Four cases, all declared files fit in
+the context and the answer: A 0/3, B 1/3, C 1/3. B solved `e-r1` in 1.45¢ and 39 s, C — in 3.80¢ and
+180 s; A gave an inapplicable patch. Nobody solved the other tasks: the patches did not apply or the
+model burned 32 768 tokens on thinking. C gave a real verdict for the first time (`closed`/`returned`
+with `truncated`), not a stand-in `returned`. The gates rejected a manual patch outside the paths, but
+the model did not propose such a patch: B and C stayed within the declared scope. 12 calls in total,
+33.57¢. The conclusion is the same in substance: files that fit are not enough; the limit is answer
+discipline and the thinking budget, not the envelope and not the price. The numbers are in
 `pilot/e/RESULTS.md`.
 
-**Проверка без размышления 2026-11-26 — отрицательная.** Три задачи, только C, тот же
-профиль; адаптер просил endpoint не тратить комнату на thinking. Контроль `e-t1`, который
-раньше решался, сломался (патч обрезан); `e-t2` дал патч за 10,5 с, но он не лёг; `e-t3`
-снова обрезан. 8,90¢, ни одной решённой. Выключение размышления не лечит неприменимость и
-ломает уже решённое; переключатель остаётся диагностическим. Следующая коррекция — форма
-ответа (`shape`) и один ремонтный повтор на `git apply`.
+**A check without thinking 2026-11-26 — negative.** Three tasks, C only, the same profile; the adapter
+asked the endpoint not to spend the room on thinking. The `e-t1` control, which used to be solved,
+broke (the patch was cut); `e-t2` produced a patch in 10.5 s, but it did not apply; `e-t3` was cut
+again. 8.90¢, none solved. Turning thinking off does not cure non-applicability and breaks what was
+already solved; the switch remains diagnostic. The next correction is the answer shape (`shape`) and
+one repair retry on `git apply`.
 
-**Граница исполнения зафиксирована 2026-11-26 (D42/ADR-041).** One-shot — только L1: `shape =
-patch`, без `self_check`, ≤2 файлов и ≤30 строк. L2 — `steps` при видимой проверке, ≤3 файлов и
-≤100 строк, с потолком вызовов. L3 — всё остальное: агент, а пока его нет — отказ `needs-agent`,
-не тихий one-shot. Пороги живут в `[execution]`; `[engines]` может только утяжелить; `level` и
-`route_reason` видны в `explain` и записи. Это не три продукта, а три уровня одного: конверт,
-ворота и проверки общие, исполнитель сменный.
+**The execution boundary was fixed 2026-11-26 (D42/ADR-041).** One-shot is L1 only: `shape = patch`,
+no `self_check`, ≤2 files and ≤30 lines. L2 is `steps` with a visible check, ≤3 files and ≤100 lines,
+with a call ceiling. L3 is everything else: an agent, and until there is one, a `needs-agent` refusal,
+not a silent one-shot. The thresholds live in `[execution]`; `[engines]` can only make it heavier;
+`level` and `route_reason` are visible in `explain` and the record. These are not three products but
+three levels of one: the envelope, gates and checks are shared, the executor is replaceable.
 
-**Уровень 2 проверен живым прогоном 2026-11-26.** `e-r2` с видимой проверкой и `max_steps = 3`
-ушёл в `level 2`/`steps`; первый же вызов обрезан на 32 768 (размышление, ноль текста), шаг
-`truncated`, цикл не дошёл до второго шага, дерево цело, 4,21¢. Запись и `dispatch --json`
-теряли `level`/`route_reason` (уровень был только в `explain` и заметках) — исправлено,
-добавлен тест, acta печатает уровень. Вывод: уровень работает, но предел — не уровень, а
-вызов: обрыв терминален, и `steps` не покупает вторую попытку. Следующий рычаг — агент (L3),
-который в каждом вызове делает маленькое действие, а не весь дифф.
+**Level 2 was checked by a live run 2026-11-26.** `e-r2` with a visible check and `max_steps = 3` went
+to `level 2`/`steps`; the very first call was cut at 32 768 (thinking, zero text), the step was
+`truncated`, the loop did not reach the second step, the tree was intact, 4.21¢. The record and
+`dispatch --json` lost `level`/`route_reason` (the level was only in `explain` and the notes) — fixed,
+a test added, the acta prints the level. Conclusion: the level works, but the limit is not the level,
+it is the call: a cut is terminal, and `steps` does not buy a second attempt. The next lever is the
+agent (L3), which does a small action in each call rather than the whole diff.
 
-**E закрыт как измерение 2026-11-26 (D43/ADR-042).** `deepseek-chat` на том же `e-r2`: запрос
-назвал модель без размышления, endpoint ответил `deepseek-flash` и без `reasoning_tokens`;
-три вызова, 4,73¢, первый шаг применился и провалил видимую проверку, второй отказ ворот
-(патч не лёг), третий обрезан на 24 165 токенах ответа. Не решено. Итог трёх замеров:
-размышление — способ планирования, а не рычаг; потолки и комнаты не подбираем; L2 остаётся
-страховкой, не направлением. Следующий исполнитель — агент (L3), и он запускается как движок
-коробки: та же задача, те же ворота и записи, инструменты (прочитать, прогнать проверку,
-предложить правку) исполняет коробка, деньги — единственный жёсткий предел, остановка — по
-факту, а не по числу шагов. Постройка отложена: задача этапа — не новые ограничения, а
-конструктивная работа механизма и удержание от заносов.
+**E was closed as a measurement 2026-11-26 (D43/ADR-042).** `deepseek-chat` on the same `e-r2`: the
+request named a model without thinking, the endpoint answered `deepseek-flash` and without
+`reasoning_tokens`; three calls, 4.73¢, the first step applied and failed the visible check, the second was
+refused by the gates (the patch did not apply), the third was cut at 24 165 answer tokens. Not solved.
+The outcome of three measurements: thinking is a way of planning, not a lever; we do not tune ceilings
+and rooms; L2 remains a safety net, not a direction. The next executor is the agent (L3), and it runs
+as the box's engine: the same task, the same gates and records, the tools (read, run a check, propose
+an edit) are executed by the box, money is the only hard limit, and a stop is by fact, not by the
+number of steps. The build is postponed: the task of this stage is not new constraints but constructive
+work on the mechanism and keeping it from drifting.
 
-**Сценарий зафиксирован 2026-11-26 (D44/ADR-043).** Все живые кейсы — ремонт: дефект есть
-сейчас, критерий сделанности — `repro`, падающая на базе и проходящая на известном фиксе;
-объём — граница правки, проверки политики — регрессия, baseline должен быть зелёным. Достройка
-(фича, новая возможность) — другой сценарий: падающего дефекта нет, критерий — спецификация,
-написанная до работы, и приёмка владельца; его flow не определён сознательно и будет отдельным
-решением при первой фиче. Смешивать правила нельзя: фичи начнут придумывать дефект, а ремонт —
-принимать зелёный тест за доказательство.
+**The scenario was fixed 2026-11-26 (D44/ADR-043).** All live cases are repairs: a defect exists now,
+the criterion of done is a `repro` that fails on the base and passes on a known fix; the scope is the
+boundary of the edit, the policy checks are regression, and the baseline must be green. Building
+(a feature, a new capability) is a different scenario: there is no failing defect, the criterion is a
+specification written before the work and the owner's acceptance; its flow is deliberately undefined
+and will be a separate decision at the first feature. The rules must not be mixed: features would start
+inventing a defect, and repairs would start taking a green test as proof.
 
-**Проверка проверки построена 2026-11-26.** `pantheon preflight <box> --task <файл> [--fix <ref>]`
-— read-only: гоняет `repro` на рабочем дереве (обязана упасть) и, если назван фикс, в worktree
-этого коммита (обязана пройти). Зелёная на базе проверка отклоняется до оплаты модели; проверка,
-не проходящая на фиксе, называет расхождение. Ничего не пишет: ошибка критерия не стоит денег и
-не оставляет следа, который читается как работа. 10 тестов, включая «проект и worktrees остаются
-как были» и «проверка идёт проектным интерпретатором».
+**The check of the check was built 2026-11-26.** `pantheon preflight <box> --task <file> [--fix <ref>]`
+— read-only: it runs `repro` on the working tree (it must fail) and, if a fix is named, in a worktree of
+that commit (it must pass). A check that is green on the base is refused before the model is paid for;
+a check that does not pass on the fix names the disagreement. It writes nothing: an error of the
+criterion costs no money and leaves no trace that reads as work. 10 tests, including "the project and
+worktrees stay as they were" and "the check runs with the project's interpreter".
 
-Чего намеренно не делаем до первого кейса: сужение тулсета агента (это статья счёта, и тест её
-покажет), замер качества модели по виду задачи (он и есть часть теста), CLI-адаптер под подписку,
-публичный доступ к агенту, артефакты фаз, контракты с `target`-моделью.
+What we deliberately do not do before the first case: narrow the agent's toolset (that is a line on the
+bill, and the test will show it), measure model quality by kind of task (that is part of the test), a
+CLI adapter for a subscription, public access to the agent, phase artifacts, contracts with the
+`target` model.
 
-- Три чужих проекта разных стеков и размеров, подключённые коробкой.
-- Поиск настоящего дефекта или архитектурного нарушения, подтверждённого человеком.
-- Сравнение с работой без Пантеона по протоколу §09.
+- Three third-party projects of different stacks and sizes, connected by the box.
+- A search for a real defect or an architectural violation confirmed by a person.
+- A comparison with work without Pantheon by the §09 protocol.
 
-*Закрыт, когда:* на чужих репозиториях есть подтверждённые находки, а числа сравнения записаны заранее и
-воспроизводимы.
-
----
-
-## Этап 5. Режимы и рельсы
-
-*Предложено 2026-11-25 (ADR-031…034); 5.1, 5.2, 5.3, 5.4, 5.5 и 5.6 сделаны в первой версии. Ворота
-тестирования (4.0) от этого не двигаются: пилот идёт по своему протоколу.*
-
-**5.1. Проверки под задачу.** Наборы (быстрый, обычный, полный), нижняя граница по путям, область в
-вердикте, долг проверок.
-*Сделано 2026-11-25:* политика корня разбита на четыре проверки (линт всегда, типы и тесты среды по
-путям, trajan только на своих путях); на `c-h3` проверки заняли 72 с вместо ~140, trajan назван «not
-selected», вердикт печатает «3 из 4 проверок». Счётчик долга сделан 2026-11-25: узкие вердикты видны в `status`, после пяти узких следующий
-`dispatch` проверяет полную политику и долг гасит.
-*Закрыт, когда:* правка одного файла в `harness/` не гоняет тесты trajan, а вердикт называет набор;
-полный набор остаётся контрольной точкой.
-
-**5.2. Быстрый набор и замер скорости.** `pilot/speed.md`: три хотфикса, режимы A и B, время по
-шагам, порог объявлен до прогона.
-*Замер 2026-11-25, порог не выполнен:* когда патч приземляется, B вдвое быстрее (74 с против 142 на
-`c-h3`, повтор 74,7 с, тот же вердикт); вмешательств ноль. Но три прогона из шести не дали применимого
-патча (`c-h1` A и B, `c-h2` A) — модель путает контекст, ворота пересчитывают заголовки, но не
-контекст. Цена на `c-h3` выше A на 0,11 цента: в промпт B входит указатель на 300 имён. Условия 2 и 4
-порога нарушены; разбор — в `pilot/speed.md`.
-*Закрыт, когда:* B не медленнее A по объявленному порогу и не теряет находок.
-
-**5.3. Поток и очередь.** Бриф и лента попыток, отброшенное как запись, асинхронная очередь
-вердиктов.
-*Сделано 2026-11-25:* бриф с вехой, очередь замороженных копий, `--next` через тот же `dispatch` под
-замком, `--discard` с причиной, `--mark-read`; лента одна история. Демона нет — `--next` запускает
-оператор, поэтому вердикты пока блокируют, если их не запускать в фоне.
-*Закрыт, когда:* две правки подряд с отброшенным подходом читаются как одна история, а вердикты не
-блокируют работу.
-
-**5.4. R&D-цикл.** Исследование, эксперимент, прогон, два вердикта (код и гипотеза), решение кодом.
-*Сделано 2026-11-25:* исследование файлом, матрица параметров и повторов, извлечение чисел шаблоном,
-агрегат и порог, решение по таблице, запись результата; прогон без числа — `failed`. Изменение из
-эксперимента и проверки кода не объявляются — вердикт кода «не гонялся».
-*Закрыт, когда:* один цикл даёт числа и решение, а опровергнутая гипотеза остаётся в записи.
-
-**5.5. Онбординг и рамка.** Разговор по пунктам, бриф, цели, вехи, метрики, принципы, утверждение.
-*Сделано 2026-11-25:* рамка файлом `.pantheon/rails.toml`, показ и утверждение записью с отпечатком и
-делегированиями (`pantheon rails`), незаполненное названо по пунктам. Разговор пока ведёт оператор.
-*Закрыт, когда:* новый проект подключается разговором, и его рамка утверждена записью.
-
-**5.6. Рельсы и траектории.** Задача называет веху; ревизии трёх типов с запиской о риске; «на
-усмотрение» записывается.
-*Сделано 2026-11-25:* задача объявляет `milestone`, утверждённая рамка отказывает без вехи и с чужой
-вехой, `outside_plan` оставляет причину, запись и acta называют веху; ревизии `add`/`replace`/`revisit`
-пишут причину и два ответа о риске, тяжёлая ревизия не пускает задачи до повторного утверждения.
-*Закрыт, когда:* задача вне плана отклоняется, а изменение направления оставляет запись с ценой.
-
-Порядок: 5.1 и 5.2 сделаны (5.2 — порог не выполнен, записано фактом); 5.5 начат — рамка не зависит
-от качества модели; 5.3, 5.4 и 5.6 — после рельсов.
+*Closed when:* there are confirmed findings on third-party repositories, and the comparison numbers are
+recorded in advance and reproducible.
 
 ---
 
-## Что делать не будем (и это записано)
+## Stage 5. Modes and Rails
 
-Микросервисы и брокеры; мультипользовательский режим; собственный agent runtime; собственный анализатор
-кода; десятки провайдеров; «настоящая коробка» до MVP; автоматическая маршрутизация LLM; работа над
-несколькими коробками параллельно.
+*Proposed 2026-11-25 (ADR-031…034); 5.1, 5.2, 5.3, 5.4, 5.5 and 5.6 are done in a first version. The
+testing gate (4.0) does not move because of this: the pilot follows its own protocol.*
+
+**5.1. Checks for the task.** Sets (fast, normal, full), a lower bound by paths, the scope in the
+verdict, check debt.
+*Done 2026-11-25:* the root policy was split into four checks (lint always, types and environment
+tests by path, trajan only on its own paths); on `c-h3` the checks took 72 s instead of ~140, trajan
+was named "not selected", the verdict prints "3 of 4 checks". The debt counter was done 2026-11-25:
+narrow verdicts are visible in `status`, and after five narrow ones the next `dispatch` runs the full
+policy and pays off the debt.
+*Closed when:* an edit of one file in `harness/` does not run trajan's tests, and the verdict names the
+set; the full set remains the control point.
+
+**5.2. The fast set and a speed measurement.** `pilot/speed.md`: three hotfixes, modes A and B, time by
+steps, the threshold declared before the run.
+*Measurement 2026-11-25, the threshold was not met:* when the patch lands, B is twice as fast (74 s
+against 142 on `c-h3`, a repeat of 74.7 s, the same verdict); zero interventions. But three runs out of
+six gave no applicable patch (`c-h1` A and B, `c-h2` A) — the model confuses the context, the gates
+recount the headers but not the context. The price on `c-h3` is 0.11 cents above A: B's prompt
+includes a pointer to 300 names. Conditions 2 and 4 of the threshold are violated; the analysis is in
+`pilot/speed.md`.
+*Closed when:* B is no slower than A by the declared threshold and loses no findings.
+
+**5.3. Flow and queue.** A brief and a feed of attempts, a discarded approach as a record, an
+asynchronous queue of verdicts.
+*Done 2026-11-25:* a brief with a milestone, a queue of frozen copies, `--next` through the same
+`dispatch` under a lock, `--discard` with a reason, `--mark-read`; the feed is one history. There is no
+daemon — the operator launches `--next`, so verdicts still block unless they are run in the background.
+*Closed when:* two edits in a row with a discarded approach read as one history, and verdicts do not
+block the work.
+
+**5.4. R&D cycle.** A study, an experiment, a run, two verdicts (code and hypothesis), a decision by
+code.
+*Done 2026-11-25:* a study as a file, a matrix of parameters and repeats, number extraction by pattern,
+an aggregate and a threshold, a decision by table, a record of the result; a run without a number is
+`failed`. An experiment cannot declare a change or code checks — the code verdict is "did not run".
+*Closed when:* one cycle gives numbers and a decision, and a refuted hypothesis stays in the record.
+
+**5.5. Onboarding and the frame.** A conversation point by point, a brief, goals, milestones, metrics,
+principles, approval.
+*Done 2026-11-25:* the frame as a `.pantheon/rails.toml` file, shown and approved by a record with a
+digest and delegations (`pantheon rails`), with every unfilled part named. For now the operator
+conducts the conversation.
+*Closed when:* a new project is connected by a conversation and its frame is approved by a record.
+
+**5.6. Rails and trajectories.** A task names a milestone; three types of revision with a risk note;
+"at discretion" is recorded.
+*Done 2026-11-25:* a task declares `milestone`, an approved frame refuses without a milestone and with
+a foreign one, `outside_plan` leaves the reason, the record and the acta name the milestone; revisions
+`add`/`replace`/`revisit` write the reason and the two risk answers, and a heavy revision refuses tasks
+until a new approval.
+*Closed when:* a task outside the plan is refused, and a change of direction leaves a record with its
+price.
+
+Order: 5.1 and 5.2 are done (5.2 — the threshold was not met, recorded as a fact); 5.5 is started —
+the frame does not depend on the quality of the model; 5.3, 5.4 and 5.6 come after the rails.
+
+---
+
+## What we will not do (and this is recorded)
+
+Microservices and brokers; a multi-user mode; our own agent runtime; our own code analyser; dozens of
+providers; a "real box" before the MVP; automatic LLM routing; work on several boxes in parallel.
