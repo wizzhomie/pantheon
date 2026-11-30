@@ -1,103 +1,103 @@
-# Что этот проект обещает и какие обещания согласованы.
+# What this project promises and which promises are agreed upon.
 #
-# Читается `trajan context`; утверждённые пункты уходят в контекст ревьюера. Только `approved`
-# является обязательством (ADR-004): `proposed` — направление, а не гейт, `superseded` уже
-# заменён другим пунктом. Файл ревьюится как код и стареет вместе с ним.
+# Read by `trajan context`; approved items go into the reviewer's context. Only `approved`
+# is an obligation (ADR-004): `proposed` is a direction, not a gate, `superseded` has already
+# been replaced by another item. The file is reviewed like code and ages with it.
 
 schema_version = 1
 
 [architecture]
 baseline = """\
-Детерминированный движок проверок, находки, вердикт кодом и отчёт-пара; независимый ревьюер
-по дифу с якорем. Ядро оценки остаётся измерительным прибором контура.
+A deterministic check engine, findings, a verdict computed by code and a report pair; an independent
+reviewer over the diff with an anchor. The evaluation core stays the contour's measuring instrument.
 """
 target = """\
-Оркестратор вокруг движка, архитектурные контракты и трассировка «требование → проверка →
-находка → вердикт», эволюция проверок с ручным одобрением. Лимиты ресурсов для проверок — с
-честной отметкой, что это потолки, а не изоляция. Знания о проекте живут в .trajan.
+An orchestrator around the engine, architectural contracts and tracing from requirement → check →
+finding → verdict, evolution of checks with manual approval. Resource limits for checks — with an
+honest note that they are ceilings, not isolation. Knowledge about the project lives in .trajan.
 """
 
 [[requirements]]
 id = "R1"
-title = "Вердикт считает код, а не модель"
+title = "The verdict is computed by code, not by the model"
 status = "approved"
-detail = "Чистая функция от прогона и находок; модель может предложить, но не выставить PASS."
+detail = "A pure function of the run and the findings; the model may propose but cannot set PASS."
 checks = ["tests"]
 
 [[requirements]]
 id = "R2"
-title = "Проверки проекта запускаются без shell и без секретов родителя"
+title = "A project's checks run without a shell and without the parent's secrets"
 status = "approved"
-detail = "argv-список, белый список окружения, таймаут с убийством группы процессов."
+detail = "An argv list, an environment allowlist, a timeout that kills the process group."
 checks = ["tests"]
 
 [[requirements]]
 id = "R3"
-title = "Публичные контракты строгие и неизменяемые"
+title = "Public contracts are strict and immutable"
 status = "approved"
-detail = "pydantic StrictModel: frozen, extra=forbid; новое поле — новое обещание."
+detail = "pydantic StrictModel: frozen, extra=forbid; a new field is a new promise."
 checks = ["types"]
 
 [[requirements]]
 id = "R4"
-title = "Документация не обещает того, чего нет"
+title = "Documentation does not promise what does not exist"
 status = "approved"
-detail = "README перечисляет работающее и отдельно — что впереди. Проверки в политике нет."
+detail = "The README lists what works and, separately, what is ahead. There is no check in the policy."
 checks = []
 
 [[requirements]]
 id = "R5"
-title = "Ревьюер не может протащить находку без якоря"
+title = "The reviewer cannot slip in a finding without an anchor"
 status = "approved"
-detail = "Файл из изменения, существующая строка, дословная цитата; иначе unverified."
+detail = "A file from the change, an existing line, a verbatim quote; otherwise unverified."
 checks = ["tests"]
 
 [[requirements]]
 id = "R6"
-title = "Стиль и типы — часть контракта, а не пожелание"
+title = "Style and types are part of the contract, not a wish"
 status = "approved"
-detail = "ruff и mypy --strict в политике; провал любого из них — провал обязательного гейта."
+detail = "ruff and mypy --strict in the policy; a failure of either is a failure of a mandatory gate."
 checks = ["lint", "types"]
 
 [[invariants]]
 id = "I1"
-title = "Никакого shell=True и команд одной строкой"
+title = "No shell=True and no commands as a single line"
 status = "approved"
-detail = "Проверяется тестами движка и ревьюера, а не линтером: это правило кода, не стиля."
+detail = "Enforced by the engine's and the reviewer's tests, not by a linter: it is a rule of code, not of style."
 checks = ["tests"]
 
 [[invariants]]
 id = "I2"
-title = "Отчёт markdown — рендер json рядом с ним"
+title = "The markdown report is a render of the json beside it"
 status = "approved"
-detail = "Пара проверяется тестом: md обязан совпадать с рендером закоммиченного json."
+detail = "The pair is checked by a test: the md must match the render of the committed json."
 checks = ["tests"]
 
 [[invariants]]
 id = "I3"
-title = "Лимиты ресурсов — потолки, а не изоляция"
+title = "Resource limits are ceilings, not isolation"
 status = "approved"
-detail = "«Песочница» здесь — memory_mb/file_mb из [sandbox]; отчёт говорит, что сеть и файловая система не изолированы, а платформа без лимитов не запускает проверку без них."
+detail = "The 'sandbox' here is memory_mb/file_mb from [sandbox]; the report says that the network and the filesystem are not isolated, and a platform without limits does not run a check without them."
 checks = ["tests"]
 
 [[milestones]]
 id = "M1"
-title = "Профиль и контекст проекта в .trajan"
+title = "The project's profile and context in .trajan"
 status = "approved"
-detail = "Профиль, политика, требования, инварианты; команды inspect, run, verify, context."
+detail = "Profile, policy, requirements, invariants; the commands inspect, run, verify, context."
 
 [[milestones]]
 id = "M2"
-title = "Оркестратор: запрос → план → прогон → сохранение"
+title = "Orchestrator: request → plan → run → save"
 status = "proposed"
 
 [[milestones]]
 id = "M3"
-title = "Трассировка: требование → доказательство → вердикт"
+title = "Tracing: requirement → evidence → verdict"
 status = "proposed"
 
 [[milestones]]
 id = "M4"
-title = "Holdout-бенч: контур сдаёт экзамен на наборе с известными ответами"
+title = "Holdout bench: the contour sits an exam on a set with known answers"
 status = "approved"
-detail = "examples/holdout: три подложенных дефекта, два чистых изменения и три кейса, которые видит только ревьюер; промах считается отдельно от ложной тревоги."
+detail = "examples/holdout: three planted defects, two clean changes and three cases only the reviewer sees; a miss is counted separately from a false alarm."
