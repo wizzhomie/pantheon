@@ -66,8 +66,8 @@
 Task 1—1 Contract 1—n Attempt 1—1 Change 1—n VerificationRun 1—n Finding
   │                    │                          │
   └────────── Event ───┴──────── Budget ──────────┘
-Decision ── ссылается на Requirement и ArchModel
-OutboxEntry ── ссылается на Task, VerificationRun, Decision
+Decision ── refers to Requirement and ArchModel
+OutboxEntry ── refers to Task, VerificationRun, Decision
 ```
 
 ## What is not stored

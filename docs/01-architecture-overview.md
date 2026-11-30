@@ -3,22 +3,22 @@
 ## The three levels
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│ личный Hermes (снаружи, одна штука) — контекст о работе вообще│
-└───────────────┬──────────────────────────────────────────────┘
-                │ читает только acta, односторонне
-┌───────────────▼───────────────┐   ┌───────────────────────────┐
-│ коробка проекта A             │   │ коробка проекта B         │
-│  Augustus (Hermes, свой том)  │   │  Augustus (Hermes, свой)  │
-│  Aurelius · Caesar · Trajan   │   │  Aurelius · Caesar …      │
-│  реестр, артефакты, acta    │   │  реестр, артефакты, acta│
-└───────────────┬───────────────┘   └───────────────┬───────────┘
-                │ монтируется                       │
-        ┌───────▼────────┐                  ┌───────▼────────┐
-        │ репозиторий A  │                  │ репозиторий B  │
-        │ политика, модель│                  │ …              │
-        │ требования, ADR│                  │                │
-        └────────────────┘                  └────────────────┘
+┌─────────────────────────────────────────────────────────────────────┐
+│ Personal Hermes (external, one instance) — context about all work   │
+└────────────────┬────────────────────────────────────────────────────┘
+                 │ reads acta only, one-way                            
+┌────────────────▼────────────────┐   ┌───────────────▼───────────────┐
+│ project box A                   │   │ project box B                 │
+│  Augustus (Hermes, own volume)  │   │  Augustus (Hermes, own)       │
+│  Aurelius · Caesar · Trajan     │   │  Aurelius · Caesar …          │
+│  registry, artifacts, acta      │   │  registry, artifacts, acta    │
+└────────────────┬────────────────┘   └───────────────┬───────────────┘
+                 │ mounts                             │                
+       ┌─────────▼──────────┐               ┌─────────▼──────────┐     
+       │ repository A       │               │ repository B       │     
+       │ policy, model      │               │ …                  │     
+       │ requirements, ADR  │               │                    │     
+       └────────────────────┘               └────────────────────┘     
 ```
 
 **Level 1 — the truth about the project, in the repository.** What must survive the box, be reviewed together with
@@ -37,14 +37,14 @@ Augustus does not "call them inside himself", but hands over a task and collects
 
 ```
 ~/pantheon/castra/<project>/
-├── castrum.toml      # имя, путь к репозиторию, тег образа, бюджеты, лимиты
-├── compose.yaml      # один сервис: augustus; тома и монтирование проекта
-├── persona/          # чей образ Августа: SOUL.md, ACL инструментов, модель
-├── cella/            # том Августа (/opt/data): сессии, его память, кэш
-├── fasti/            # события работы: jsonl по дням + указатель
-├── tabularium/       # каталоги прогонов: report.json/md, логи проверок
-├── mandata/          # задачи и контракты исполнения (данные, не треды)
-└── acta/             # сводки наружу для личного Hermes
+├── castrum.toml      # name, repository path, image tag, budgets, limits
+├── compose.yaml      # one service: augustus; volumes and project mount
+├── persona/          # whose Augustus: SOUL.md, tool ACL, model
+├── cella/            # Augustus's volume (/opt/data): sessions, his memory, cache
+├── fasti/            # work events: jsonl per day + index
+├── tabularium/       # run directories: report.json/md, check logs
+├── mandata/          # tasks and execution contracts (data, not threads)
+└── acta/             # outward summaries for personal Hermes
 ```
 
 `pantheon new <path>` creates the directory and files, `pantheon up` brings up the container, `pantheon down`
