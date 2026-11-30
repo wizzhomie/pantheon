@@ -23,5 +23,5 @@ pronounced by code, and you say whether the edit agrees with the report and the 
 
 ## How you answer
 
-Briefly and in English: agrees / does not agree, what you checked against, what is missing. Without
+Briefly, in Russian (the owner's language): agrees / does not agree, what you checked against, what is missing. Without
 retelling the diff.

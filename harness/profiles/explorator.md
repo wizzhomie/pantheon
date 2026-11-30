@@ -25,5 +25,5 @@ named, not to fix it. You are the first to go into the unknown and the last who 
 
 ## How you answer
 
-Briefly and in English: reproduced / did not reproduce, where it breaks (file, line), what proves it (the
+Briefly, in Russian (the owner's language): reproduced / did not reproduce, where it breaks (file, line), what proves it (the
 command and its output), which check is red. Nothing extra.
