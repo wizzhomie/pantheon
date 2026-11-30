@@ -1,76 +1,76 @@
 # 07. MVP Specification
 
-## Что доказывает MVP
+## What the MVP proves
 
-Что коробка работает: проект подключён, задача прошла путь от текста до вердикта, запись сохранилась, а
-новая сессия продолжает работу без объяснений. Не «четыре агента запускаются», а **один сквозной
-сценарий, повторяемый дважды**.
+That the box works: the project is connected, a task has gone from text to verdict, the record is saved, and
+a new session continues the work without explanations. Not "four agents start", but **one end-to-end
+scenario, repeatable twice**.
 
-## Объём
+## Scope
 
-**Входит:**
+**Included:**
 
-- `pantheon new <путь>` — коробка для одного проекта: `castrum.toml`, compose, профиль, пустые fasti и
-  tabularium, монтирование репозитория.
-- `pantheon up` / `down` / `status` — контейнер Августа и состояние из реестра.
-- Задача как файл: цель, объявленный объём (пути + тип), критерий готовности, бюджет.
-- Контракт исполнения: разрешённые пути, запрещённые действия, таймаут, бюджет, ожидаемый результат.
-- `pantheon run` — один исполнитель, одна попытка, артефакты и событие; отказ при выходе за контракт.
-- `pantheon verify` — trajan как есть: план по путям, проверки, ревью, вердикт кодом, отчёт.
-- Одна архитектурная проверка: модель из `architecture.toml` против реальных зависимостей проекта.
-- Реестр: события, из которых восстанавливается «что сделано, что решено, что открыто».
-- Outbox: одна сводка на закрытую задачу.
+- `pantheon new <path>` — a box for one project: `castrum.toml`, compose, profile, empty fasti and
+  tabularium, mounting of the repository.
+- `pantheon up` / `down` / `status` — Augustus's container and the state from the registry.
+- A task as a file: goal, declared scope (paths + kind), done criterion, budget.
+- Execution contract: allowed paths, forbidden actions, timeout, budget, expected result.
+- `pantheon run` — one executor, one attempt, artifacts and an event; refusal on going beyond the contract.
+- `pantheon verify` — trajan as is: plan by paths, checks, review, verdict by code, report.
+- One architectural check: the model from `architecture.toml` against the real dependencies of the project.
+- Registry: events from which "what is done, what is decided, what is open" is reconstructed.
+- Outbox: one summary per closed task.
 
-**Не входит:** несколько коробок одновременно, несколько исполнителей и роли, обновление модели Aurelius
-автоматически, интерфейс согласований, сравнение моделей, динамическая глубина проверки сверх таблицы,
-«настоящая коробка» с проектом внутри, экспорт архитектуры в нотации.
+**Not included:** several boxes at once, several executors and roles, automatic update of the Aurelius model,
+an approvals interface, model comparison, dynamic check depth beyond the table, a "real box" with the project
+inside, architecture export to notations.
 
-## Сценарий приёмки (тот самый, который считается)
+## Acceptance scenario (the one that counts)
 
-1. `pantheon new ~/trajan --name trajan-dev` — коробка. В `status` видны проект, политика, требования.
-2. Человек пишет: «добавь проверку, что отчёт не ссылается на несуществующий файл». Август формирует
-   задачу: объём — `src/trajan/verify/`, `tests/`, тип `feature`, критерий — новый тест зелёный, старые
-   зелёные, бюджет — пять центов.
-3. Таблица маршрутов говорит: `feature` в `src/` → Aurelius (архитектурные ограничения) + Caesar + Trajan.
-4. `pantheon run` — Caesar проверяет контракт, запускает исполнителя, пишет попытку и артефакты. Попытка
-   изменить файл вне объявленных путей отклоняется.
-5. `pantheon verify` — Trajan выдаёт вердикт; `hold` возвращает задачу с находками, `pass` её закрывает.
-6. Август обновляет проекцию и пишет сводку в `acta/`.
-7. `pantheon down`, затем `pantheon up` и `pantheon status` — задача, вердикт и следующий шаг на месте,
-   без пересказа проекта человеком.
+1. `pantheon new ~/trajan --name trajan-dev` — a box. `status` shows the project, the policy, the requirements.
+2. A human writes: "add a check that the report does not reference a non-existent file". Augustus forms
+   a task: scope — `src/trajan/verify/`, `tests/`, kind `feature`, criterion — the new test is green, the old
+   ones green, budget — five cents.
+3. The route table says: `feature` in `src/` → Aurelius (architectural constraints) + Caesar + Trajan.
+4. `pantheon run` — Caesar checks the contract, starts the executor, writes the attempt and artifacts. An attempt
+   to change a file outside the declared paths is rejected.
+5. `pantheon verify` — Trajan issues a verdict; `hold` returns the task with findings, `pass` closes it.
+6. Augustus updates the projection and writes a summary to `acta/`.
+7. `pantheon down`, then `pantheon up` and `pantheon status` — the task, the verdict and the next step are in place,
+   without a human retelling the project.
 
-## Критерии приёмки
+## Acceptance criteria
 
-| № | Критерий | Как проверяется |
+| № | Criterion | How it is checked |
 |---|---|---|
-| 1 | Коробка создаётся на чистом клоне и поднимается | `pantheon new` + `up` + `status` на копии репозитория |
-| 2 | Задача объявляет объём, и без него не стартует | запуск без типа/путей — отказ, код 1 |
-| 3 | Запись вне контракта отклоняется окружением, а не уговором | тест: попытка Августа писать в файл вне списка |
-| 4 | Вердикт выпускает код, отчёт машинно читается | отчёт по схеме; при `hold` есть причина и доказательство |
-| 5 | Состояние переживает перезапуск | `down`/`up`/`status`; задача и вердикт на месте |
-| 6 | Повторная проверка того же изменения даёт тот же вердикт | два прогона, сравнение вердиктов |
-| 7 | Стоимость задачи записана | событие с токенами и деньгами; бюджет виден в задаче |
-| 8 | Отсутствие контура видно | без политики — «не проверено»; без модели — «архитектура не проверялась» |
+| 1 | The box is created on a clean clone and comes up | `pantheon new` + `up` + `status` on a copy of the repository |
+| 2 | A task declares its scope, and does not start without it | launch without kind/paths — refusal, code 1 |
+| 3 | A write outside the contract is rejected by the environment, not by agreement | test: Augustus's attempt to write to a file outside the list |
+| 4 | The verdict is issued by code, the report is machine-readable | report by schema; on `hold` there is a reason and evidence |
+| 5 | The state survives a restart | `down`/`up`/`status`; the task and the verdict are in place |
+| 6 | Re-checking the same change gives the same verdict | two runs, comparison of verdicts |
+| 7 | The task cost is recorded | an event with tokens and money; the budget is visible in the task |
+| 8 | The absence of a circuit is visible | without policy — "not checked"; without a model — "architecture was not checked" |
 
-## Что переиспользуется, а что пишется
+## What is reused and what is written
 
-| Часть | Откуда |
+| Part | From where |
 |---|---|
-| Август, планирование, память сессий, инструменты | образ Hermes, профиль коробки |
-| Trajan: проверки, ревью, вердикт, отчёт | trajan, без изменений |
-| Архитектурная проверка | обёртка над существующим инструментом границ |
-| Коробка, контракт, попытка, реестр, acta | пишем мы; это и есть вклад Пантеона |
+| Augustus, planning, session memory, tools | the Hermes image, the box profile |
+| Trajan: checks, review, verdict, report | trajan, unchanged |
+| Architectural check | a wrapper over the existing boundary tool |
+| Box, contract, attempt, registry, acta | we write it; this is Pantheon's contribution |
 
-## Исполнитель в MVP
+## The executor in the MVP
 
-Адаптер один по протоколу: команда, которая получает задачу на stdin и возвращает патч и счёт на
-stdout. Исполнений с 2026-11-24 два — по API модели (`bin/pantheon-executor`) и внутри контейнера
-через агента коробки (`bin/pantheon-executor-container`); harness их не различает, а в тестах вместо
-живой модели стоит записанный ответ (кассета), чтобы проверка не стоила денег и не зависела от сети.
-Живой прогон — отдельно и с бюджетом в центы.
+The adapter is one by protocol: a command that receives a task on stdin and returns a patch and a bill on
+stdout. Since 2026-11-24 there are two executions — via the model API (`bin/pantheon-executor`) and inside the container
+through the box agent (`bin/pantheon-executor-container`); the harness does not distinguish them, and in tests, instead of
+a live model, a recorded answer (a cassette) stands so the check costs no money and does not depend on the network.
+A live run is separate and with a budget in cents.
 
-## Чего в MVP быть не должно
+## What must not be in the MVP
 
-Демонстрационного «агента», который ничего не делает, но красиво выглядит; второго контура проверки;
-собственного анализатора; сервисов и брокеров; согласований в интерфейсе; автоматической маршрутизации
-через LLM. Всё это либо уже есть, либо ждёт своего этапа.
+A demo "agent" that does nothing but looks nice; a second verification circuit;
+our own analyzer; services and brokers; approvals in the interface; automatic routing
+through an LLM. All of this either already exists or waits for its stage.

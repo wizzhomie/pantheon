@@ -1,59 +1,59 @@
 # 06. Risk Analysis
 
-## Главный риск
+## The main risk
 
-**Август — самая недетерминированная часть системы, и на нём же держится больше всего.** Он решает,
-какие контуры звать, формулирует задачи и обновляет состояние. Если он ошибается, ошибка тихая: нет
-падения, нет ошибки в логах — просто задача ушла по неполному процессу.
+**Augustus is the most non-deterministic part of the system, and the most rests on it.** It decides
+which circuits to call, formulates tasks and updates state. If it errs, the error is silent: there is no
+crash, no error in the logs — the task simply went through an incomplete process.
 
-Лечение, заложенное в архитектуру: маршрутизация — таблица по объявленным полям (ADR-007); план виден в
-задаче и оспаривается человеком; отсутствие контура в прогоне всегда видимое состояние, а не пропуск
-(§03 «Деградация»). Август может сделать процесс **строже**, но не может молча сделать его слабее.
+The cure built into the architecture: routing is a table by declared fields (ADR-007); the plan is visible in
+the task and contested by a human; the absence of a circuit in a run is always a visible state, not a skip
+(§03 "Degradation"). Augustus can make the process **stricter**, but cannot silently make it weaker.
 
-## Реестр рисков
+## Risk register
 
-| Риск | Механизм | Ранний признак | Что делаем |
+| Risk | Mechanism | Early sign | What we do |
 |---|---|---|---|
-| Август обходит контракт | у него есть родной shell или запись | попытка записать файл вне `pantheon run` | профиль без shell (ADR-004), проверка тестом на старте коробки |
-| Caesar становится фреймворком | начинает вызывать Aurelius/Trajan, планировать | в контракте появляются поля «следующий шаг» | запрет на планирование внутри Caesar; ревью при каждом расширении |
-| Aurelius дублирует Trajan | сам выносит «соответствует архитектуре» | два вердикта по одному изменению | Aurelius даёт правила, вердикт — только Trajan |
-| Два источника правды | копия требований в реестре | правка в файле не доехала до памяти | реестр хранит только ссылки на id |
-| Память гниёт | записи без происхождения | на вопрос «почему так» есть текст, но нет доказательства | запись без ссылки — мнение и помечается (`unverified`) |
-| Обновление снесло коробки | `latest` вместо тега | тег в `castrum.toml` содержит `latest` | запрещено ADR-010 |
-| Контейнеры в память не влезают | каждая коробка держит процесс | swap/давление памяти на хосте | поднимать по требованию, гасить простаивающие |
-| Стоимость на коробку | Август и ревью в цикле | бюджет задачи выбирается за одну попытку | бюджеты в `castrum.toml` и в контракте; событие при превышении |
-| Читатель судит обрезанное изменение | промпт режется на 120 КБ, дифф — на 200 КБ; «находок нет» неотличимо от «не видел» | отчёт не говорит, сколько файлов попало в чтение | D31/ADR-030: `Files shown`, `truncated`, в пробелах — «видел N из M файлов» |
-| Кэш ревью путает разные изменения | после обрезки два разных диффа дают одинаковый промпт | `cached: true` на новом изменении | ключ кэша включает отпечаток диффа, а не только промпт |
-| Потолок счёта не останавливает вызов | цена узнаётся после ответа модели | запись с ценой выше потолка | цена и перерасход пишутся как факт и как пробел; упреждающий отказ — открыт |
-| Зависимость от внутренностей Hermes | плагины/скиллы/ACL меняются между версиями | апдейт образа ломает коробку | фиксация тега, апгрейд как отдельная задача с прогоном приёмки |
-| Личный Hermes становится зависимостью | обратный запрос из коробки | коробка не работает без ассистента | односторонний acta (ADR-011) |
-| Демонстративность | всё отлично на своём идеальном примере | на чужом репозитории ноль находок | оценка на сторонних репозиториях (§09) |
-| Один сопровождающий | четыре контура плюс коробка | отставание одного компонента на месяц | MVP-срез, отказ от параллельной разработки контуров |
-| Портфолио-история размывается | оркестратор — сторонний продукт | «а что вы написали сами?» | честная формулировка: расширение harness своим контуром проверки; вклад виден по ADR, тестам, оценке |
-| Скрытая сложность «настоящей коробки» | фантазия про контейнер-посылку | попытка сделать это до MVP | в MVP проект монтируется (ADR-002) |
-| Быстрый набор пропускает нужную проверку | набор выбран ниже риска правки | ложный `pass` там, где полный набор покраснел бы | нижняя граница по путям, долг проверок, полный набор на контрольной точке (D32/ADR-031) |
-| Рельсы обходятся прямыми правками | человек правит файлы мимо коробки | коммиты без `Pantheon-Task` в сообщении | записывать как нарушение или явно разрешить исключения (открытый вопрос в `docs/12-rails.md`) |
-| Вопросы выматывают владельца | онбординг и ревизии спрашивают слишком часто | ответы «на усмотрение» подряд, вопросы пропускаются | умолчания у каждого вопроса, спрашивать при онбординге и ревизии, не на каждой задаче (D35/ADR-034) |
+| Augustus bypasses the contract | it has a native shell or write access | an attempt to write a file outside `pantheon run` | a profile without a shell (ADR-004), a test check at box start |
+| Caesar becomes a framework | it starts calling Aurelius/Trajan, planning | "next step" fields appear in the contract | a ban on planning inside Caesar; review on every extension |
+| Aurelius duplicates Trajan | it itself issues "complies with the architecture" | two verdicts on one change | Aurelius gives rules, the verdict — Trajan only |
+| Two sources of truth | a copy of requirements in the registry | an edit in the file did not reach memory | the registry stores only references by id |
+| Memory rots | records without provenance | to the question "why so" there is text but no evidence | a record without a reference is an opinion and is marked (`unverified`) |
+| An update wiped the boxes | `latest` instead of a tag | the tag in `castrum.toml` contains `latest` | forbidden by ADR-010 |
+| Containers do not fit into memory | every box holds a process | swap/memory pressure on the host | start on demand, shut down idle ones |
+| Cost per box | Augustus and review in a loop | the task budget is exhausted in one attempt | budgets in `castrum.toml` and in the contract; an event on excess |
+| The reader judges a truncated change | the prompt is cut at 120 KB, the diff at 200 KB; "no findings" is indistinguishable from "did not see" | the report does not say how many files got into the reading | D31/ADR-030: `Files shown`, `truncated`, in the gaps — "saw N of M files" |
+| The review cache confuses different changes | after truncation two different diffs give the same prompt | `cached: true` on a new change | the cache key includes the diff fingerprint, not only the prompt |
+| The bill ceiling does not stop a call | the price is learned after the model answers | a record with a price above the ceiling | the price and the overspend are recorded as a fact and as a gap; an upfront refusal is open |
+| Dependence on Hermes internals | plugins/skills/ACL change between versions | an image update breaks the box | tag pinning, an upgrade as a separate task with an acceptance run |
+| Personal Hermes becomes a dependency | a reverse request from the box | the box does not work without the assistant | one-way acta (ADR-011) |
+| Demonstrability | everything is fine on one's own ideal example | zero findings on someone else's repository | evaluation on third-party repositories (§09) |
+| A single maintainer | four circuits plus the box | one component lags a month behind | the MVP slice, refusal of parallel development of circuits |
+| The portfolio story blurs | the orchestrator is a third-party product | "and what did you write yourself?" | an honest formulation: extending a harness with one's own verification circuit; the contribution is visible by ADR, tests, evaluation |
+| The hidden complexity of the "real box" | a fantasy about a parcel container | an attempt to do this before the MVP | in the MVP the project is mounted (ADR-002) |
+| The fast suite skips a needed check | the suite is chosen below the risk of the edit | a false `pass` where the full suite would have gone red | a lower bound by paths, check debt, the full suite at a checkpoint (D32/ADR-031) |
+| The rails are bypassed by direct edits | a human edits files past the box | commits without `Pantheon-Task` in the message | record as a violation or explicitly allow exceptions (an open question in `docs/12-rails.md`) |
+| Questions wear the owner out | onboarding and revisions ask too often | answers "at discretion" in a row, questions are skipped | a default for every question, ask at onboarding and revision, not on every task (D35/ADR-034) |
 
-## Риски, которые легко недооценить
+## Risks that are easy to underestimate
 
-1. **Соблазн «умной маршрутизации».** Как только Август начнёт решать, нужна ли архитектурная проверка,
-   по своему усмотрению, появится класс задач, которые проходят без неё, и никто не заметит.
-2. **Утечка контекста между коробками.** Два экземпляра Hermes с общей моделью памяти начнут
-   пересказывать друг другу чужие проекты. Держим раздельные тома и не даём коробкам общего хранилища.
-3. **Ложная зрелость.** Красивые отчёты и зелёные галочки при отсутствии находок на реальных задачах.
-   Признак: количество вердиктов растёт, количество найденных проблем — нет.
-4. **Правка модели Aurelius под ответ.** Соблазн «подкрутить» архитектурную модель, чтобы проверка не
-   падала, — то же самое, что править тест под код. Лечится правилом: модели и правила меняются только
-   вместе с обоснованием в ADR.
+1. **The temptation of "smart routing".** As soon as Augustus starts deciding whether an architectural check is needed
+   at its own discretion, a class of tasks will appear that pass without it, and no one will notice.
+2. **Context leakage between boxes.** Two Hermes instances with a shared memory model will start
+   retelling each other's projects to each other. We keep separate volumes and do not give the boxes shared storage.
+3. **False maturity.** Beautiful reports and green checkmarks when there are no findings on real tasks.
+   A sign: the number of verdicts grows, the number of found problems does not.
+4. **Editing the Aurelius model to fit the answer.** The temptation to "tweak" the architecture model so the check does not
+   fail is the same as editing a test to fit the code. The cure is a rule: models and rules change only
+   together with a rationale in an ADR.
 
-## Когда останавливаемся
+## When we stop
 
-Три условия, при которых честнее остановиться и пересмотреть решение:
+Three conditions under which it is more honest to stop and reconsider the decision:
 
-- на пяти сторонних репозиториях Trajan не находит ничего, что человек подтвердил бы как проблему;
-- Август стабильно выбирает процесс хуже, чем таблица по объявленным полям (то есть его «понимание»
-  вредит);
-- стоимость одной задачи в коробке превышает ручную работу над ней без заметного выигрыша в качестве.
+- on five third-party repositories Trajan finds nothing that a human would confirm as a problem;
+- Augustus consistently chooses a process worse than the table by declared fields (that is, its "understanding"
+  harms);
+- the cost of one task in the box exceeds manual work on it without a noticeable gain in quality.
 
-Первое и второе проверяются в [09-evaluation.md](09-evaluation.md), третье — в каждом прогоне как число.
+The first and second are checked in [09-evaluation.md](09-evaluation.md), the third — in every run as a number.

@@ -1,6 +1,6 @@
 # 01. Architecture Overview
 
-## Три уровня
+## The three levels
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -21,19 +21,19 @@
         └────────────────┘                  └────────────────┘
 ```
 
-**Уровень 1 — правда о проекте, в репозитории.** То, что должно пережить коробку, ревьюиться вместе с
-кодом и переезжать в другую машину: политика проверок, требования и инварианты, архитектурная модель,
-ADR. Это файлы; их правит человек; коробка их читает и не переписывает (кроме предложений — отдельным
-каталогом и с подписью).
+**Level 1 — the truth about the project, in the repository.** What must survive the box, be reviewed together with
+the code and move to another machine: verification policy, requirements and invariants, architecture model,
+ADRs. These are files; a human edits them; the box reads them and does not rewrite them (except proposals — in a separate
+directory and signed).
 
-**Уровень 2 — записи работы, в коробке.** Задачи, контракты исполнения, попытки, прогоны, вердикты,
-события, артефакты, acta. Это история, и она принадлежит коробке, а не проекту: клон репозитория без
-коробки — проект без истории, коробка без проекта — история без объекта.
+**Level 2 — work records, in the box.** Tasks, execution contracts, attempts, runs, verdicts,
+events, artifacts, acta. This is history, and it belongs to the box, not to the project: a clone of the repository without
+the box is a project without history, a box without the project is history without an object.
 
-**Уровень 3 — контуры.** Aurelius, Caesar, Trajan — независимые инструменты со своим входом и выходом.
-Август их не «вызывает внутри себя», а передаёт задачу и собирает результат.
+**Level 3 — circuits.** Aurelius, Caesar, Trajan are independent tools with their own input and output.
+Augustus does not "call them inside himself", but hands over a task and collects the result.
 
-## Анатомия коробки
+## Anatomy of the box
 
 ```
 ~/pantheon/castra/<project>/
@@ -47,41 +47,41 @@ ADR. Это файлы; их правит человек; коробка их ч
 └── acta/             # сводки наружу для личного Hermes
 ```
 
-`pantheon new <путь>` создаёт каталог и файлы, `pantheon up` поднимает контейнер, `pantheon down`
-гасит, `pantheon status` показывает состояние из реестра, не спрашивая Августа.
+`pantheon new <path>` creates the directory and files, `pantheon up` brings up the container, `pantheon down`
+shuts it down, `pantheon status` shows the state from the registry without asking Augustus.
 
-## Что где живёт и почему
+## What lives where and why
 
-| Что | Где | Почему там |
+| What | Where | Why there |
 |---|---|---|
-| Политика, требования, архитектурная модель, ADR | репозиторий проекта | ревьюится с кодом, переносится с проектом, диффится |
-| Задача, контракт, попытка, прогон, вердикт, событие | коробка | это запись работы, а не обещание проекта |
-| Личность, привычки, память Августа | `cella/` коробки | принадлежит экземпляру, а не проекту |
-| Ключи и токены | окружение хоста/секрет-хранилище | в каталог коробки и в git не попадают |
-| Сводки для личного Hermes | `acta/` | односторонний поток; коробка не зависит от ассистента |
+| Policy, requirements, architecture model, ADR | project repository | reviewed with the code, moves with the project, diffed |
+| Task, contract, attempt, run, verdict, event | the box | this is a work record, not a project promise |
+| Augustus's identity, habits, memory | the box's `cella/` | belongs to the instance, not to the project |
+| Keys and tokens | host environment/secret store | do not get into the box directory or git |
+| Summaries for personal Hermes | `acta/` | one-way flow; the box does not depend on the assistant |
 
-## Ресурсы и эксплуатация (по факту)
+## Resources and operation (in practice)
 
-- Один контейнер Hermes занимает около 423 МБ; на машине 11 ГБ памяти, из них ~7 ГБ доступно. Две-три
-  живые коробки влезают спокойно, остальные поднимаются по требованию.
-- Образ фиксируется по тегу в `castrum.toml`; `latest` запрещён. Иначе обновление снесёт все коробки разом,
-  и воспроизводимость, которую мы собираемся доказывать, исчезнет.
-- Коробка переезжает как каталог: `tar` каталога и `pantheon up` на другой машине. Путь к репозиторию в
-  `castrum.toml` — единственное, что может потребовать правки.
-- Коробка не запускает собственных сетевых сервисов в MVP. Август говорит с контурами через CLI и
-  файлы; наружу — только acta.
+- One Hermes container takes about 423 MB; the machine has 11 GB of memory, of which ~7 GB is available. Two or three
+  live boxes fit comfortably, the rest are started on demand.
+- The image is pinned by tag in `castrum.toml`; `latest` is forbidden. Otherwise an update will wipe all boxes at once,
+  and the reproducibility we intend to prove will disappear.
+- The box moves as a directory: `tar` of the directory and `pantheon up` on another machine. The repository path in
+  `castrum.toml` is the only thing that may need an edit.
+- The box does not start its own network services in the MVP. Augustus talks to the circuits through the CLI and
+  files; outward — only acta.
 
-## Что в коробке отсутствует сознательно
+## What is deliberately absent from the box
 
-- Личный Hermes и его память. Иначе контекст проектов и контекст твоей работы смешаются, и ни один из
-  двух не будет верным.
-- Собственный оркестратор-код. Оркестрация — это планирование в голове Августа плюс данные задач.
-- Собственная база данных. Реестр — jsonl-файлы; поиск по ним — `grep` и маленький индекс, пока объём
-  не потребует обратного.
-- Собственный agent runtime. Он берётся у Hermes, а его версии фиксируются.
+- Personal Hermes and its memory. Otherwise the context of projects and the context of your work would mix, and neither of
+  the two would be correct.
+- Our own orchestrator code. Orchestration is planning in Augustus's head plus task data.
+- Our own database. The registry is jsonl files; searching them is `grep` and a small index, until the volume
+  requires the opposite.
+- Our own agent runtime. It is taken from Hermes, and its versions are pinned.
 
-## Открытый вопрос
+## Open question
 
-«Настоящая коробка» — контейнер, в который проект кладут внутрь, — обсуждается отдельно и позже. Пока
-проект монтируется, а коробка живёт рядом: этого достаточно, чтобы ходить по сценарию и не придумывать
-перенос проектов раньше, чем есть что переносить.
+The "real box" — a container the project is put inside — is discussed separately and later. For now
+the project is mounted, and the box lives next to it: that is enough to walk through the scenario and not invent
+moving projects before there is anything to move.

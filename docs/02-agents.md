@@ -1,98 +1,98 @@
-# 02. Agents: ответственность и границы
+# 02. Agents: responsibility and boundaries
 
-## Матрица ответственности
+## Responsibility matrix
 
-| Объект | Augustus | Aurelius | Caesar | Trajan | Личный Hermes |
+| Object | Augustus | Aurelius | Caesar | Trajan | Personal Hermes |
 |---|---|---|---|---|---|
-| Проект (путь, стек, имя коробки) | владеет | читает | читает | читает | нет доступа |
-| Требования и инварианты | читает, обновляет по решению человека | читает | получает выдержку в контракте | проверяет против них | нет доступа |
-| Архитектурная модель (baseline / target) | читает | **владеет** | получает ограничения | читает как источник правил | нет доступа |
-| Архитектурные решения (ADR) | ссылается по id | **владеет** | не нужны | читает обоснование | нет доступа |
-| Задача: что и зачем | **владеет** | нет | получает | получает как критерий проверки | нет доступа |
-| Контракт исполнения | формулирует требования | даёт ограничения | **владеет и исполняет** | не читает | нет доступа |
-| Попытка: что произошло | читает | нет | **владеет** | читает артефакты | нет доступа |
-| Находки и вердикт | читает | читает | не судит | **владеет** | нет доступа |
-| События реестра | пишет через инструмент | пишет события проверок | пишет события попыток | пишет события прогонов | читает сводки из acta |
-| Сводки наружу | формирует | нет | нет | нет | читает |
+| Project (path, stack, box name) | owns | reads | reads | reads | no access |
+| Requirements and invariants | reads, updates by human decision | reads | gets an excerpt in the contract | checks against them | no access |
+| Architecture model (baseline / target) | reads | **owns** | gets constraints | reads as the source of rules | no access |
+| Architectural decisions (ADR) | references by id | **owns** | not needed | reads the rationale | no access |
+| Task: what and why | **owns** | no | gets | gets as a verification criterion | no access |
+| Execution contract | formulates requirements | gives constraints | **owns and executes** | does not read | no access |
+| Attempt: what happened | reads | no | **owns** | reads artifacts | no access |
+| Findings and verdict | reads | reads | does not judge | **owns** | no access |
+| Registry events | writes through a tool | writes check events | writes attempt events | writes run events | reads summaries from acta |
+| Outward summaries | forms | no | no | no | reads |
 
-Правило: **на каждый объект один владелец.** Остальные либо читают, либо получают выдержку. Если два
-компонента пишут один объект, через месяц будет две версии правды.
+Rule: **one owner per object.** The rest either read or get an excerpt. If two
+components write one object, in a month there will be two versions of the truth.
 
-## Две роли одного агента (решено 2026-11-24, роль входит в коробку)
+## Two roles of one agent (decided 2026-11-24, the role is part of the box)
 
-Агент коробки работает в двух сессиях. **Архитектурная** читает проект, включая историю git, и не
-пишет код, тесты и ничего не пушит; её продукт — бриф, аудит, ADR, план, архитектурная модель и
-требования, и в проект они попадают только через ворота. **Операционная** ведёт задачи, исполнителя,
-проверки и записи. Передача между ролями — только файлы; утверждение рамки — запись среды с
-отпечатком модели, а не поле в файле, который роль может переписать.
+The box agent works in two sessions. The **architectural** one reads the project, including git history, and does not
+write code or tests and does not push anything; its product is the brief, audit, ADRs, plan, architecture model and
+requirements, and they get into the project only through the gates. The **operational** one runs tasks, the executor,
+checks and records. The handoff between roles is files only; frame approval is a record of the environment with
+a model fingerprint, not a field in a file the role can rewrite.
 
-**Сделано 2026-11-24.** Роль объявлена в задаче полем `role`, и она не отдельно от вида:
-`role = "architect"` требует `kind = "architecture"`, и наоборот — архитектурную задачу нельзя
-отдать исполнителю, а роль без архитектурного вида ворота отказывают. Просьба агенту строится по
-роли: у архитектора это «документы и модель, не код», объём, запрет кода и тестов, и ответ — диф,
-который пройдёт через те же ворота. Запись и сводка называют роль явно. Утверждение рамки проверяет
-пакет до записи: существующая модель, политика путей и требования обязаны разбираться своим
-форматом, иначе утверждать нечего.
+**Done 2026-11-24.** The role is declared in the task by the `role` field, and it is not separate from the kind:
+`role = "architect"` requires `kind = "architecture"`, and vice versa — an architecture task cannot be
+given to the executor, and the gates refuse a role without an architectural kind. The request to the agent is built by
+role: for the architect it is "documents and the model, not code", scope, a ban on code and tests, and the answer is a diff
+that will pass through the same gates. The record and the summary name the role explicitly. Frame approval checks the
+package before the record: the existing model, path policy and requirements must parse with their own
+format, otherwise there is nothing to approve.
 
-## Проверки по списку §12
+## Checks against the §12 list
 
-**Не дублируют ли друг друга.** Дублирование было в двух местах и закрыто: архитектурные решения
-(были у Августа и Aurelius) теперь у Aurelius, Август ссылается по id; состояние задачи (было у
-Августа и Caesar) теперь у Caesar, Август хранит проекцию «что сделано». Остаточный риск дублирования —
-«кто решает, достаточно ли проверено»: решает Trajan, и только он.
+**Do they duplicate each other.** Duplication was in two places and is closed: architectural decisions
+(were with Augustus and Aurelius) are now with Aurelius, Augustus references by id; task state (was with
+Augustus and Caesar) is now with Caesar, Augustus keeps the projection "what is done". The residual duplication risk is
+"who decides whether enough has been checked": Trajan decides, and only it.
 
-**Не слишком ли много на Августе.** Да, в концепции на нём девять обязанностей из двенадцати — это
-весь control plane. Разложение внутри экземпляра (не новые компоненты, а три роли одного процесса):
-- *реестр* — данные: события, решения, задачи, ссылки на артефакты;
-- *сборка контекста* — что загрузить под задачу (политика загрузки, а не «вся память»);
-- *планировщик* — какой процесс запустить, по таблице из объявленных полей задачи.
+**Is there too much on Augustus.** Yes, in the concept it has nine duties out of twelve — this is
+the whole control plane. The decomposition inside the instance (not new components, but three roles of one process):
+- *registry* — data: events, decisions, tasks, references to artifacts;
+- *context assembly* — what to load for the task (a loading policy, not "all memory");
+- *scheduler* — which process to start, by the table from the declared fields of the task.
 
-Если эти роли смешать, планировщик придётся переписывать при каждом изменении формата реестра.
+If these roles are mixed together, the scheduler will have to be rewritten on every change of the registry format.
 
-**Не превращается ли Caesar в orchestration framework.** Не должен, и граница здесь такая: Caesar
-**не решает, что делать**, он решает, **можно ли и как** это сделать. У него нет планирования задач и
-нет выбора «какой контур следующий» — это Август. Caesar знает только контракт, попытку, лимиты,
-разрешения и артефакты. Если он начнёт вызывать Aurelius или Trajan, он стал фреймворком — это сигнал
-остановиться.
+**Does Caesar turn into an orchestration framework.** It must not, and the boundary here is this: Caesar
+**does not decide what to do**, it decides **whether and how** to do it. It has no task planning and
+no choice of "which circuit is next" — that is Augustus. Caesar knows only the contract, the attempt, the limits,
+the permissions and the artifacts. If it starts calling Aurelius or Trajan, it has become a framework — that is a signal
+to stop.
 
-**Не лезет ли Aurelius в Trajan.** Не должен: Aurelius производит **правила** (модель, ограничения,
-допустимые зависимости), Trajan **проверяет** их исполнение и выносит вердикт. Aurelius, который сам
-выносит вердикт «изменение соответствует архитектуре», — это второй судья, и он будет расходиться с
-первым. Правило: Aurelius отвечает на «какие ограничения применимы», Trajan — на «нарушены ли они».
+**Does Aurelius intrude into Trajan.** It must not: Aurelius produces **rules** (the model, constraints,
+allowed dependencies), Trajan **checks** their execution and issues the verdict. Aurelius that itself
+issues the verdict "the change complies with the architecture" is a second judge, and it will diverge from
+the first. The rule: Aurelius answers "which constraints apply", Trajan — "whether they are violated".
 
-**Насколько независим Trajan.** Независимость — не декларация, а входные данные: Trajan получает
-**изменение**, объявленные требования и политику, но не отчёт Caesar и не мнение coding agent. Всё, что
-пришло от исполнителя, для Trajan — утверждение, а не доказательство. Вторая гарантия: план проверок —
-данные (пути → проверки), а не решение модели; модель может добавить ревью, но не может убрать проверку.
+**How independent Trajan is.** Independence is not a declaration but input data: Trajan receives
+the **change**, the declared requirements and the policy, but not Caesar's report and not the coding agent's opinion. Everything that
+came from the executor is a claim for Trajan, not evidence. The second guarantee: the check plan is
+data (paths → checks), not a model decision; the model can add a review, but cannot remove a check.
 
-**Не возникает ли сильной связанности.** Связанность держится на трёх соглашениях: формат файлов в
-репозитории, формат артефактов прогона, CLI-контракт (argv → json + код возврата). Никакого импорта
-кода между компонентами и никакого общего фреймворка. Проверка: любой контур запускается в пустом
-окружении без остальных.
+**Does strong coupling arise.** Coupling rests on three agreements: the file format in
+the repository, the format of run artifacts, the CLI contract (argv → json + return code). No import
+of code between components and no shared framework. The check: any circuit starts in an empty
+environment without the others.
 
-## Что переиспользуем, а не пишем
+## What we reuse instead of write
 
-| Нужно | Берём | Не пишем |
+| Needed | We take | We do not write |
 |---|---|---|
-| Оркестратор-агент, планирование, диалог | Hermes-agent (MIT), экземпляр на коробку | свой агентский цикл |
-| Верификация, вердикт, доказательства | trajan (693 теста, 25 кейсов) | второй контур проверки |
-| Границы слоёв и зависимостей | import-linter / tach / dependency-cruiser | свой анализатор импортов |
-| Контейнер и полномочия | docker, systemd, существующие лимиты | свою песочницу |
-| Модели и провайдеры | конфиг Hermes и trajan | свой слой провайдеров |
+| Orchestrator agent, planning, dialogue | Hermes-agent (MIT), an instance per box | our own agent loop |
+| Verification, verdict, evidence | trajan (693 tests, 25 cases) | a second verification circuit |
+| Layer and dependency boundaries | import-linter / tach / dependency-cruiser | our own import analyzer |
+| Container and powers | docker, systemd, existing limits | our own sandbox |
+| Models and providers | Hermes and trajan config | our own provider layer |
 
-## Что действительно нужно для MVP, а что можно отложить
+## What the MVP really needs and what can be postponed
 
-**Нужно:** коробка с Августом; задача как файл; контракт исполнения; одна попытка с записью; проверка
-существующим Trajan; вердикт в реестре; `status` и «продолжить» после перезапуска; одна архитектурная
-проверка.
+**Needed:** a box with Augustus; a task as a file; an execution contract; one attempt with a record; a check
+by the existing Trajan; a verdict in the registry; `status` and "continue" after a restart; one architectural
+check.
 
-**Можно отложить:** несколько исполнителей и роли, несколько коробок одновременно, визуализация
-архитектуры, автоматическое обновление модели Aurelius, обучение правил по истории, сравнение моделей,
-экспорт в другие нотации.
+**Can be postponed:** several executors and roles, several boxes at once, architecture
+visualization, automatic update of the Aurelius model, learning rules from history, model comparison,
+export to other notations.
 
-## Что может сделать систему чрезмерно сложной
+## What can make the system excessively complex
 
-Собственный язык архитектурных моделей; свой шинный слой между коробками; «универсальный» профиль
-Августа, который умеет всё; попытка заменить окружение песочницей; автоматическая маршрутизация через
-LLM; любые два источника правды на один факт. Каждый из этих пунктов выглядит полезным по отдельности и
-убивает проект в сборе.
+Our own architecture model language; our own bus layer between boxes; a "universal" Augustus
+profile that can do everything; an attempt to replace the environment with a sandbox; automatic routing through
+an LLM; any two sources of truth for one fact. Each of these items looks useful on its own and
+kills the project when assembled.
