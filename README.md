@@ -132,6 +132,7 @@ instruction.
 $ ./bin/pantheon new trajan          # a box next to the project, project mounted by path
 $ ./bin/pantheon status              # what the project promises, read, never executed
 $ ./bin/pantheon verify               # trajan runs the project's checks, report stays in the box
+$ ./bin/pantheon spend --window today  # what the work cost: cents where priced, tokens always
 $ ./bin/pantheon run <box> --contract mandata/T1.contract.toml --patch change.diff
 $ ./bin/pantheon dispatch <box> --task mandata/t-1.toml   # the whole path: arch, gate, verdict, acta
 $ ./bin/pantheon dispatch <box> --task mandata/t-2.toml   # with persona/executor.toml: it produces the patch

@@ -52,12 +52,14 @@ from . import (
 from . import (
     roles as roles_module,
 )
+from . import spend as spend_meter
 from .ui import server as screen
 
 DEFAULT_CASTRA = Path("~/pantheon/castra")
 NAME_HELP = "castrum name (default: the only one)"
 EXIT_REFUSED = 3
 EXIT_CANNOT = 2
+EXIT_OK = 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -147,6 +149,27 @@ def _parser() -> argparse.ArgumentParser:
     )
     arch.add_argument("--json", action="store_true", help="the answer as one JSON object")
     arch.set_defaults(handler=_arch)
+
+    spend = commands.add_parser(
+        "spend", help="what the work cost: cents where priced, tokens always"
+    )
+    spend.add_argument(
+        "--window",
+        default="today",
+        help="today, 24h, 90m, 7d or a number of hours (default: today)",
+    )
+    spend.add_argument(
+        "--subscription",
+        action="store_true",
+        default=os.environ.get(spend_meter.SUBSCRIPTION_ENV) == "1",
+        help="the harness's own route is paid by subscription: count tokens, not money "
+        f"(or set {spend_meter.SUBSCRIPTION_ENV}=1)",
+    )
+    spend.add_argument(
+        "--ceiling", type=float, default=None, help="cents: say how far past (or under) the line"
+    )
+    spend.add_argument("--json", action="store_true", help="the answer as one JSON object")
+    spend.set_defaults(handler=_spend)
 
     approve = commands.add_parser(
         "approve", help="accept the frame a project declares, as a record in the box"
@@ -1018,6 +1041,17 @@ def _run(args: argparse.Namespace, root: Path) -> int:
     else:
         print("\n".join(caesar.render_attempt(attempt, contract)))
     return 0 if attempt.applied else 1
+
+
+def _spend(args: argparse.Namespace, root: Path) -> int:
+    report = spend_meter.collect(root, spend_meter.DSH_HOME, args.window, args.subscription)
+    if args.json:
+        print(json.dumps(spend_meter.as_json(report, args.window), indent=2))
+        return EXIT_OK
+    print(spend_meter.render(report, args.window, args.ceiling))
+    if args.ceiling is not None and report.money_cents > args.ceiling:
+        return EXIT_CANNOT
+    return EXIT_OK
 
 
 def _arch(args: argparse.Namespace, root: Path) -> int:

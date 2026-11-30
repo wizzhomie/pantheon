@@ -2734,3 +2734,30 @@ stay closed (ADR-088).
 **Trigger for review.** If the architect starts answering about the system from memory instead of the
 mounted code, or if the mount becomes a way around the lock (a path he writes to), the discipline is
 checked and the mount is narrowed.
+
+## ADR-092. The counter asks two questions: money and tokens
+
+**Accepted 2026-11-30.** The owner's decision: a spend counter must answer both questions, because
+they stop being the same question. A route paid per call has money and tokens; a route paid by
+subscription has tokens only, and a counter that insists on dollars would then lie or stay silent.
+
+**What it reads.** `pantheon spend` merges two meters. The **box's own ledger** — every call inside a
+box goes through Hermes, which writes `session_model_usage` into the profile's `state.db` with tokens,
+the provider's cost estimate and the source of the prices. The **harness that runs these words** — the
+owner's session and its subagents are not inside a box, so their usage is read from the session log,
+and a model named `hermes-*` is skipped there because it is the same call the box already recorded.
+
+**The price table is the box's own.** Three numbers were fitted to 250 recorded rows — median error
+1e-17 dollars: 0.15 dollars per million fresh input, 0.60 per million output, 0.003 per million
+cache-read tokens. A counter with its own private price list would disagree with the records it is
+meant to explain.
+
+**What it refuses to do.** A route with no price says "no price yet" and shows tokens: the ledger not
+having priced a call is not the same fact as the call being free. A subscription is named as a
+subscription (`--subscription`, or `PANTHEON_SPEND_SUBSCRIPTION=1`), not as zero money.
+
+**The ceiling.** `--ceiling CENTS` prints how far past the line the window is and exits 2 — so a run
+can stop instead of asking permission after the bill.
+
+**What it is not.** It is not a budget gate in the dispatch path: it reports, it does not refuse a
+task. Making it a gate is a separate decision with its own numbers.
