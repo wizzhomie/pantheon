@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -95,7 +96,8 @@ box. A named profile carries its own soul, memory and sessions while using the l
 model
 and key (ADR-066)."""
 ARCHITECT_DESCRIPTION = (
-    "Архитектор коробки: рамка, план и дыры в плане; код не пишет, вердикт считает код."
+    "Архитектор коробки: читает всё, что нужно, — код, тесты, историю, доки и записи; "
+    "не пишет и не меняет проект, вердикт считает код."
 )
 ARCHITECT_SOUL = "AURELIUS.md"
 ARCHITECT_GUARD = "guard-write.py"
@@ -117,15 +119,12 @@ ARCHITECT_MATCHER = (
 )
 """Tools the architect must not have. Reads, search, skills, memory and the web are not here: the
 owner wants him looking things up while the architecture is discussed."""
-ARCHITECT_TOOLSETS_OFF = (
-    "terminal",
-    "code_execution",
-    "delegation",
-    "cronjob",
-    "image_gen",
-    "computer_use",
-)
-"""Toolsets he has no use for: the lock must not depend on one hook being first."""
+ARCHITECT_TOOLSETS_OFF = ("delegation", "cronjob", "image_gen", "computer_use")
+"""Toolsets no role has any use for: the lock must not depend on one hook being first.
+
+The shell is deliberately not here: the owner's decision (2026-11-30) is that the architect reads
+everything he needs — code, tests, history, docs, records, the database — and writes nothing. The
+read-only mounts make the project unwritable, and the guard keeps the shell inside his own home."""
 ARCHITECT_PYTHON = "/opt/hermes/.venv/bin/python3"
 MODEL_KEY_ENV = "DEEPSEEK_API_KEY"
 """How Hermes names the key; ``PANTHEON_MODEL_KEY`` is mapped onto it when ``up`` runs."""
@@ -418,8 +417,8 @@ class Role:
 
     One Hermes home carries one ``SOUL.md``, so a role that must speak for himself needs a profile
     (ADR-066) and, when his role is read-only, a lock that is a mechanism rather than a promise
-    (ADR-067). ``shell`` says whether the role may run commands at all: the reproducer must, the
-    architect and the censor must not.
+    (ADR-067). ``shell`` says whether the role may run commands at all: the reproducer and the
+    architect must (the architect to read everything), the censor must not.
     """
 
     name: str
@@ -430,7 +429,7 @@ class Role:
 
 
 ROLES = (
-    Role(ARCHITECT_PROFILE, ARCHITECT_SOUL, "aurelius.md", ARCHITECT_DESCRIPTION, shell=False),
+    Role(ARCHITECT_PROFILE, ARCHITECT_SOUL, "aurelius.md", ARCHITECT_DESCRIPTION, shell=True),
     Role(
         "explorator",
         "EXPLORATOR.md",
@@ -454,7 +453,10 @@ ROLE_TOOLSETS_OFF = ("delegation", "cronjob", "image_gen", "computer_use")
 SHELL_TOOLSETS = ("terminal", "code_execution")
 """The toolsets a read-only role must not have at all, whatever the hook says."""
 GUARD_FLAG = "--allow-shell"
-"""Given to the guard only for a role that has to run commands (the reproducer)."""
+"""Given to the guard only for a role that has to run commands (the reproducer and the architect).
+
+Shell rights do not widen write rights: the same guard still denies every write outside the role's
+own home, every secret, and every command that changes the project or the system."""
 
 
 def _prepare_roles(box: boxes.Box) -> None:
@@ -520,10 +522,22 @@ def _lock_role(box: boxes.Box, role: Role, home: Path) -> None:
     guard.chmod(0o700)
     config = home / "config.yaml"
     text = config.read_text(encoding="utf-8") if config.is_file() else ""
-    if "pre_tool_call" not in text:
-        command = f"{ARCHITECT_PYTHON} {STATE_MOUNT}/profiles/{role.name}/hooks/{ARCHITECT_GUARD}"
-        if role.shell:
-            command += f" {GUARD_FLAG}"
+    command = f"{ARCHITECT_PYTHON} {STATE_MOUNT}/profiles/{role.name}/hooks/{ARCHITECT_GUARD}"
+    if role.shell:
+        command += f" {GUARD_FLAG}"
+    if "pre_tool_call" in text:
+        # The rights may have changed since the hook was written: the flag is part of the rights,
+        # so the line is kept current instead of being left as it was on the first ``up``.
+        current = re.sub(
+            r"^(\s*command:\s*)\"?[^\n]*hooks/" + re.escape(ARCHITECT_GUARD) + r"[^\n]*\"?$",
+            lambda match: f'{match.group(1)}"{command}"',
+            text,
+            flags=re.M,
+        )
+        if current != text:
+            config.write_text(current, encoding="utf-8")
+            text = current
+    else:
         block = ARCHITECT_HOOK.format(
             lead="\n" if text and not text.endswith("\n") else "",
             matcher=ARCHITECT_MATCHER,
@@ -550,6 +564,23 @@ def _lock_role(box: boxes.Box, role: Role, home: Path) -> None:
             "set",
             "hooks_auto_accept",
             "true",
+        )
+    if role.shell:
+        # A right that was taken away on an earlier ``up`` must be given back, or the lock would
+        # quietly outlive the decision that changed it.
+        _compose(
+            box,
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            SERVICE,
+            HERMES,
+            "--profile",
+            role.name,
+            "tools",
+            "enable",
+            *SHELL_TOOLSETS,
         )
     off = ROLE_TOOLSETS_OFF if role.shell else (*SHELL_TOOLSETS, *ROLE_TOOLSETS_OFF)
     _compose(
@@ -671,7 +702,15 @@ def _compose(
     box: boxes.Box, *args: str, env: dict[str, str] | None = None, strict: bool = True
 ) -> subprocess.CompletedProcess[str]:
     prefix = docker_prefix()
-    command = [*prefix, "compose", "-p", project_name(box), "-f", str(box.compose), *args]
+    command = [
+        *prefix,
+        "compose",
+        "-p",
+        project_name(box),
+        "-f",
+        str(box.compose),
+        *_run_args(args),
+    ]
     try:
         done = subprocess.run(
             command,
@@ -692,6 +731,24 @@ def _compose(
             + ("; ".join(detail[-4:]) or f"exit {done.returncode}")
         )
     return done
+
+
+def _run_args(args: tuple[str, ...]) -> tuple[str, ...]:
+    """``compose run`` must not leave the image's supervisor holding the command open.
+
+    The image's entrypoint starts the gateway under s6, so a one-off ``run`` of ``hermes config``
+    finished its work and then the container stayed up: the caller waited for a command that was
+    already over, and ``up`` timed out at five minutes. Pointing the run at the CLI itself skips
+    the supervisor; a service start (``up``) still uses the image's own entrypoint.
+    """
+    if not args or args[0] != "run" or SERVICE not in args:
+        return args
+    rest = list(args)
+    at = rest.index(SERVICE)
+    tail = rest[at + 1 :]
+    if tail and tail[0] == HERMES:
+        tail = tail[1:]
+    return (*rest[:at], "--entrypoint", HERMES, SERVICE, *tail)
 
 
 def docker_prefix() -> tuple[str, ...]:

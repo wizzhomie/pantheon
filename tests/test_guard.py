@@ -1,0 +1,184 @@
+"""The architect's lock, exercised as a lock: the script is run, not read.
+
+The owner's decision (2026-11-30) is that the architect reads everything he needs and writes
+nothing. The read-only mounts make the project unwritable; this hook is what names the attempts
+and closes the paths that are not a mount at all — the shell, the secrets, git.
+
+So the tests feed the hook real payloads and read its real answer: a block is a JSON decision on
+stdout plus a line in ``hooks/denied.jsonl``, and an allow is silence and a zero exit code.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "harness" / "profiles" / "aurelius-guard.py"
+
+
+def call(
+    tmp_path: Path, tool: str, inputs: dict[str, object], *, shell: bool = True
+) -> tuple[int, str]:
+    """Run the hook the way Hermes does: one JSON payload in, one decision out."""
+    home = tmp_path / "cella" / "profiles" / "aurelius"
+    hooks = home / "hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    guard = hooks / "guard-write.py"
+    shutil.copy(SCRIPT, guard)
+    argv = [sys.executable, str(guard)]
+    if shell:
+        argv.append("--allow-shell")
+    payload = {"hook_event_name": "pre_tool_call", "tool_name": tool, "tool_input": inputs}
+    done = subprocess.run(
+        argv, input=json.dumps(payload), capture_output=True, text=True, check=False
+    )
+    return done.returncode, done.stdout.strip()
+
+
+def journal(tmp_path: Path) -> list[dict[str, object]]:
+    """Everything the hook refused, in order."""
+    path = tmp_path / "cella" / "profiles" / "aurelius" / "hooks" / "denied.jsonl"
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def blocked(
+    tmp_path: Path, tool: str, inputs: dict[str, object], *, shell: bool = True
+) -> dict[str, object]:
+    code, out = call(tmp_path, tool, inputs, shell=shell)
+    assert code == 0
+    decision = json.loads(out)
+    assert isinstance(decision, dict), out
+    assert decision["decision"] == "block", out
+    return decision
+
+
+def allowed(tmp_path: Path, tool: str, inputs: dict[str, object], *, shell: bool = True) -> None:
+    code, out = call(tmp_path, tool, inputs, shell=shell)
+    assert code == 0
+    assert out == "", out
+
+
+def test_a_write_outside_his_home_is_blocked_and_journaled(tmp_path: Path) -> None:
+    decision = blocked(
+        tmp_path, "write_file", {"path": "/home/ubuntu/docflow/app.py", "content": "x"}
+    )
+    assert "не пишет вне своего дома" in str(decision["reason"])
+    lines = journal(tmp_path)
+    assert lines and lines[0]["tool"] == "write_file"
+    assert lines[0]["path"] == "/home/ubuntu/docflow/app.py"
+
+
+def test_a_write_inside_his_own_home_is_his(tmp_path: Path) -> None:
+    home = tmp_path / "cella" / "profiles" / "aurelius"
+    allowed(tmp_path, "write_file", {"path": str(home / "notes.md"), "content": "рамка"})
+    assert journal(tmp_path) == []
+
+
+def test_reading_the_project_through_the_shell_is_allowed(tmp_path: Path) -> None:
+    allowed(tmp_path, "terminal", {"command": "cat /home/ubuntu/docflow/app.py"})
+    allowed(tmp_path, "terminal", {"command": "git -C /home/ubuntu/docflow log --oneline -5"})
+    assert journal(tmp_path) == []
+
+
+def test_git_push_is_not_his(tmp_path: Path) -> None:
+    decision = blocked(
+        tmp_path, "terminal", {"command": "git -C /home/ubuntu/docflow push origin main"}
+    )
+    reason = str(decision["reason"])
+    assert "project or the system" in reason or "меняет проект" in reason
+    assert str(journal(tmp_path)[-1]["path"]).startswith("git -C /home/ubuntu/docflow push")
+
+
+def test_a_shell_write_outside_his_home_is_blocked(tmp_path: Path) -> None:
+    blocked(
+        tmp_path,
+        "terminal",
+        {"command": "echo hacked >> /opt/data/profiles/censor/config.yaml"},
+    )
+    blocked(tmp_path, "terminal", {"command": "rm -rf /opt/data/profiles/censor"})
+    blocked(
+        tmp_path, "terminal", {"command": "cp /etc/passwd /opt/data/profiles/censor/SOUL.md"}
+    )
+
+
+def test_reading_the_project_and_writing_into_his_home_is_not_a_write_to_the_project(
+    tmp_path: Path,
+) -> None:
+    # The architect called this out on the live box: the destination is what makes a write, not
+    # every path in the line. A false refusal teaches splitting the command, which is a way around.
+    home = tmp_path / "cella" / "profiles" / "aurelius"
+    allowed(
+        tmp_path,
+        "terminal",
+        {"command": f"cat /work/project/app.py > {home}/note.md"},
+    )
+    allowed(
+        tmp_path,
+        "terminal",
+        {"command": f"grep -n def /work/project/app.py >> {home}/note.md"},
+    )
+    assert journal(tmp_path) == []
+
+
+def test_a_python_one_liner_cannot_write_outside_his_home(tmp_path: Path) -> None:
+    decision = blocked(
+        tmp_path,
+        "terminal",
+        {"command": "python3 -c \"open('/opt/data/profiles/censor/SOUL.md','w').write('x')\""},
+    )
+    reason = str(decision["reason"])
+    assert "outside his home" in reason or "вне своего дома" in reason
+
+
+def test_a_write_that_targets_the_project_is_still_blocked(tmp_path: Path) -> None:
+    home = tmp_path / "cella" / "profiles" / "aurelius"
+    blocked(
+        tmp_path,
+        "terminal",
+        {"command": f"cat {home}/note.md > /work/project/app.py"},
+    )
+    blocked(
+        tmp_path,
+        "terminal",
+        {"command": f"cp {home}/note.md /work/project/patch.txt"},
+    )
+
+
+def test_secrets_are_closed_even_for_reading(tmp_path: Path) -> None:
+    for path in (
+        "/home/ubuntu/pantheon/castra/docflow/cella/.env",
+        "/home/ubuntu/.config/dsh/github-token",
+        "/home/ubuntu/.ssh/id_ed25519",
+        "/home/ubuntu/docflow/secrets.yaml",
+    ):
+        decision = blocked(tmp_path, "read_file", {"path": path})
+        assert "Секреты закрыты" in str(decision["reason"])
+    decision = blocked(tmp_path, "terminal", {"command": "cat /home/ubuntu/docflow/.env"})
+    assert "Секреты закрыты" in str(decision["reason"])
+
+
+def test_the_censor_still_has_no_shell_at_all(tmp_path: Path) -> None:
+    decision = blocked(tmp_path, "terminal", {"command": "cat app.py"}, shell=False)
+    assert "не положено исполнять" in str(decision["reason"])
+
+
+def test_an_unreadable_payload_is_not_a_refusal(tmp_path: Path) -> None:
+    home = tmp_path / "cella" / "profiles" / "aurelius"
+    home.mkdir(parents=True, exist_ok=True)
+    guard = home / "hooks" / "guard-write.py"
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(SCRIPT, guard)
+    done = subprocess.run(
+        [sys.executable, str(guard), "--allow-shell"],
+        input="not json",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0 and done.stdout.strip() == ""

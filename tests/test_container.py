@@ -218,7 +218,7 @@ def test_up_seeds_the_agent_home_once(tmp_path: Path, monkeypatch: pytest.Monkey
     # The seed runs as root on purpose: the image refuses `--user` at boot, and the home
     # still belongs to the caller because compose carries HERMES_UID/HERMES_GID and the
     # image remaps what it writes. A `-u` here is the old attempt at the same thing.
-    assert "run --rm --no-deps -T augustus" in log
+    assert "run --rm --no-deps -T --entrypoint /opt/hermes/.venv/bin/hermes augustus" in log
     assert "config set compression.threshold 0.3" in log
     assert "config set compression.threshold_tokens 150000" in log
     seeds = [line for line in log.splitlines() if "config set" in line]
@@ -272,18 +272,18 @@ def test_every_named_role_has_his_own_home_and_his_own_rights(
         assert (home / "hooks" / "guard-write.py").is_file(), role
     assert "Explorator" in (box.root / "persona" / "EXPLORATOR.md").read_text()
     assert "Censor" in (box.root / "persona" / "CENSOR.md").read_text()
-    # The reproducer must run commands; the other two must not have the shell at all.
-    explorator = [line for line in log.splitlines() if "profile explorator tools disable" in line]
-    assert explorator and "terminal" not in explorator[0].split(), explorator
-    assert "--allow-shell" in (
-        box.root / "cella" / "profiles" / "explorator" / "config.yaml"
-    ).read_text()
-    for role in ("aurelius", "censor"):
+    # The reproducer and the architect read by running commands; the censor must not have them.
+    for role in ("explorator", "aurelius"):
         line = [ln for ln in log.splitlines() if f"profile {role} tools disable" in ln]
-        assert line and "terminal" in line[0].split(), line
-        assert "--allow-shell" not in (
+        assert line and "terminal" not in line[0].split(), line
+        assert "--allow-shell" in (
             box.root / "cella" / "profiles" / role / "config.yaml"
         ).read_text()
+    censor = [ln for ln in log.splitlines() if "profile censor tools disable" in ln]
+    assert censor and "terminal" in censor[0].split(), censor
+    assert "--allow-shell" not in (
+        box.root / "cella" / "profiles" / "censor" / "config.yaml"
+    ).read_text()
 
 
 def test_the_architect_has_a_lock_not_a_promise(
@@ -297,12 +297,16 @@ def test_the_architect_has_a_lock_not_a_promise(
     guard = home / "hooks" / "guard-write.py"
     assert guard.is_file()
     assert "не пишет вне своего дома" in guard.read_text()
+    assert "Секреты закрыты" in guard.read_text()
     config = home / "config.yaml"
     text = config.read_text(encoding="utf-8")
     assert "pre_tool_call" in text and "guard-write.py" in text
     assert "hooks_auto_accept: true" in text
     log = (tmp_path / "docker.log").read_text(encoding="utf-8")
-    assert "--profile aurelius tools disable terminal code_execution" in log
+    # The owner's decision (2026-11-30): the architect reads everything, so the shell is his; the
+    # read-only mounts keep him from writing the project, and the guard keeps him in his home.
+    assert "--profile aurelius tools disable terminal code_execution" not in log
+    assert "--allow-shell" in config.read_text(encoding="utf-8")
     # The web stays his: he looks things up while the architecture is discussed.
     disabled = [line.split() for line in log.splitlines() if "tools disable" in line]
     assert disabled
@@ -310,6 +314,25 @@ def test_the_architect_has_a_lock_not_a_promise(
     container.up(box, IMAGE)
     again = config.read_text(encoding="utf-8")
     assert again.count("pre_tool_call") == 1
+
+
+def test_the_architect_hook_line_is_kept_current_when_his_rights_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_DOCKER_RUNNING", "1")
+    monkeypatch.setenv("FAKE_DOCKER_AGENT", "  Gateway:      ✓ running\n")
+    box = make_box(tmp_path)
+    container.up(box, IMAGE)
+    config = box.root / "cella" / "profiles" / "aurelius" / "config.yaml"
+    text = config.read_text(encoding="utf-8")
+    assert "guard-write.py" in text
+    # A hook written by an earlier `up`, when the architect had no shell: the flag must be added,
+    # not left behind, or the lock would outlive the decision that changed it.
+    stale = text.replace(" --allow-shell", "")
+    config.write_text(stale, encoding="utf-8")
+    container.up(box, IMAGE)
+    assert "--allow-shell" in config.read_text(encoding="utf-8")
+    assert config.read_text(encoding="utf-8").count("pre_tool_call") == 1
 
 
 def test_a_container_without_an_answering_agent_is_not_called_working(
