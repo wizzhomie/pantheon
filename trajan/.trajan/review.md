@@ -1,17 +1,17 @@
-# Что ревьюер обязан знать об этом репозитории
+# What the reviewer must know about this repository
 
-Это проектный контекст (ADR-002): файл лежит в репозитории, ревьюится как код и
-подставляется в промпт ревьюера. Здесь только правила, которые нельзя вывести из дифа.
+This is project context (ADR-002): the file lives in the repository, is reviewed like code and
+is injected into the reviewer's prompt. It holds only the rules that cannot be derived from the diff.
 
-- Публичные контракты — pydantic `StrictModel`: frozen, `extra="forbid"`, без полей «на всякий
-  случай». Новое поле контракта — это новое обещание в отчёте.
-- Команды проекта — argv-списки. Никакого `shell=True`, никакой строки с `;` в одном элементе.
-- Вердикт считает код. Модель предлагает находки, но не может выставить PASS или убрать
-  обязательный гейт.
-- Документация не обещает того, чего нет: если функция не написана, README говорит об этом
-  прямо.
-- Тест на каждое новое поведение; исключение — когда тест невозможен, и тогда это написано.
-- Секреты не попадают в артефакты и отчёты. Окружение дочерней проверки — белый список.
+- Public contracts are pydantic `StrictModel`: frozen, `extra="forbid"`, no fields «just in case».
+  A new contract field is a new promise in the report.
+- Project commands are argv lists. No `shell=True`, no string with `;` inside a single element.
+- The verdict is computed by code. The model proposes findings but cannot issue PASS or remove a
+  mandatory gate.
+- Documentation does not promise what does not exist: if a feature is not written, the README says so
+  outright.
+- A test for every new behaviour; the exception is when a test is impossible, and then that is written down.
+- Secrets do not reach artifacts or reports. The child check environment is an allow-list.
 
-Правила ревьюера по существу: дефект, риск и пробел в тестах — единственные три вида находок;
-стиль, нейминг и форматирование — не находки.
+The reviewer's rules of substance: a defect, a risk and a test gap are the only three kinds of findings;
+style, naming and formatting are not findings.

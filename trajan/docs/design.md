@@ -1,124 +1,124 @@
-# trajan — дизайн ядра
+# trajan — core design
 
-Статус: ядро оценки построено и покрыто тестами (фазы 0–11 истории проекта). Куда проект идёт
-дальше — контур независимой проверки — описано в [roadmap.md](roadmap.md); этот документ
-объясняет решения, на которых стоит уже работающее ядро, и не переписывается при смене
-направления.
-Простыми словами: [how-it-works.md](how-it-works.md).
+Status: the evaluation core is built and covered by tests (phases 0–11 of the project's history). Where
+the project goes next — the independent verification contour — is described in [roadmap.md](roadmap.md);
+this document explains the decisions that the already working core stands on, and is not rewritten when
+the direction changes.
+In plain words: [how-it-works.md](how-it-works.md).
 
-Одна фраза: **`trajan` — это QA-слой для любого шага LLM-пайплайна, который обязан вернуть
-структурированный результат.** Ты оборачиваешь свой агент, приносишь свой пресет (схема, проверки,
-рубрика, датасет) — получаешь цикл «проверка → критика → фикс-фидбек → ретрай → эскалация»,
-трейс с токенами и стоимостью, и офлайн-регрессию с метриками и отчётом для сравнения версий.
+One sentence: **`trajan` is a QA layer for any step of an LLM pipeline that must return a
+structured result.** You wrap your agent, bring your preset (schema, checks, rubric, dataset) — and get
+the cycle «check → critique → fix feedback → retry → escalation», a trace with tokens and cost, and an
+offline regression with metrics and a report for comparing versions.
 
 ---
 
-## 1. Что это и чем не является
+## 1. What it is and what it is not
 
-| Это | Это не |
+| It is | It is not |
 |---|---|
-| Библиотека (`pip install -e .`, пока не на PyPI), встраивается в чужой проект за 20 строк | Агентский фреймворк: не строит графы, не управляет инструментами |
-| Обёртка над **любой** функцией `case → structured output` | Привязка к OpenAI/LangChain/вендору |
-| Конструктор: ядро = механизм, домен = пресет | Готовая библиотека промптов под конкретную задачу |
-| Офлайн-харнесс: датасет, метрики, отчёт, калибровка судьи | SaaS-платформа оценки и дашборд |
-| Детерминированные проверки + LLM-критик + цикл коррекции в одном месте | Валидация формата без оценки смысла, или оценка без исправления |
+| A library (`pip install -e .`, not on PyPI yet), embedded into someone else's project in 20 lines | An agent framework: it does not build graphs and does not manage tools |
+| A wrapper over **any** `case → structured output` function | A tie to OpenAI/LangChain/a vendor |
+| A constructor: core = mechanism, domain = preset | A ready-made library of prompts for a specific task |
+| An offline harness: dataset, metrics, report, judge calibration | A SaaS evaluation platform and dashboard |
+| Deterministic checks + an LLM critic + a correction loop in one place | Format validation without judging meaning, or judging without fixing |
 
-Ключевое ограничение области: **шаг, который возвращает структуру** (JSON/Pydantic). Чат-ответы,
-эссе и RAG-ответы вне области — там нет базы для сравнения и цикл коррекции теряет смысл.
+The key scope limitation: **a step that returns a structure** (JSON/Pydantic). Chat answers, essays and
+RAG answers are out of scope — there is no basis for comparison there and the correction loop loses its
+meaning.
 
 ---
 
-## 2. Форма продукта: одно ядро, много пресетов
+## 2. Product shape: one core, many presets
 
 ```mermaid
 flowchart LR
-    subgraph core["trajan (ядро, домена не знает)"]
+    subgraph core["trajan (core, knows no domain)"]
         direction TB
-        L[цикл: попытки / бюджет / эскалация]
-        C[встроенные проверки<br/>схема, форматы, диапазоны, цитаты, PII]
-        J[судья: рубрика → вердикт]
-        T[трейс: токены, стоимость, латентность]
-        E[офлайн: датасет, метрики, отчёт, сравнение, калибровка]
+        L[cycle: attempts / budget / escalation]
+        C[built-in checks<br/>schema, formats, ranges, quotes, PII]
+        J[judge: rubric → verdict]
+        T[trace: tokens, cost, latency]
+        E[offline: dataset, metrics, report, comparison, calibration]
     end
-    subgraph preset["твой пресет (домен)"]
+    subgraph preset["your preset (domain)"]
         direction TB
-        S[схема выхода<br/>output_model]
-        K[свои проверки]
-        R[рубрика и промпт судьи]
-        P[промпт агента<br/>и формат фидбека]
-        D[датасет и разметка]
+        S[output schema<br/>output_model]
+        K[your own checks]
+        R[rubric and judge prompt]
+        P[agent prompt<br/>and feedback format]
+        D[dataset and labels]
     end
-    A[твой агент<br/>любая функция] --> core
+    A[your agent<br/>any function] --> core
     preset --> core
 ```
 
-Аналогия для объяснения: принтер и картридж. Ядро — принтер: печатает, считает, показывает ошибки.
-Картридж — пресет: в нём твои чернила. Принтер не знает, что печатает.
+An analogy for explaining it: a printer and a cartridge. The core is the printer: it prints, counts and
+reports errors. The cartridge is the preset: it holds your ink. The printer does not know what it prints.
 
-| Кто владеет | Что |
+| Who owns | What |
 |---|---|
-| Ядро | контракты, цикл, встроенные проверки, трейс, бюджет, метрики, отчёт, CLI, replay |
-| Пресет | `output_model`, свои проверки, рубрика и промпт судьи, промпт агента, сборка фидбека, спецификация скоринга, датасет |
-| Общее | конфиг (пороги, лимиты, модели) — ядро даёт дефолты, пресет может переопределить |
+| Core | contracts, the loop, built-in checks, trace, budget, metrics, report, CLI, replay |
+| Preset | `output_model`, its own checks, the rubric and judge prompt, the agent prompt, feedback assembly, the scoring spec, the dataset |
+| Shared | config (thresholds, limits, models) — the core provides defaults, the preset may override them |
 
-Пресет — **данные плюс несколько хуков**, а не божественный объект. Минимальный пресет: Pydantic-модель,
-пустой список проверок, дефолтная рубрика, датасет. Такой уже работает и ловит форматы и обрывы.
+A preset is **data plus a few hooks**, not a god object. The minimal preset: a Pydantic model, an empty
+list of checks, the default rubric, a dataset. That already works and catches formats and truncations.
 
 ---
 
-## 3. Публичный API
+## 3. Public API
 
-Фасад и несколько функций, дальше — конфиг. Всё остальное внутреннее.
+A facade and a few functions; everything beyond that is config. Everything else is internal.
 
 ```python
 guarded = trajan.guard(
     agent=my_agent,              # Callable[[Case, Feedback | None], Awaitable[Attempt]]
     preset=LOGISTICS_PRESET,     # Preset
-    llm=openai_compatible(...),  # LLMClient (для судьи); FakeClient в тестах
-    config=QAConfig(),           # лимиты, пороги, режим
+    llm=openai_compatible(...),  # LLMClient (for the judge); FakeClient in tests
+    config=QAConfig(),           # limits, thresholds, mode
 )
 
 result = await guarded.run(case)                    # RunResult[Intake]
-report = await trajan.evaluate(guarded, dataset)   # EvalReport (+ meta_eval при метках)
+report = await trajan.evaluate(guarded, dataset)   # EvalReport (+ meta_eval with labels)
 trajan.report.write_json(report, "reports/run.json")
 trajan.report.write_markdown(report, "reports/run.md")
 trajan.compare(baseline_json, guarded_json)        # ReportDiff
 ```
 
-Отдельная калибровка судьи (`trajan.calibrate(judge, labelled)`) остаётся доступной, но в обычном
-прогоне её делать не нужно: если в датасете есть `human_verdict`, `evaluate()` сам кладёт `meta_eval`
-в отчёт.
+Separate judge calibration (`trajan.calibrate(judge, labelled)`) remains available, but it is not needed
+in a normal run: if the dataset has `human_verdict`, `evaluate()` puts `meta_eval` into the report itself.
 
-Почему фасад, а не «собери сам из пяти классов»: сценарий использования должен читаться в одну
-строку, иначе библиотека не приживается. Внутренние компоненты при этом остаются доступными —
-фасад композирует, а не прячет.
+Why a facade rather than «assemble it yourself from five classes»: the usage scenario should read as one
+line, otherwise the library does not take hold. The internal components remain available — the facade
+composes, it does not hide.
 
-### Контракты (Pydantic v2)
+### Contracts (Pydantic v2)
 
-Общая база: `extra="forbid"`, `frozen=True`, `str_strip_whitespace=True`.
+Shared base: `extra="forbid"`, `frozen=True`, `str_strip_whitespace=True`.
 
-**Вход**
+**Input**
 
 ```python
 JsonValue = str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
 
 class Case(StrictModel):
     case_id: str
-    payload: JsonValue            # сырой вход: письмо, диалог, документ, аргументы вызова
+    payload: JsonValue            # raw input: an email, a dialogue, a document, call arguments
     meta: dict[str, str] = {}
 ```
 
-**Агент и его ответ**
+**The agent and its answer**
 
 ```python
 class Feedback(StrictModel):
     attempt: int
     issues: list[Issue]
     judge: JudgeVerdict | None
-    instructions: list[str]       # готовые императивные указания для агента
-    previous_output: str | None   # отклонённый ответ: без него фикс — угадайка
+    instructions: list[str]       # ready imperative instructions for the agent
+    previous_output: str | None   # the rejected answer: without it a fix is a guess
 
-Attempt = BaseModel | dict[str, JsonValue] | str   # последнее — текст, который придётся парсить
+Attempt = BaseModel | dict[str, JsonValue] | str   # the last one is text that will have to be parsed
 
 @dataclass(frozen=True)
 class AgentReply:
@@ -129,12 +129,12 @@ class AgentReply:
 AgentFn = Callable[[Case, Feedback | None], Awaitable[Attempt | AgentReply]]
 ```
 
-`Feedback` — единственный способ ядра говорить с пользовательским агентом, поэтому прошлый ответ
-входит в контракт: агент вызывается как функция и иначе не увидел бы, что именно сломал. `AgentReply`
-нужен только агентам, которые хотят попасть в трейс и бюджет своими токенами; простой
-детерминированный агент возвращает `Attempt`.
+`Feedback` is the only way the core talks to a user's agent, which is why the previous answer is part of
+the contract: the agent is called as a function and would otherwise not see what exactly it broke.
+`AgentReply` is needed only by agents that want to get into the trace and the budget with their own
+tokens; a simple deterministic agent returns an `Attempt`.
 
-**Пресет**
+**Preset**
 
 ```python
 class Preset(Generic[TOut]):
@@ -142,25 +142,27 @@ class Preset(Generic[TOut]):
     output_model: type[TOut]
     rubric: Rubric
     checks: Sequence[Check] = ()
-    judge: Judge | None = None            # можно не давать: фасад соберёт LLMJudge по политике
-    scoring: ScoringSpec | None = None    # для офлайн-прогона
-    agent_prompt: str = ""                # пресет отдаёт его своему агенту, ядро не читает
-    judge_instructions: str = ""          # доменные правила для судьи
-    agent_model: str | None = None        # фолбэк для модели судьи и метаданные отчёта
+    judge: Judge | None = None            # may be omitted: the facade will build an LLMJudge from the policy
+    scoring: ScoringSpec | None = None    # for an offline run
+    agent_prompt: str = ""                # the preset gives it to its agent, the core does not read it
+    judge_instructions: str = ""          # domain rules for the judge
+    agent_model: str | None = None        # fallback for the judge model and report metadata
     build_retry: Callable[[Case, Feedback], Feedback] | None = None
     validate_input: Callable[[Case], list[Issue]] | None = None
 
-    def fingerprint(self) -> str: ...     # sha256 схемы, проверок, рубрики, промптов, скоринга
+    def fingerprint(self) -> str: ...     # sha256 of the schema, checks, rubric, prompts, scoring
 ```
 
-Пресет — обычный frozen dataclass, а не Pydantic-модель: два его поля непроверяемы по природе (класс
-схемы и функции-хуки), и проверять внешний слой, делая вид, что внутренний тоже проверен, хуже, чем
-проверить то, что можно: непустое имя, `BaseModel`-схема, уникальные id проверок.
+A preset is a plain frozen dataclass, not a Pydantic model: two of its fields are unverifiable by nature
+(the schema class and the hook functions), and verifying the outer layer while pretending the inner one
+is verified too is worse than verifying what can be verified: a non-empty name, a `BaseModel` schema,
+unique check ids.
 
-`fingerprint()` хеширует `id` и `tier` проверок, а не их настройки: протокол проверки конфигурацию не
-раскрывает. Если своя проверка меняет поведение при том же id, пресет переопределяет `fingerprint`.
+`fingerprint()` hashes the checks' `id` and `tier`, not their settings: the check protocol does not
+expose configuration. If a custom check changes behaviour under the same id, the preset overrides
+`fingerprint`.
 
-**Проблемы и вердикты**
+**Issues and verdicts**
 
 ```python
 Severity = Literal["info", "warning", "error", "critical"]
@@ -172,7 +174,7 @@ class Issue(StrictModel):
     source: IssueSource
     field_path: str | None = None
     message: str = Field(max_length=500)
-    hint: str | None = Field(default=None, max_length=300)  # что сделать вместо этого
+    hint: str | None = Field(default=None, max_length=300)  # what to do instead
     details: dict[str, JsonValue] = {}
 
 class CheckResult(StrictModel):
@@ -183,7 +185,7 @@ class CheckResult(StrictModel):
 
 class GateResult(StrictModel):
     passed: bool
-    results: list[CheckResult]        # по одному на проверку — видно, кто промолчал
+    results: list[CheckResult]        # one per check — it is visible who stayed silent
     issues: list[Issue]
 
 class Criterion(StrictModel):
@@ -199,16 +201,16 @@ class Rubric(StrictModel):
     def weighted_score(self, scores: dict[str, int]) -> float: ...   # 1..5 → 0..1
 
 class JudgeVerdict(StrictModel):
-    passed: bool                      # ВСЕГДА пересчитывает ядро, не модель
+    passed: bool                      # the core ALWAYS recomputes this, not the model
     score: float
-    criterion_scores: dict[str, int]  # по id из рубрики, 1..5
+    criterion_scores: dict[str, int]  # by rubric id, 1..5
     issues: list[Issue]
     fix_instructions: list[str] = Field(max_length=5)
     must_escalate: bool = False
     confidence: float = Field(ge=0, le=1)
 ```
 
-**Трейс и результат**
+**Trace and result**
 
 ```python
 Stage = Literal["input", "agent", "parse", "check", "judge", "retry", "escalate", "done"]
@@ -227,12 +229,12 @@ class TraceEvent(StrictModel):
     ok: bool
     duration_ms: float
     usage: Usage | None = None
-    payload_sha256: str | None = None   # тело не храним: трейс не должен разрастаться
+    payload_sha256: str | None = None   # the body is not stored: the trace must not grow
     notes: str | None = None
 
 class Totals(StrictModel):
     latency_ms: float
-    attempts: int                     # 0, если вход отвергнут до вызова агента
+    attempts: int                     # 0 if the input was rejected before the agent call
     prompt_tokens: int
     completion_tokens: int
     cost_usd: float
@@ -244,22 +246,22 @@ class RunResult(StrictModel, Generic[TOut]):
     case_id: str
     mode: Literal["baseline", "guarded", "shadow"]
     status: Status
-    output: TOut | None               # последняя версия, даже если эскалация
+    output: TOut | None               # the last version, even if escalation
     gate: GateResult | None
     verdict: JudgeVerdict | None
     escalation_reason: EscalationReason | None
-    would_have_blocked: bool | None   # только shadow: что сделал бы guarded
+    would_have_blocked: bool | None   # shadow only: what guarded would have done
     trace: list[TraceEvent]
     totals: Totals
 
     @property
-    def blocking(self) -> bool: ...   # False в shadow, иначе status ∈ {escalated, failed}
+    def blocking(self) -> bool: ...   # False in shadow, otherwise status ∈ {escalated, failed}
 ```
 
-`RunResult[Intake]` — генерический по выходу пресета: типизация работает сквозь всю библиотеку,
-пользователь получает свой тип, а не `dict`.
+`RunResult[Intake]` is generic over the preset's output: typing works through the whole library, and the
+user gets their own type, not a `dict`.
 
-**Датасет и отчёт**
+**Dataset and report**
 
 ```python
 class FieldSpec(StrictModel):
@@ -276,7 +278,7 @@ class Trap(StrictModel):
 class ScoringSpec(StrictModel):
     fields: list[FieldSpec]
     traps: list[Trap] = []
-    min_field_accuracy: float | None = None   # жёсткий порог «кейс не прошёл»
+    min_field_accuracy: float | None = None   # a hard threshold for «the case did not pass»
 
 class EvalCase(StrictModel):
     case_id: str
@@ -285,7 +287,7 @@ class EvalCase(StrictModel):
     payload: JsonValue
     expected: dict[str, JsonValue]
     traps: list[Trap] = []
-    human_verdict: bool | None = None         # для калибровки судьи
+    human_verdict: bool | None = None         # for judge calibration
     notes: str | None = None
 
 class Metrics(StrictModel):
@@ -312,93 +314,93 @@ class EvalReport(StrictModel):
     git_sha: str
     mode: Literal["baseline", "guarded"]
     preset_name: str
-    preset_hash: str          # схема + проверки + рубрика + промпты
+    preset_hash: str          # schema + checks + rubric + prompts
     dataset_hash: str
-    llm: dict[str, str]       # модели, температуры, лимиты
+    llm: dict[str, str]       # models, temperatures, limits
     metrics: Metrics
     meta_eval: MetaEval | None
     cases: list[CaseResult]
 ```
 
-`preset_hash` — не украшение: без него нельзя доказать, что два отчёта отличаются **только** версией
-пресета, и сравнение версий превращается в разговор о погоде.
+`preset_hash` is not decoration: without it there is no way to prove that two reports differ **only** in
+the preset version, and comparing versions turns into small talk about the weather.
 
 ---
 
-## 4. Цикл выполнения
+## 4. Execution loop
 
 ```mermaid
 stateDiagram-v2
     [*] --> Input
-    Input --> Agent: вход валиден
-    Input --> Escalate: пусто / слишком длинно / битый
-    Agent --> Parse: ответ получен
-    Agent --> Budget: лимит стоимости/времени
-    Parse --> Checks: схема сошлась
+    Input --> Agent: input is valid
+    Input --> Escalate: empty / too long / broken
+    Agent --> Parse: answer received
+    Agent --> Budget: cost/time limit
+    Parse --> Checks: schema matched
     Parse --> Retry: P1/P2/P3
-    Checks --> Judge: критичных нет
+    Checks --> Judge: no critical ones
     Checks --> Retry: critical/error
-    Judge --> Retry: не прошёл
-    Judge --> Done: прошёл
-    Retry --> Agent: attempt < max и бюджет ок
-    Retry --> Escalate: попытки кончились
+    Judge --> Retry: did not pass
+    Judge --> Done: passed
+    Retry --> Agent: attempt < max and budget ok
+    Retry --> Escalate: attempts exhausted
     Budget --> Escalate
     Escalate --> [*]
     Done --> [*]
 ```
 
-Правила, зашитые в ядро (не конфигурируются, потому что это и есть смысл библиотеки):
+Rules baked into the core (not configurable, because that is the whole point of the library):
 
-1. **Дешёвое раньше дорогого.** Проверки идут по `tier`: `fast` (без сети, миллисекунды) до
-   `deep`. Судья вызывается только если быстрые не заблокировали — либо по политике пресета.
-2. **Критичное останавливает цикл.** `critical` (небезопасный PII, обрыв ответа, отказ модели) не
-   лечится ретраем: это `escalated` сразу, экономия денег и времени.
-3. **Фиксированный бюджет.** `max_attempts` (по умолчанию 2), `max_cost_usd`, `max_latency_ms`.
-   Исчерпание бюджета — `escalated` с причиной `budget_exhausted`, а не исключение.
-4. **Никаких ретраев без нового знания.** Если второй ответ совпал с первым (нормализованное
-   сравнение `payload_sha256`), третий вызов бессмысленен → `escalated: no_progress`.
-5. **Результат неизменяем.** `RunResult` — свидетельство: frozen, с хешами шагов.
-6. **Никаких тихих падений.** Любое исключение агента/парсера/провайдера превращается в `Issue`
-   с кодом и попадает в трейс.
+1. **Cheap before expensive.** Checks run by `tier`: `fast` (no network, milliseconds) up to `deep`. The
+   judge is called only if the fast ones did not block — or according to the preset's policy.
+2. **Critical stops the loop.** `critical` (unsafe PII, a truncated answer, a model refusal) is not cured
+   by a retry: it is `escalated` immediately, saving money and time.
+3. **A fixed budget.** `max_attempts` (2 by default), `max_cost_usd`, `max_latency_ms`. Exhausting the
+   budget is `escalated` with the reason `budget_exhausted`, not an exception.
+4. **No retries without new knowledge.** If the second answer matched the first (normalized comparison of
+   `payload_sha256`), a third call is pointless → `escalated: no_progress`.
+5. **The result is immutable.** `RunResult` is testimony: frozen, with per-step hashes.
+6. **No silent failures.** Any exception from the agent/parser/provider turns into an `Issue` with a code
+   and lands in the trace.
 
-Порядок и состав проверок — из пресета, но ядро сортирует их по `tier`, а не в порядке объявления:
-иначе пользователь случайно поставит дорогую проверку перед дешёвой.
+The order and the set of checks come from the preset, but the core sorts them by `tier` rather than in
+declaration order: otherwise the user would accidentally put an expensive check before a cheap one.
 
-### Режимы
+### Modes
 
-| Режим | Что делает | Зачем |
+| Mode | What it does | Why |
 |---|---|---|
-| `guarded` | полный цикл | рабочий режим |
-| `baseline` | один вызов агента, парсинг, без проверок и судьи | точка сравнения для отчёта |
-| `shadow` | полный цикл, но результат всё равно не блокирует (только трейс) | безопасное включение на живом трафике |
+| `guarded` | the full cycle | the working mode |
+| `baseline` | one agent call, parsing, no checks and no judge | the comparison point for the report |
+| `shadow` | the full cycle, but the result never blocks anyway (trace only) | a safe switch-on over live traffic |
 
-`shadow` — то, чего обычно не хватает при внедрении: посмотреть, что было бы, прежде чем кого-то
-блокировать. Стоит 20 строк, а снимает половину возражений «а вдруг он зарежет нормальные заявки».
+`shadow` is what is usually missing during adoption: see what would have happened before blocking anyone.
+It costs 20 lines and removes half of the objections «what if it starts rejecting normal requests».
 
-Точные правила, чтобы режимы не расходились в отчётах:
+Exact rules so that the modes do not diverge in reports:
 
-- `baseline` — **ровно один** вызов агента плюс парсинг. Статус честный: `passed`, если ответ
-  разобрался, иначе `failed` с гейтом из `parse`-issues. Это знаменатель для сравнения, а не
-  «режим без качества».
-- `shadow` проходит тот же цикл и оставляет тот же статус; отличаются только `blocking` (всегда
-  `False`) и поле `would_have_blocked`. Подменять статус на `passed` нельзя: тогда отчёт по shadow
-  нельзя будет сравнить с отчётом по guarded.
+- `baseline` is **exactly one** agent call plus parsing. The status is honest: `passed` if the answer
+  parsed, otherwise `failed` with a gate built from `parse`-issues. It is the denominator for comparison,
+  not a «quality-free mode».
+- `shadow` goes through the same cycle and leaves the same status; only `blocking` (always `False`) and
+  the `would_have_blocked` field differ. Replacing the status with `passed` is not allowed: then a shadow
+  report could not be compared with a guarded report.
 
-Ещё три правила цикла:
+Three more rules of the loop:
 
-- **Бюджет гейтит новые траты.** Проверка перед каждым вызовом агента и перед вызовом судьи. Если
-  попытка уже принесла проходящий результат, он возвращается: выбрасывать оплаченный хороший ответ
-  из-за пересечённого лимита бессмысленно.
-- **`no_progress` — до судьи.** Совпавший ответ пройдёт те же проверки с тем же итогом, а судья —
-  это лишние деньги.
-- **Сломанный судья не пропускает результат.** Качество неизвестно → `escalated: judge_escalate`.
-  Молчаливый пропуск сделал бы библиотеку опасной ровно в момент поломки.
+- **The budget gates new spending.** Checked before every agent call and before the judge call. If an
+  attempt has already produced a passing result, it is returned: throwing away a paid-for good answer
+  because of a crossed limit is pointless.
+- **`no_progress` comes before the judge.** A matching answer will pass the same checks with the same
+  outcome, and the judge is extra money.
+- **A broken judge does not let the result through.** Quality unknown → `escalated: judge_escalate`.
+  A silent pass would make the library dangerous exactly at the moment of the failure.
 
 ---
 
-## 5. Каталог встроенных проверок (доменно-нейтральные)
+## 5. Catalogue of built-in checks (domain-neutral)
 
-Контракт проверки:
+The check contract:
 
 ```python
 class Check(Protocol):
@@ -409,43 +411,43 @@ class Check(Protocol):
     def __call__(self, output: BaseModel, ctx: CheckContext) -> list[Issue]: ...
 ```
 
-`id` и `tier` — только для чтения: встроенные проверки заморожены, и протокол с сеттером отвергал бы
-собственные классы библиотеки (решение U27).
+`id` and `tier` are read-only: the built-in checks are frozen, and a protocol with a setter would reject
+the library's own classes (decision U27).
 
-Чистая функция: без сети, без состояния, без времени (`now` приходит в `CheckContext`, чтобы тесты
-были детерминированными). `deep` разрешён к сети, но встроенные `deep`-проверок не имеют — только
-пользовательские (например, сверка с базой тарифов).
+A pure function: no network, no state, no time (`now` arrives in `CheckContext` so that tests are
+deterministic). `deep` may use the network, but there are no built-in `deep` checks — only user ones (for
+example, a cross-check against a tariff database).
 
-| id | Код(ы) | Что ловит | Настройка |
+| id | Code(s) | What it catches | Configuration |
 |---|---|---|---|
-| `parse` | `P1_BAD_JSON`, `P2_SCHEMA`, `P3_TRUNCATED` | не JSON, схема не сошлась, ответ обрезан по лимиту | — (живёт в `parsing.py`, до гейта: проверять ещё нечего) |
-| `required` | `G1_REQUIRED_MISSING` | обязательные поля, условно обязательные (`required_when`) | список правил |
-| `formats` | `G2_BAD_*` | страна/валюта/дата/email/телефон/URL/enum по реестрам ISO | какие поля проверять |
-| `ranges` | `G3_OUT_OF_RANGE` | числа вне границ, даты в прошлом/будущем | границы по путям |
-| `evidence` | `G4_NO_EVIDENCE`, `G4_FAKE_QUOTE` | значение без цитаты; цитаты нет в исходнике | `evidence_paths`, порог похожести |
-| `pii` | `G5_PII_LEAK` | email/телефон/карта/IBAN там, где политика запрещает; ISO-дата телефоном не считается | что запрещено и где |
-| `refusal` | `G6_REFUSAL` | модель отказалась отвечать, вместо структуры | маркеры отказа |
-| `duplicates` | `G7_DUPLICATE_ITEMS` | дубли в списках (двойной счёт груза) | ключ сравнения |
-| `consistency` | свой код | кросс-полевые предикаты: `lambda o: o.a <= o.b` | список правил с кодом и текстом |
+| `parse` | `P1_BAD_JSON`, `P2_SCHEMA`, `P3_TRUNCATED` | not JSON, schema mismatch, answer truncated by the limit | — (lives in `parsing.py`, before the gate: there is nothing to check yet) |
+| `required` | `G1_REQUIRED_MISSING` | required fields, conditionally required ones (`required_when`) | a list of rules |
+| `formats` | `G2_BAD_*` | country/currency/date/email/phone/URL/enum against ISO registries | which fields to check |
+| `ranges` | `G3_OUT_OF_RANGE` | numbers outside bounds, dates in the past/future | bounds by path |
+| `evidence` | `G4_NO_EVIDENCE`, `G4_FAKE_QUOTE` | a value without a quote; a quote not present in the source | `evidence_paths`, similarity threshold |
+| `pii` | `G5_PII_LEAK` | email/phone/card/IBAN where policy forbids them; an ISO date is not counted as a phone | what is forbidden and where |
+| `refusal` | `G6_REFUSAL` | the model refused to answer instead of returning a structure | refusal markers |
+| `duplicates` | `G7_DUPLICATE_ITEMS` | duplicates in lists (double-counted cargo) | comparison key |
+| `consistency` | its own code | cross-field predicates: `lambda o: o.a <= o.b` | a list of rules with a code and text |
 
-Почему именно эти: они доменно-нейтральны и покрывают большинство провалов структурированного
-вывода. Всё доменное («холодильник требует температурного режима») живёт в `consistency` у пресета —
-одной лямбдой с кодом и подсказкой, а не новым классом.
+Why exactly these: they are domain-neutral and cover most failures of structured output. Everything
+domain-specific («a refrigerator requires a temperature mode») lives in the preset's `consistency` — one
+lambda with a code and a hint, not a new class.
 
-`evidence` — единственная «умная» встроенная проверка, и она опциональна: включается, если пресет
-объявил `evidence_paths`. Обоснование — в [how-it-works.md](how-it-works.md) (решение U7), здесь коротко:
-цитата превращает «модель вроде не придумала» в проверяемый факт за ноль токенов.
+`evidence` is the only «smart» built-in check, and it is optional: it is enabled if the preset declares
+`evidence_paths`. The rationale is in [how-it-works.md](how-it-works.md) (decision U7), briefly here: a
+quote turns «the model probably did not invent it» into a verifiable fact for zero tokens.
 
 ---
 
-## 6. Судья
+## 6. The judge
 
 ```python
 class JudgePolicy(StrictModel):
     enabled: bool = True
     mode: Literal["always", "on_gate_pass", "sampled", "gates_failed_only"] = "on_gate_pass"
     sample_rate: float = Field(default=1.0, gt=0, le=1)
-    model: str | None = None          # None → preset.agent_model; молчаливого дефолта нет
+    model: str | None = None          # None → preset.agent_model; there is no silent default
     max_input_chars: int = 20_000
 
 class LLMJudge:
@@ -455,33 +457,33 @@ class LLMJudge:
     ) -> JudgeResult: ...
 ```
 
-Решения, которые делают судью предсказуемым:
+The decisions that make the judge predictable:
 
-- **Рубрика — данные**, а не кусок текста в промпте: критерии с весами и описаниями. Из неё
-  генерируется и промпт, и формула оценки. Меняется рубрика — меняется `preset_hash`, и отчёт
-  честно показывает, что версия другая.
-- **`passed` считает код** по весам. Модель даёт только 1..5 по критериям и `issues`.
-- **Судья не видит рассуждений агента** — только вход и результат. Иначе он соглашается с
-  обоснованием, а не проверяет факт.
-- **Сэмплирование** (`sampled`, `sample_rate`): на потоке можно проверять 10% кейсов судьёй,
-  оставив гейты на 100%. Это единственный способ сделать runtime-QA дешёвым на объёме, и это
-  осознанный компромисс, а не забытая опция. Выбор кейса детерминированный — хеш `case_id`, — иначе
-  офлайн-прогон менял бы покрытие судьи от запуска к запуску и сравнивать отчёты было бы нельзя.
-- **Сломанный судья — находка, а не пропуск.** `JudgeError` или исключение провайдера дают
-  `escalated: judge_escalate`: когда качество неизвестно, вопросы решает человек, а не оптимизм.
-- **`FunctionJudge`** — тот же интерфейс без LLM: для тестов ядра и для детерминированных
-  «судей» (например, сверка с эталонной таблицей).
+- **The rubric is data**, not a chunk of text in the prompt: criteria with weights and descriptions. Both
+  the prompt and the scoring formula are generated from it. Change the rubric — `preset_hash` changes, and
+  the report honestly shows that the version is different.
+- **`passed` is computed by code** from the weights. The model only gives 1..5 per criterion and `issues`.
+- **The judge does not see the agent's reasoning** — only the input and the result. Otherwise it agrees
+  with the rationale instead of checking the fact.
+- **Sampling** (`sampled`, `sample_rate`): on a stream one can have the judge check 10% of cases while
+  leaving gates at 100%. This is the only way to make runtime QA cheap at volume, and it is a deliberate
+  compromise, not a forgotten option. Case selection is deterministic — a hash of `case_id` — otherwise
+  an offline run would change the judge's coverage from run to run and reports could not be compared.
+- **A broken judge is a finding, not a pass.** `JudgeError` or a provider exception yields
+  `escalated: judge_escalate`: when quality is unknown, a human decides, not optimism.
+- **`FunctionJudge`** — the same interface without an LLM: for core tests and for deterministic «judges»
+  (for example, a cross-check against a reference table).
 
 ---
 
-## 7. Коррекция и эскалация
+## 7. Correction and escalation
 
 ```python
 class RetryPolicy(StrictModel):
     max_attempts: int = Field(default=2, ge=1, le=3)
     retry_on: frozenset[Severity] = {"error", "critical"}
     include_previous_output: bool = True
-    stop_on_no_progress: bool = True         # одинаковый ответ = не ретраить
+    stop_on_no_progress: bool = True         # the same answer = do not retry
 
 class EscalationPolicy(StrictModel):
     on_exhausted: Literal["escalate", "return_last"] = "escalate"
@@ -494,86 +496,86 @@ EscalationReason = Literal[
 ]
 ```
 
-Порядок приоритетов в `runtime/escalation.py`: просьба судьи о человеке → `critical` → отказ судьи
-по порогу → исчерпание попыток. Критичное не ретраится, хотя формально входит в `retry_on`: утечка
-PII не лечится вторым запросом; политика `on_critical="retry_once"` даёт ровно одну попытку. Если
-пресет сузил `retry_on` так, что ошибка не подлежит ретраю, причина — `not_retryable`, а не
-«кончились попытки»: отчёт должен отличать «политика запретила» от «мы старались».
+The priority order in `runtime/escalation.py`: the judge's request for a human → `critical` → the judge
+failing its threshold → attempts exhausted. A critical issue is not retried, although it formally belongs
+to `retry_on`: a PII leak is not cured by a second request; the `on_critical="retry_once"` policy gives
+exactly one attempt. If the preset narrowed `retry_on` so that an error is not retryable, the reason is
+`not_retryable`, not «attempts ran out»: the report must distinguish «the policy forbade it» from «we tried».
 
-Фидбек собирает `runtime/correction.py`: до 12 issues (сначала блокирующие), указания судьи, три
-неотменяемых правила ядра («чини только перечисленное», «не добавляй того, чего нет во входе;
-неизвестное помечай», «верни один JSON-объект») и подсказки полей — всего не больше десяти строк.
-`render_feedback(feedback)` отдаёт готовый текст агенту, который строит промпт сам.
+Feedback is assembled by `runtime/correction.py`: up to 12 issues (blocking ones first), the judge's
+instructions, three non-negotiable core rules («fix only what is listed», «do not add what is not in the
+input; mark the unknown», «return a single JSON object») and field hints — no more than ten lines in
+total. `render_feedback(feedback)` hands the agent ready text, and the agent builds the prompt itself.
 
-`build_retry` в пресете — это `(Case, Feedback) -> Feedback`, а не генератор сообщений: ядро не
-знает, как устроен агент, и единственный канал к нему — контракт `Feedback`. Пресет может
-отфильтровать лишние issues и добавить доменные правила, но не поменять формат фидбека.
+`build_retry` in the preset is `(Case, Feedback) -> Feedback`, not a message generator: the core does not
+know how the agent is built, and the only channel to it is the `Feedback` contract. The preset may filter
+out extra issues and add domain rules, but not change the feedback format.
 
-Дефолт намеренно «сухой»: конкретика («поле `x` не подтверждено») работает лучше вежливых
-рассуждений («пожалуйста, проверьте внимательнее»). Это же требование к пресету: `fix_instructions`
-должны быть императивными и узкими.
+The default is deliberately «dry»: specifics («field `x` is not confirmed») work better than polite
+reasoning («please check more carefully»). The same requirement applies to the preset: `fix_instructions`
+must be imperative and narrow.
 
 ---
 
-## 8. Офлайн-оценка
+## 8. Offline evaluation
 
-Поток: `dataset.jsonl` → `evaluate()` → `EvalReport` (JSON) → `report.write_markdown()` → коммитим
-пример в `reports/`. Сравнение версий — `compare(two reports) → ReportDiff`: таблица «baseline /
-guarded / Δ» по метрикам плюс список кейсов, сменивших статус, с кодами причин.
+The flow: `dataset.jsonl` → `evaluate()` → `EvalReport` (JSON) → `report.write_markdown()` → we commit the
+example into `reports/`. Comparing versions — `compare(two reports) → ReportDiff`: a table «baseline /
+guarded / Δ» by metrics plus a list of cases that changed status, with reason codes.
 
-### Датасет
+### Dataset
 
-`Dataset` — список `EvalCase` (кейс, категория, теги, ожидаемые значения, ловушки, ручной вердикт).
-Файл — JSONL, по кейсу на строку; пустой датасет и дубли `case_id` отклоняются. `digest()` —
-sha256 канонического JSON, **без** `notes` и `human_verdict`: они документируют и калибруют, но не
-меняют то, что измеряет прогон. Порядок кейсов на хеш не влияет.
+`Dataset` is a list of `EvalCase` (case, category, tags, expected values, traps, manual verdict). The file
+is JSONL, one case per line; an empty dataset and duplicate `case_id`s are rejected. `digest()` is the
+sha256 of the canonical JSON, **without** `notes` and `human_verdict`: they document and calibrate but do
+not change what the run measures. Case order does not affect the hash.
 
-### Скоринг
+### Scoring
 
-`ScoringSpec` — единственное место, где сказано, что такое «правильно»: пути полей с весами,
-компараторы (`exact` / `normalized` / `fuzzy` / `set` / `numeric`), ловушки и жёсткий порог
-`min_field_accuracy`. Ловушка (`Trap`) — значение, которого не должно быть никогда; попадание
-проваливает кейс, даже если остальные поля верны: выдуманное значение не компенсируется.
+`ScoringSpec` is the only place that says what «correct» means: field paths with weights, comparators
+(`exact` / `normalized` / `fuzzy` / `set` / `numeric`), traps and the hard threshold `min_field_accuracy`.
+A trap (`Trap`) is a value that must never be there; hitting it fails the case even if the other fields
+are correct: an invented value is not compensated.
 
-`CaseScore.passed` — **истина по золотым значениям**, а не «гейт пропустил». Это принципиально:
-иначе отчёт измеряет качество гейта, а не качество ответа, и baseline с выключенными проверками
-выглядел бы хуже или лучше по причине, не связанной с моделью.
+`CaseScore.passed` is **truth against the gold values**, not «the gate let it through». This is
+fundamental: otherwise the report measures the quality of the gate rather than the quality of the answer,
+and a baseline with checks disabled would look worse or better for a reason unrelated to the model.
 
-### Метрики
+### Metrics
 
-| Метрика | Что значит |
+| Metric | What it means |
 |---|---|
-| `pass_rate_first_attempt` | ответ был правильным уже с первой попытки |
-| `pass_rate_final` | ответ правильный после цикла |
-| `false_pass_rate` | цикл принял ответ, а золотые значения говорят «неправильно» |
-| `retry_rate` | доля кейсов, где была вторая попытка |
-| `retry_recovery_rate` | среди ретраенных — доля ставших правильными (знаменатель честный) |
-| `escalation_rate` | доля эскалаций (нормальный исход, не «брак») |
-| `hallucination_rate` | доля кейсов с попаданием в ловушку |
-| `field_accuracy_macro` | среднее по кейсам от взвешенной точности полей |
-| `latency_p50/p95` | ближайший ранг, без интерполяции |
-| `cost_usd_per_case` / `cost_usd_per_passed_case` | вторая делит на **правильные** кейсы; при нуле — 0.0 и предупреждение в отчёте |
+| `pass_rate_first_attempt` | the answer was right already on the first attempt |
+| `pass_rate_final` | the answer is right after the cycle |
+| `false_pass_rate` | the cycle accepted an answer while the gold values say «wrong» |
+| `retry_rate` | the share of cases where there was a second attempt |
+| `retry_recovery_rate` | among retried ones — the share that became right (an honest denominator) |
+| `escalation_rate` | the share of escalations (a normal outcome, not «a reject») |
+| `hallucination_rate` | the share of cases that hit a trap |
+| `field_accuracy_macro` | the mean over cases of the weighted field accuracy |
+| `latency_p50/p95` | nearest rank, no interpolation |
+| `cost_usd_per_case` / `cost_usd_per_passed_case` | the second divides by **correct** cases; at zero — 0.0 and a warning in the report |
 
-`RunResult` не хранит первый ответ, поэтому «первая попытка» определяется статусом
-(`status == "passed"`) **и** правильностью: повезло с первым ответом — ещё не пропуск.
+`RunResult` does not store the first answer, so «first attempt» is determined by the status
+(`status == "passed"`) **and** correctness: a lucky first answer is not a pass yet.
 
-### Отчёт
+### Report
 
-`EvalReport` содержит `run_id` (`20261122T170000-guarded-4c924ff`), `git_sha`, `preset_hash`,
-`dataset_hash`, модели (`llm`), метрики, `meta_eval` и по кейсу: статус, правильность, точность,
-поля, коды, ретраи, стоимость. Markdown-версия — отдельные блоки «качество по золотым значениям» и
-«цикл», разбивка по категориям, калибровка судьи и таблица кейсов. В `Notes` пишутся честные
-оговорки: ноль прошедших кейсов, ненулевой false pass, неизвестный коммит.
+`EvalReport` contains `run_id` (`20261122T170000-guarded-4c924ff`), `git_sha`, `preset_hash`,
+`dataset_hash`, the models (`llm`), metrics, `meta_eval`, and per case: status, correctness, accuracy,
+fields, codes, retries, cost. The Markdown version has separate blocks «quality against gold values» and
+«the cycle», a breakdown by category, judge calibration and a case table. `Notes` holds honest caveats:
+zero passing cases, a non-zero false pass, an unknown commit.
 
-Калибровка судьи входит в тот же прогон: если у кейсов есть `human_verdict` и судья вызывался,
-`meta_eval` считается автоматически — отдельная команда не нужна и не может разойтись с отчётом.
+Judge calibration is part of the same run: if the cases have `human_verdict` and the judge was called,
+`meta_eval` is computed automatically — no separate command is needed and it cannot diverge from the report.
 
-### Сравнение
+### Comparison
 
-`compare(a, b)` строит `MetricDelta` по метрикам с направлением (`up` / `down` / `neutral`) и
-`changed_cases` по смене статуса. Смена датасета — красный флаг: числа несравнимы. Смена пресета —
-не ошибка, а предмет сравнения, но отчёт говорит прямо, что дельта — эффект схемы/проверок/рубрики,
-а не только модели.
+`compare(a, b)` builds a `MetricDelta` per metric with a direction (`up` / `down` / `neutral`) and
+`changed_cases` from status changes. A dataset change is a red flag: the numbers are not comparable. A
+preset change is not an error but a subject of comparison, yet the report says outright that the delta is
+the effect of the schema/checks/rubric, not only of the model.
 
 ### CLI
 
@@ -583,9 +585,9 @@ python -m trajan eval --spec examples.intake.runner:build_guarded \
 python -m trajan compare reports/baseline.json reports/guarded.json --markdown reports/diff.md
 ```
 
-`--spec` — `module:factory`, возвращающая готовый `GuardedAgent`. Библиотека не пытается угадать,
-как у проекта устроены клиенты, ключи и replay: это код проекта. `--mode` переопределяет режим, что
-и даёт пару baseline/guarded из одной сборки.
+`--spec` is `module:factory` returning a ready `GuardedAgent`. The library does not try to guess how a
+project's clients, keys and replay are set up: that is the project's code. `--mode` overrides the mode,
+which is what yields the baseline/guarded pair from a single build.
 
 ```python
 class ReportDiff(StrictModel):
@@ -597,11 +599,11 @@ class ReportDiff(StrictModel):
     dataset_hash_changed: bool
 ```
 
-`preset_hash_changed` / `dataset_hash_changed` — красные флаги в отчёте: если они взлетели, сравнение
-метрик некорректно (изменили не только код). Библиотека обязана это сказать сама, а не надеяться на
-внимательность читателя.
+`preset_hash_changed` / `dataset_hash_changed` are red flags in the report: if they went up, comparing the
+metrics is incorrect (something other than code changed). The library must say this itself rather than
+rely on the reader's attentiveness.
 
-Метрики — те же, что в §3, плюс `meta_eval`:
+The metrics are the same as in §3, plus `meta_eval`:
 
 ```python
 class MetaEval(StrictModel):
@@ -610,37 +612,36 @@ class MetaEval(StrictModel):
     cohens_kappa: float
     judge_precision: float
     judge_recall: float
-    false_pass_ids: list[str]     # судья пропустил брак — самый дорогой класс ошибки
+    false_pass_ids: list[str]     # the judge missed a defect — the most expensive class of error
     false_fail_ids: list[str]
 ```
 
-Калибровка — не отдельная церемония: `evaluate()` считает `meta_eval` из меток в том же прогоне,
-что и метрики. Отдельная функция `calibrate(judge, labelled)` остаётся для случая, когда размеченные
-пары уже есть как артефакты. Это не «доверие модели», а измерение.
+Calibration is not a separate ceremony: `evaluate()` computes `meta_eval` from the labels in the same run
+as the metrics. The separate function `calibrate(judge, labelled)` remains for the case when labelled
+pairs already exist as artifacts. This is not «trust in the model» but measurement.
 
 ---
 
-## 9. Пакет, зависимости, совместимость
+## 9. Package, dependencies, compatibility
 
-- `pydantic>=2.7` — единственная обязательная зависимость. Всё остальное — extras.
-- `httpx` вместо вендорских SDK: один клиент на OpenAI-совместимые API (OpenAI, DeepSeek,
-  OpenRouter, локальный llama.cpp) и один на Anthropic. Меньше зависимостей, полный контроль над
-  таймаутами и повторами, и видно, что именно уходит в сеть.
-- CLI на `argparse` (stdlib), без `typer`/`click`: три команды, экономия зависимостей.
+- `pydantic>=2.7` — the only mandatory dependency. Everything else is extras.
+- `httpx` instead of vendor SDKs: one client for OpenAI-compatible APIs (OpenAI, DeepSeek, OpenRouter,
+  local llama.cpp) and one for Anthropic. Fewer dependencies, full control over timeouts and retries, and
+  it is visible what exactly goes over the network.
+- CLI on `argparse` (stdlib), without `typer`/`click`: three commands, saving dependencies.
 - Python ≥ 3.11 (`asyncio.TaskGroup`, `Self`, `tomllib`).
-- SemVer; `contracts/` — стабильная часть, `runtime/` — внутренняя. Любое ломающее изменение
-  контракта — мажор.
+- SemVer; `contracts/` is the stable part, `runtime/` is internal. Any breaking contract change is a major.
 
 ```
 trajan/
 ├── pyproject.toml            # hatchling, extras: openai, anthropic, dev
-├── README.md                 # EN: проблема → идея → быстрый старт → пример → отчёт
-├── README.ru.md              # русская версия витрины
+├── README.md                 # EN: problem → idea → quick start → example → report
+├── README.ru.md              # Russian version of the showcase
 ├── LICENSE                   # MIT
 ├── Makefile                  # check / demo / sample / eval / baseline / diff
-├── .github/workflows/ci.yml  # ruff + mypy + pytest, без секретов
+├── .github/workflows/ci.yml  # ruff + mypy + pytest, no secrets
 ├── src/trajan/
-│   ├── __init__.py           # публичный API: guard, evaluate, compare, score_case, …
+│   ├── __init__.py           # public API: guard, evaluate, compare, score_case, …
 │   ├── __main__.py           # python -m trajan
 │   ├── cli.py                # eval / compare, --spec module:factory
 │   ├── config.py             # QAConfig, RunLimits, RetryPolicy, JudgePolicy, Pricing
@@ -653,169 +654,173 @@ trajan/
 │   ├── runtime/              # preset, budget, correction, escalation, loop, facade
 │   └── evals/                # dataset, scoring, metrics, report, runner, compare
 ├── examples/
-│   └── logistics_intake/     # витрина: пресет, агент, демо-агент, датасет, отчёты
+│   └── logistics_intake/     # the showcase: preset, agent, demo agent, dataset, reports
 │       ├── schema.py         # ExtractedIntake
-│       ├── checks.py         # 8 проверок, 5 доменных правил
+│       ├── checks.py         # 8 checks, 5 domain rules
 │       ├── preset.py         # RUBRIC, SCORING, PRESET, build_retry
 │       ├── agent.py          # (case, feedback) → AgentReply
-│       ├── demo.py           # детерминированный stub с запрограммированными дефектами
+│       ├── demo.py           # a deterministic stub with programmed defects
 │       ├── runner.py         # build_guarded(): stub / replay / live
-│       ├── build_dataset.py  # генератор с проверкой цитат и unresolved
-│       ├── sample.py         # пересборка закоммиченных образцов отчётов
-│       └── dataset.jsonl     # 32 кейса, 18 ручных меток
+│       ├── build_dataset.py  # generator with quote and unresolved validation
+│       ├── sample.py         # rebuilds the committed sample reports
+│       └── dataset.jsonl     # 32 cases, 18 manual labels
 ├── tests/
 │   ├── conftest.py           # issue, rubric, make_ctx
-│   └── unit/                 # 39 файлов: проверки, цикл, судья, evals, CLI, пример
+│   └── unit/                 # 39 files: checks, loop, judge, evals, CLI, example
 ├── reports/                  # sample_baseline.*, sample_guarded.*, sample_diff.md, README
 └── docs/                     # design.md, how-it-works.md
 ```
 
-Почему `src/`-layout и отдельный `examples/`: `examples/` не устанавливается в пакет, но живёт в
-репозитории и в CI — иначе витрина сгниёт за месяц.
+Why a `src/` layout and a separate `examples/`: `examples/` is not installed into the package but lives in
+the repository and in CI — otherwise the showcase would rot within a month.
 
 ---
 
-## 10. Три уровня кастомизации
+## 10. Three levels of customization
 
-| Уровень | Что делаешь | Кода | Когда хватает |
+| Level | What you do | Code | When it suffices |
 |---|---|---|---|
-| L1 | правишь `QAConfig`: лимиты, пороги, какие проверки включены, модель судьи | ноль | 80% случаев |
-| L2 | пишешь свои `Check` и `consistency`-правила, добавляешь `evidence_paths`, свою рубрику | 10–50 строк | доменные правила |
-| L3 | свой `AgentFn`, свой `Judge`, свой `TraceSink`, свой пресет целиком, свои метрики | как угодно | нестандартный пайплайн |
+| L1 | edit `QAConfig`: limits, thresholds, which checks are enabled, the judge model | zero | 80% of cases |
+| L2 | write your own `Check`s and `consistency` rules, add `evidence_paths`, your own rubric | 10–50 lines | domain rules |
+| L3 | your own `AgentFn`, your own `Judge`, your own `TraceSink`, a whole preset, your own metrics | however much | a non-standard pipeline |
 
-Правило проектирования: L1 не требует чтения исходников, L2 не требует форка, L3 не требует
-переписывания ядра. Если кастомизация требует форка — это баг ядра.
-
----
-
-## 11. Тестирование без токенов
-
-- `FakeClient`: ответы из фикстур, включая битый JSON, обрыв и отказ.
-- `FunctionJudge` для интеграционных тестов цикла.
-- Кассеты: запись реальных ответов (`--record`) и воспроизведение (`--replay`) — прогоны
-  воспроизводимы без ключей и денег.
-- Регрессия примера: `test_example_logistics.py` прогоняет демо-агента через настоящий цикл,
-  скоринг и отчёт и фиксирует статусы (две эскалации, один ложный пропуск) и метрики; образцы
-  отчётов в `reports/` пересобираются `make sample` из того же кода, поэтому не расходятся с тестами.
-- Снапшоты JSON Schema контрактов: ломающее изменение видно в диффе PR.
+The design rule: L1 does not require reading the source, L2 does not require a fork, L3 does not require
+rewriting the core. If customization requires a fork — that is a core bug.
 
 ---
 
-## 12. Фазы и приёмка
+## 11. Testing without tokens
 
-| Фаза | Содержимое | Приёмка |
+- `FakeClient`: answers from fixtures, including broken JSON, truncation and a refusal.
+- `FunctionJudge` for integration tests of the loop.
+- Cassettes: recording real answers (`--record`) and playback (`--replay`) — runs are reproducible without
+  keys and money.
+- Example regression: `test_example_logistics.py` runs the demo agent through the real cycle, scoring and
+  report and fixes the statuses (two escalations, one false pass) and the metrics; the sample reports in
+  `reports/` are rebuilt by `make sample` from the same code, so they do not diverge from the tests.
+- JSON Schema snapshots of the contracts: a breaking change is visible in the PR diff.
+
+---
+
+## 12. Phases and acceptance
+
+| Phase | Content | Acceptance |
 |---|---|---|
-| 0 | доки, README-заглушка | этот файл согласован |
-| 1 | скелет, `pyproject`, `contracts/`, `config`, CI | `pytest -q` зелёный на контрактах, `ruff`/`mypy` чистые |
-| 2 | встроенные проверки + тесты на каждый код | на каждый код: «ловит» и «не ложно срабатывает» |
-| 3 | `llm/` (fake, replay, openai-compatible, anthropic) + pricing | интеграция с FakeClient без сети |
-| 4 | судья, рубрика, подсчёт score кодом, `calibrate` | тест: судья не может «объявить себя пройденным» |
-| 5 | цикл: попытки, бюджет, режимы, эскалации, трейс | 4 сценария: pass / recover / escalate / budget |
-| 6 | evals: датасет, скоринг, метрики, отчёт, сравнение | `eval` даёт отчёт без сети на fake/replay |
-| 7 | `examples/logistics_intake` + датасет + образцы отчётов + `README.ru.md` | `make demo` без ключа, README читается за 2 минуты, цифры образца воспроизводятся тестом |
-| 8 | реальный прогон, кассеты, цифры в README, бейджи | цифры воспроизводятся из кассет (`TRAJAN_LLM=replay`) |
-| 9 | `trajan.toml`, команды `init` и `check`, `eval --config` | `check` на конфиге примера; тест: файл и `preset.py` собирают пресет с одинаковым отпечатком |
-| 10 | `examples/code_review`: фикстуры с багами, проверки цитат, свой скоринг | живой прогон 24 кейса, ложные пропуски 12.5% → 0%, кассета в репозитории |
+| 0 | docs, README stub | this file is agreed |
+| 1 | skeleton, `pyproject`, `contracts/`, `config`, CI | `pytest -q` green on the contracts, `ruff`/`mypy` clean |
+| 2 | built-in checks + tests for every code | for every code: «catches» and «does not false-positive» |
+| 3 | `llm/` (fake, replay, openai-compatible, anthropic) + pricing | integration with FakeClient without the network |
+| 4 | judge, rubric, score computed by code, `calibrate` | test: the judge cannot «declare itself passed» |
+| 5 | loop: attempts, budget, modes, escalations, trace | 4 scenarios: pass / recover / escalate / budget |
+| 6 | evals: dataset, scoring, metrics, report, comparison | `eval` produces a report without the network on fake/replay |
+| 7 | `examples/logistics_intake` + dataset + sample reports + `README.ru.md` | `make demo` without a key, the README is read in 2 minutes, the sample numbers are reproduced by a test |
+| 8 | a real run, cassettes, numbers in the README, badges | the numbers are reproduced from the cassettes (`TRAJAN_LLM=replay`) |
+| 9 | `trajan.toml`, the `init` and `check` commands, `eval --config` | `check` on the example config; test: the file and `preset.py` build a preset with the same fingerprint |
+| 10 | `examples/code_review`: fixtures with bugs, quote checks, its own scoring | a live run of 24 cases, false passes 12.5% → 0%, a cassette in the repository |
 
-Фазы 0–10 закрыты. Приёмка фазы 5 — `tests/unit/test_runtime_*.py`: pass / recover / escalate /
-budget / no_progress / shadow / baseline, плюс таблица решений эскалации. Приёмка фазы 6 —
-`tests/unit/test_evals_*.py` и `test_cli.py`: JSONL и хеш, таблица компараторов, ловушки, метрики на
-посчитанных вручную числах, отчёт с хешами, диф с флагами, CLI без сети. Приёмка фазы 7 —
-`examples/logistics_intake` (32 кейса, 18 меток, пять доменных правил) и
-`tests/unit/test_example_logistics.py`: собранный датасет совпадает с закоммиченным JSONL, каждый
-путь скоринга есть в каждом золотом ответе, демо-прогон воспроизводит статусы и цифры образца
-отчёта. Приёмка фазы 8 — живой прогон на DeepSeek с записью кассеты: 32 кейса, pass 59.4% → 81.2%,
-ложные пропуски 40.6% → 18.8%, $0.108 на весь прогон; `reports/baseline.*`, `reports/guarded.*` и
-`reports/diff.md` воспроизводятся из `examples/logistics_intake/cassettes/` без ключа и без сети
-(`make replay` даёт те же метрики, отличаются только задержки). Приёмка фазы 9 — `test_project_config.py` и
-`trajan check` на обоих конфигах: файл не является пересказом `preset.py`, отпечатки совпадают, а
-прогон через файл из кассеты даёт те же 81.2%. Приёмка фазы 10 — `test_example_code_review.py`:
-закоммиченный датасет совпадает со сборщиком, каждая фикстура проверена пробником на наблюдаемость
-бага, проверки ловят выдуманную цитату, строку вне файла и чужую цитату, скоринг считает найденное,
-пропущенное и лишнее. Живой прогон: 24 кейса, 87.5% верных, ложные пропуски 12.5% → 0%, пять
-эскалаций, $0.0477. 388 тестов, `ruff` и `mypy --strict` чистые (81 файл, включая `examples/`).
+Phases 0–10 are closed. The acceptance of phase 5 is `tests/unit/test_runtime_*.py`: pass / recover /
+escalate / budget / no_progress / shadow / baseline, plus the escalation decision table. The acceptance of
+phase 6 is `tests/unit/test_evals_*.py` and `test_cli.py`: JSONL and the hash, the comparator table, traps,
+metrics on hand-computed numbers, a report with hashes, a diff with flags, the CLI without the network.
+The acceptance of phase 7 is `examples/logistics_intake` (32 cases, 18 labels, five domain rules) and
+`tests/unit/test_example_logistics.py`: the assembled dataset matches the committed JSONL, every scoring
+path is present in every gold answer, and the demo run reproduces the statuses and numbers of the sample
+report. The acceptance of phase 8 is a live run on DeepSeek with a cassette recorded: 32 cases, pass 59.4%
+→ 81.2%, false passes 40.6% → 18.8%, $0.108 for the whole run; `reports/baseline.*`, `reports/guarded.*` and
+`reports/diff.md` are reproduced from `examples/logistics_intake/cassettes/` without a key and without the
+network (`make replay` gives the same metrics, only the latencies differ). The acceptance of phase 9 is
+`test_project_config.py` and `trajan check` on both configs: the file is not a retelling of `preset.py`,
+the fingerprints match, and a run through the file from the cassette gives the same 81.2%. The acceptance
+of phase 10 is `test_example_code_review.py`: the committed dataset matches the builder, every fixture was
+checked by a probe for bug observability, the checks catch an invented quote, a line outside the file and
+someone else's quote, and the scoring counts what was found, what was missed and what was extra. The live
+run: 24 cases, 87.5% correct, false passes 12.5% → 0%, five escalations, $0.0477. 388 tests, `ruff` and
+`mypy --strict` clean (81 files, including `examples/`).
 
-Фаза 11 — два бага, найденных уже после пуша, когда проверяли, что опубликованный
-репозиторий воспроизводится. Отпечаток пресета
-зависел от хеш-сида процесса: `Rubric.blocking` — это `frozenset`, и `model_dump` отдавал его
-списком в произвольном порядке, поэтому два запуска одного кода давали разные хеши, а replay мог
-объявить «пресет изменился». Теперь `blocking` сериализуется отсортированным списком, тест фиксирует
-порядок, отпечатки закоммиченных отчётов не изменились. Второй баг — тест вызывал `replay` без
-`--markdown`, команда брала путь из `[report]` конфига и каждый `make check` подменял живой отчёт
-код-ревью его replay-версией; тест теперь пишет во временный каталог, а новый тест сверяет каждую
-закоммиченную пару: markdown обязан быть рендером json рядом (stub-отчёты с баннером — исключение,
-у них баннер дописан руками).
+Phase 11 is two bugs found after the push, when checking that the published repository reproduces. The
+preset fingerprint depended on the process hash seed: `Rubric.blocking` is a `frozenset`, and `model_dump`
+returned it as a list in arbitrary order, so two runs of the same code produced different hashes, and
+replay could declare «the preset changed». Now `blocking` is serialized as a sorted list, a test fixes the
+order, and the fingerprints of the committed reports did not change. The second bug — a test called
+`replay` without `--markdown`, the command took the path from the `[report]` config and every `make check`
+replaced the live code review report with its replay version; the test now writes to a temporary directory,
+and a new test verifies every committed pair: the markdown must be a rendering of the json next to it
+(stub reports with a banner are the exception, their banner is added by hand).
 
 ---
 
-## 13. Открытые вопросы
+## 13. Open questions
 
-Открытых пунктов нет: последний закрыт 2026-11-23. Ниже — решения, записанные, чтобы их не
-пересматривать без причины.
+There are no open items: the last one was closed on 2026-11-23. Below are decisions recorded so that they
+are not revisited without reason.
 
-Решено 2026-11-23 (публикация):
+Decided 2026-11-23 (publication):
 
-1. **Имя пакета на PyPI.** `trajan` занято (`aixiasang/trajan` 0.1.0, не связанный проект), поэтому
-   дистрибутив называется `pantheon-trajan`, а импорт остаётся `trajan`; имя репозитория тоже не меняется.
-   Разойтись им можно, потому что дистрибутив — это то, что человек пишет в `pip install`, а пакет —
-   то, что он пишет в `import`; переименовать пакет значило бы переписать весь код ради вывески,
-   а переименовать репозиторий — сломать ссылки, на которые уже смотрят. Пока пакет ставится из
-   репозитория (`pip install -e .`), а опубликованный будет ставиться как `pip install pantheon-trajan`
-   и запускаться как `python -m trajan`.
+1. **The package name on PyPI.** `trajan` is taken (`aixiasang/trajan` 0.1.0, an unrelated project), so
+   the distribution is called `pantheon-trajan` while the import stays `trajan`; the repository name does
+   not change either. They may diverge because the distribution is what a person writes in `pip install`,
+   while the package is what they write in `import`; renaming the package would mean rewriting all the
+   code for a signboard, and renaming the repository would break the links that already point at it. For
+   now the package is installed from the repository (`pip install -e .`), and the published one will be
+   installed as `pip install pantheon-trajan` and launched as `python -m trajan`.
 
-Решено в фазе 5 (записано, чтобы не пересматривать без причины):
+Decided in phase 5 (recorded so as not to revisit without reason):
 
-2. **Модель судьи по умолчанию.** Молчаливого дефолта нет: `config.judge.model` или
-   `preset.agent_model`, иначе `guard()` падает с явной ошибкой. Ошибка при сборке дешевле, чем
-   другой судья, тихо оказавшийся в проде.
-3. **`sample_rate`.** 1.0; `mode="sampled"` с `sample_rate=1.0` отклоняется как бессмысленный. Сэмпл
-   детерминирован по `case_id`, чтобы покрытие судьи не плавало между прогонами.
-4. **Тела промптов в трейсе.** Не храним: только `payload_sha256`. `capture_payloads=True` кладёт
-   превью до 300 символов в `notes` события (поле ограничено 500), отдельного хранилища тел нет.
+2. **The judge model by default.** There is no silent default: `config.judge.model` or
+   `preset.agent_model`, otherwise `guard()` fails with an explicit error. An error at build time is
+   cheaper than a different judge quietly ending up in prod.
+3. **`sample_rate`.** 1.0; `mode="sampled"` with `sample_rate=1.0` is rejected as meaningless. The sample
+   is deterministic by `case_id`, so that the judge's coverage does not drift between runs.
+4. **Prompt bodies in the trace.** Not stored: only `payload_sha256`. `capture_payloads=True` puts a
+   preview of up to 300 characters into the event's `notes` (the field is capped at 500); there is no
+   separate store of bodies.
 
-Решено в фазе 7 (витрина):
+Decided in phase 7 (the showcase):
 
-5. **Чем «живёт» пример без модели.** `examples/logistics_intake/demo.py` повторяет золотые ответы с
-   запрограммированным дефектом; в отчёте модель записывается как `demo-stub`, а не как настоящая.
-   Альтернатива — скриптовые ответы `FakeClient` — смешивала бы «текст модели» с ответами агента и
-   не показала бы эскалации; альтернатива «ждать фазы 8» оставляла бы репозиторий без отчёта.
-6. **Датасет генерируется, а не пишется руками.** `build_dataset.py` падает, если цитата не является
-   подстрокой письма, если путь из `unresolved` заполнен или если золотой ответ не проходит схему;
-   `dataset.jsonl` закоммичен, тест ловит расхождение. Цена — 1000 строк на 32 кейса; выгода — цитаты
-   не гниют вместе с письмами.
-7. **Пример вскрыл два бага ядра, оба исправлены с тестами.** Регулярка телефона ловила ISO-даты
-   (`2026-12-03` = восемь цифр), из-за чего каждый кейс получал warning `G5_PII_LEAK`; числовой
-   компаратор считал `null` против `null` промахом, из-за чего любой nullable-числовой путь не мог
-   пройти. Правило: пример — это ещё и тест ядра, а не только витрина.
-8. **`Check` в протоколе объявляет `id`/`tier` read-only.** Иначе `mypy --strict` отвергал собственные
-   замороженные проверки библиотеки при сборке пресета в примере. Явная политика лучше `# type:
-   ignore` в витрине.
-9. **Прайс-лист в примере — пиковые ставки провайдера** с датой проверки и ссылкой: одна цена на
-   модель не умеет учитывать время суток, поэтому берём худшую, чтобы отчёт не льстил. Пустая таблица
-   в ядре остаётся: пример — это проект, а не дефолт библиотеки.
+5. **What keeps the example «alive» without a model.** `examples/logistics_intake/demo.py` repeats the
+   gold answers with a programmed defect; in the report the model is recorded as `demo-stub`, not as a
+   real one. The alternative — scripted `FakeClient` answers — would mix «model text» with agent answers
+   and would not show escalations; the alternative «wait for phase 8» would leave the repository without
+   a report.
+6. **The dataset is generated, not written by hand.** `build_dataset.py` fails if a quote is not a
+   substring of the email, if a path from `unresolved` is filled in, or if a gold answer does not pass
+   the schema; `dataset.jsonl` is committed, and a test catches divergence. The price is 1000 lines for
+   32 cases; the benefit is that quotes do not rot together with the emails.
+7. **The example exposed two core bugs, both fixed with tests.** The phone regex caught ISO dates
+   (`2026-12-03` = eight digits), so every case got a `G5_PII_LEAK` warning; the numeric comparator
+   treated `null` against `null` as a miss, so any nullable numeric path could not pass. The rule: an
+   example is also a test of the core, not just a showcase.
+8. **`Check` in the protocol declares `id`/`tier` read-only.** Otherwise `mypy --strict` rejected the
+   library's own frozen checks when building the preset in the example. An explicit policy is better than
+   `# type: ignore` in the showcase.
+9. **The price list in the example is the provider's peak rates** with a check date and a link: a single
+   price per model cannot account for the time of day, so we take the worst one, so that the report does
+   not flatter. The empty table stays in the core: the example is a project, not a library default.
 
-Решено в фазе 8 (живой прогон на DeepSeek):
+Decided in phase 8 (the live run on DeepSeek):
 
-10. **Модель примера — reasoning-класс, и бюджеты живут в примере.** `deepseek-flash` и
-   `deepseek-v4-pro` тратят скрытые токены из `max_tokens` и отвечают десятками секунд, поэтому
-   пример задаёт `judge.max_tokens=8000`, `max_latency_ms=240000`, `max_cost_usd=0.20` на кейс.
-   Дефолты ядра (900 / 30 с / 5 центов) не двигались: безопасный дефолт важнее удобного примера.
-11. **`structured_output` у OpenAI-совместимого клиента.** `json_schema` (по умолчанию),
-   `json_object` (схема уходит в промпт) и `none`. DeepSeek отвергает `json_schema` с HTTP 400;
-   пример ставит `json_object`. Тихо откатываться на 400 было бы хуже: пользователь не узнал бы,
-   что схему больше не проверяет провайдер.
-12. **Схема судьи едет в промпте, а не только в `response_schema`.** С `json_object` провайдер её не
-   видит, и модель сочиняет форму (12 ошибок валидации → `judge_escalate` на каждом кейсе). Плюс
-   промпт ограничивает отчёт пятью issues: обрезанный на `max_tokens` JSON хуже короткого.
-13. **Таймаут один — на клиенте.** `LLMRequest.timeout_s` стал необязательным (`None`): прежний
-   дефолт `60.0` делал `timeout_s` клиента мёртвой настройкой. Пример ставит 180 с.
-14. **`unresolved` не сравнивается как значение.** Свободная форма — плохой оракул: идеальное
-   извлечение честно перечисляет отсутствующие в письме поля по-разному. Честность `unresolved`
-   проверяет гейт (`G1_UNRESOLVED_BUT_PRESENT`), а `SCORING` смотрит только на значения.
-15. **Размышления отключаются в примере, а не в ядре.** `OpenAICompatibleClient.extra_body`
-   доливается в тело запроса; пример ставит `{"reasoning_effort": "none"}`, потому что скрытые
-   токены стоили ~десятикратной цены прогона. Цифры README относятся к режиму без рассуждения;
-   включить обратно — убрать строку.
-16. **`PiiCheck.allow_paths` понимает префикс.** `evidence` покрывает `evidence.0.quote`: цитата —
-   дословный фрагмент входа, а не свободный текст. Правило по-прежнему ловит PII в `notes` и любом
-   другом поле; домен с несколькими контактами сузит allow-list до конкретных путей.
+10. **The example's model is a reasoning class, and budgets live in the example.** `deepseek-flash` and
+    `deepseek-v4-pro` spend hidden tokens out of `max_tokens` and answer in tens of seconds, so the
+    example sets `judge.max_tokens=8000`, `max_latency_ms=240000`, `max_cost_usd=0.20` per case. The
+    core defaults (900 / 30 s / 5 cents) did not move: a safe default matters more than a convenient
+    example.
+11. **`structured_output` on the OpenAI-compatible client.** `json_schema` (the default),
+    `json_object` (the schema goes into the prompt) and `none`. DeepSeek rejects `json_schema` with
+    HTTP 400; the example sets `json_object`. Silently falling back on a 400 would be worse: the user
+    would not learn that the provider no longer checks the schema.
+12. **The judge's schema travels in the prompt, not only in `response_schema`.** With `json_object` the
+    provider does not see it, and the model invents the shape (12 validation errors →
+    `judge_escalate` on every case). On top of that, the prompt limits the report to five issues: a JSON
+    truncated by `max_tokens` is worse than a short one.
+13. **There is one timeout — on the client.** `LLMRequest.timeout_s` became optional (`None`): the
+    previous default of `60.0` made the client's `timeout_s` a dead setting. The example sets 180 s.
+14. **`unresolved` is not compared as a value.** A free form is a bad oracle: a perfect extraction
+    honestly lists the fields missing from the email in different ways. The honesty of `unresolved` is
+    checked by the gate (`G1_UNRESOLVED_BUT_PRESENT`), and `SCORING` looks only at values.
+15. **Reasoning is disabled in the example, not in the core.** `OpenAICompatibleClient.extra_body` is
+    merged into the request body; the example sets `{"reasoning_effort": "none"}` because hidden tokens
+    cost about ten times the price of a run. The README numbers refer to the mode without reasoning;
+    turning it back on means removing that line.
+16. **`PiiCheck.allow_paths` understands a prefix.** `evidence` covers `evidence.0.quote`: a quote is a
+    verbatim fragment of the input, not free text. The rule still catches PII in `notes` and any other
+    field; a domain with several contacts will narrow the allow-list to specific paths.
