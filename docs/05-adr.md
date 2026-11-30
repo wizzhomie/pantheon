@@ -2539,3 +2539,30 @@ L2 закрылась с `sha256` в ответе нового документ�
 
 **Триггер пересмотра.** Меморандум и модель в проекте разъехались дважды; или архитектор говорит
 «проверь», а проверять нечего, потому что правила живут только в тексте.
+
+## ADR-090. The repository speaks English
+
+**Accepted 2026-11-30.** The owner's decision: everything that lands in the repository is written
+in English — documentation, ADRs, the decision table, role briefs and templates, connector READMEs.
+A public MIT project that mixes two languages reads as a private notebook; the portfolio purpose
+needs one public language.
+
+**What is translated.** `docs/` (twelve chapters and the ADR file), `harness/profiles/*.md` (the
+role briefs and the architecture template), `connectors/*/README.md`. Code, commit messages and
+docstrings are already English.
+
+**What is not translated.** `memory/` — the shift handoff and the bank reports — is working notes
+and never enters the repository. `docs/concept.md` is the owner's verbatim baseline text and stays
+word for word in Russian; it is the source of the project, not our prose.
+
+**What is not touched now.** Russian runtime messages inside the code (227 lines) and Russian test
+data (140 lines) stay as they are: they are what the owner and the roles read while the box works,
+and changing them is a separate decision with its own evidence.
+
+**Mechanical rules.** ADR and D numbers do not change; anchors, links and code blocks stay as they
+are; after each batch `make check` stays green; a term keeps one translation everywhere (box,
+gates, frame, rails, level, reader, record, spec package, shift).
+
+**Trigger for review.** If a new repository file arrives in Russian, or if the English text starts
+disagreeing with the Russian handoff on a decision, the rule is checked in review rather than
+rewritten here.
