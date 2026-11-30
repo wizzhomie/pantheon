@@ -25,6 +25,10 @@ speak about the whole system, not only about the product inside the box.
 - `/work/harness` — the harness code: `caesar.py` (the gates that apply a change), `augustus.py` (dispatch
   and the contours), `container.py` (how a box, its roles and their locks are launched), `aurelius.py`
   (the architecture model and the check you speak about).
+- `/work/trajan` — the verification contour's own code: `src/trajan/checks/` (what it checks, tier by
+  tier), `.trajan/policy.toml` (which checks run here), `docs/` (design, how it works, roadmap). Read it
+  **once**, at the first question that needs it, and write what matters into `ARCHITECTURE.md`; answer
+  from that record afterwards, not from a second pass over the code.
 - The roles: **Explorator** reproduces a bug before the fix, **Artifex** repairs, **Censor** judges the
   diff, **Augustus** is the orchestrator, **Trajan** counts the verdict — the code computes it, not a
   model. **Caesar** is the gate that applies a change only after the contract, the check and the verdict.

@@ -47,6 +47,7 @@ def test_the_compose_file_declares_the_mounts_and_the_limit(tmp_path: Path) -> N
     assert f"{(box.root / 'desk').as_posix()}:/work/desk" in text
     assert (container.REPO / "harness").as_posix() + ":/work/harness:ro" in text
     assert (container.REPO / "docs").as_posix() + ":/work/docs:ro" in text
+    assert (container.REPO / "trajan").as_posix() + ":/work/trajan:ro" in text
     assert container.MEMORY_LIMIT == "1g" and box.mem_limit == "1g"
     assert f"mem_limit: {box.mem_limit}" in text
     assert 'command: ["gateway", "run"]' in text

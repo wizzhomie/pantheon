@@ -2709,3 +2709,28 @@ gates, frame, rails, level, reader, record, spec package, shift).
 **Trigger for review.** If a new repository file arrives in Russian, or if the English text starts
 disagreeing with the Russian handoff on a decision, the rule is checked in review rather than
 rewritten here.
+
+## ADR-091. The architect knows the whole system, and reads it once
+
+**Accepted 2026-11-30.** The owner's decision on what the architect's world contains: he must speak
+about Pantheon itself — the box, the roles, the gates, the acceptance, Trajan — and not only about the
+product inside the box. So the system is mounted into his container read-only: `/work/docs` (the
+chapters and these records), `/work/harness` (the code: `caesar.py`, `augustus.py`, `container.py`,
+`aurelius.py`) and `/work/trajan` (the verdict's own checks and policy). The decision files and the
+homes of other roles remain untouched by him.
+
+**Why the code and not a summary.** A summary of Trajan would be a claim about code nobody read. The
+owner's words: "give him access so he reads it once at the start, and that's all — he does not need to
+dig there".
+
+**The reading discipline.** Read once, at the first question that needs the code, and write what
+matters into `ARCHITECTURE.md`; answer from that record afterwards. The session's context is re-sent on
+every message, so a second pass costs money for a fact already written down (ADR-089, the frame).
+
+**What stays out.** The `pantheon` CLI is not in his container: he does not run tasks, apply patches or
+call roles, and a check he asks for is run by the orchestrator and brought back as an answer. Secrets
+stay closed (ADR-088).
+
+**Trigger for review.** If the architect starts answering about the system from memory instead of the
+mounted code, or if the mount becomes a way around the lock (a path he writes to), the discipline is
+checked and the mount is narrowed.
