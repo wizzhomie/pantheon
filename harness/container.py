@@ -488,6 +488,8 @@ def _prepare_role(box: boxes.Box, role: Role) -> None:
             soul = REPO / "harness" / "profiles" / role.template
         home.mkdir(parents=True, exist_ok=True)
         (home / "SOUL.md").write_text(soul.read_text(encoding="utf-8"), encoding="utf-8")
+    if role.name == ARCHITECT_PROFILE:
+        _seed_living_document(box, home)
     _lock_role(box, role, home)
     # The same approvals as the launch profile, for the same reason (ADR-064): nobody is at
     # the other end of a `-q` turn, so a flagged action must not come back as "blocked".
@@ -507,6 +509,22 @@ def _prepare_role(box: boxes.Box, role: Role) -> None:
             key,
             value,
         )
+
+
+def _seed_living_document(box: boxes.Box, home: Path) -> None:
+    """The architect's living document, seeded once and never overwritten.
+
+    A template that rewrote itself on every ``up`` would be a form the owner fills in and the box
+    erases; the seed is only a starting shape, and the text in it is the architect's afterwards.
+    """
+    living = home / "ARCHITECTURE.md"
+    if living.is_file():
+        return
+    source = box.root / "persona" / "ARCHITECTURE.md"
+    if not source.is_file():
+        source = REPO / "harness" / "profiles" / "ARCHITECTURE.md"
+    home.mkdir(parents=True, exist_ok=True)
+    living.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
 
 
 def _lock_role(box: boxes.Box, role: Role, home: Path) -> None:

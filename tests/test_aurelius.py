@@ -262,3 +262,44 @@ def test_independent_peers_are_written_with_a_bar(tmp_path: Path) -> None:
     )
     text = aurelius.compile_config(aurelius.read_model(path))
     assert "    pkg.alpha : pkg.beta\n" in text
+
+
+def test_the_fact_sheet_reads_the_tree_and_names_the_cycle(tmp_path: Path) -> None:
+    project = tmp_path / "app"
+    (project / "alpha").mkdir(parents=True)
+    (project / "beta").mkdir()
+    (project / "tests").mkdir()
+    (project / "alpha" / "__init__.py").write_text("from beta import thing\n", encoding="utf-8")
+    (project / "beta" / "__init__.py").write_text("from alpha import other\n", encoding="utf-8")
+    (project / "main.py").write_text("import alpha\n", encoding="utf-8")
+    (project / "tests" / "test_x.py").write_text("import alpha\n", encoding="utf-8")
+    (project / "alpha" / ".venv").mkdir()
+    (project / "alpha" / ".venv" / "vendored.py").write_text("import alpha\n", encoding="utf-8")
+    box = boxes.new_box(tmp_path / "castra", project)
+    facts = aurelius.snapshot(box.root, project)
+    # A package and a module are units; the tests and a vendored copy inside a package are not.
+    assert set(facts.units) == {"alpha", "beta", "main"}
+    assert facts.units["alpha"] == ["beta"]
+    assert facts.cycles
+    assert facts.cycles[0][0] == facts.cycles[0][-1]
+    assert set(facts.cycles[0]) == {"alpha", "beta"}
+    text = facts.path.read_text(encoding="utf-8")
+    assert facts.path.parent.name == "aurelius"
+    assert "Циклы импортов" in text
+    assert "alpha → beta → alpha" in text
+    # No model yet: the sheet says so instead of implying the architecture is fine.
+    assert "модели нет" in text
+    assert "не проверялась" in text
+
+
+def test_the_fact_sheet_publishes_the_boundary_verdict_when_a_model_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = make_project(tmp_path)
+    box = boxes.new_box(tmp_path / "castra", project)
+    monkeypatch.setenv("PANTHEON_LINT", str(make_tool(tmp_path)))
+    facts = aurelius.snapshot(box.root, project, model_path=project / aurelius.MODEL_FILE)
+    text = facts.path.read_text(encoding="utf-8")
+    assert "проверка границ" in text.lower()
+    assert "2 kept, 0 broken" in text
+    assert "файл:" in text

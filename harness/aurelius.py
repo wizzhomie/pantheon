@@ -15,6 +15,7 @@ findings it did not read.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -453,3 +454,205 @@ def _append_event(box_root: Path, result: Result, when: datetime) -> None:
 
 def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+ARCHITECT_PROFILE = "aurelius"
+"""The role whose home keeps the fact sheet: the architect's own state."""
+
+FACTS_FILE = "ARCHITECTURE-FACTS.md"
+"""The fact sheet the conversation starts from: written by code, read by the role.
+
+A person talking about architecture needs facts before opinions — which units exist, who imports
+whom, where the cycles are, whether the declared model still holds. The role cannot produce those
+facts about itself without trusting its own impression, so the box produces them by reading the
+tree and hands the role the file.
+"""
+
+FACTS_SKIP = frozenset(
+    {
+        ".git",
+        ".venv",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+        "__pycache__",
+        "node_modules",
+        "data",
+        "samples",
+        "deploy",
+        "docs",
+        "memory",
+        "profiles",
+        "knowledge",
+        "templates",
+        "sql",
+        "tools",
+        "tests",
+    }
+)
+"""What is not part of the code the model talks about: data, copies, tooling and the tests."""
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    """The facts about the tree, and where they were written for the role to read."""
+
+    path: Path
+    text: str
+    units: dict[str, list[str]]
+    cycles: tuple[tuple[str, ...], ...]
+
+
+def _unit_of(path: Path, project: Path) -> str | None:
+    """The unit a file belongs to: a package, or a top-level module."""
+    relative = path.relative_to(project)
+    if path.suffix != ".py":
+        return None
+    if any(part in FACTS_SKIP for part in relative.parts[:-1]):
+        return None
+    if len(relative.parts) == 1:
+        return path.stem
+    return relative.parts[0]
+
+
+def units(project: Path) -> dict[str, list[str]]:
+    """Which unit imports which, read from the tree as it is now.
+
+    Imports are counted only when both sides are units of this project: `json` is not an edge, and
+    neither is a test that imports the product. A relative import belongs to the package it is in.
+    """
+    files: list[tuple[Path, str]] = []
+    for path in project.rglob("*.py"):
+        unit = _unit_of(path, project)
+        if unit is not None:
+            files.append((path, unit))
+    names = {unit for _, unit in files}
+    graph: dict[str, list[str]] = {unit: [] for unit in names}
+    for path, unit in files:
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                found.add(node.module.split(".")[0])
+            elif (
+                isinstance(node, ast.ImportFrom)
+                and node.level
+                and len(path.relative_to(project).parts) > 1
+            ):
+                found.add(path.relative_to(project).parts[0])
+        graph[unit].extend(sorted(found & names - {unit}))
+    return {unit: sorted(set(edges)) for unit, edges in sorted(graph.items())}
+
+
+def cycles(graph: dict[str, list[str]]) -> tuple[tuple[str, ...], ...]:
+    """The import cycles, each one once, as the path that closes it.
+
+    A cycle is what makes a layer claim untrue in practice: two units that import each other are
+    one unit with two names, and no model can put them on different floors.
+    """
+    found: list[tuple[str, ...]] = []
+    seen: set[tuple[str, ...]] = set()
+    for start in sorted(graph):
+        stack: list[tuple[str, tuple[str, ...]]] = [(start, (start,))]
+        while stack:
+            node, path = stack.pop()
+            for neighbour in graph.get(node, ()):
+                if neighbour == start and len(path) > 1:
+                    key = tuple(sorted(path))
+                    if key not in seen:
+                        seen.add(key)
+                        found.append((*path, start))
+                elif neighbour not in path:
+                    stack.append((neighbour, (*path, neighbour)))
+    return tuple(sorted(found, key=len))
+
+
+def snapshot(
+    box_root: Path,
+    project: Path,
+    *,
+    model_path: Path | None = None,
+    tool: str | None = None,
+    when: datetime | None = None,
+) -> Snapshot:
+    """Read the tree, the model and the boundary check into one file the role can read.
+
+    The write goes into the architect's own home, not the project: the fact sheet is the role's
+    working material, and the accepted part of it lands in the project only by a decision.
+    """
+    stamp = (when or datetime.now(UTC)).replace(microsecond=0)
+    home = box_root / "cella" / "profiles" / ARCHITECT_PROFILE
+    graph = units(project)
+    waves = cycles(graph)
+    lines = [
+        f"# Факты проекта {project.name}: снимок {stamp.strftime('%Y-%m-%d %H:%M UTC')}",
+        "",
+        "Сделан кодом по дереву как оно есть. Это факты, а не мнение: всё, чего здесь нет, "
+        "архитектор добывает сам чтением.",
+        "",
+        "## Единицы",
+        "",
+        "| единица | файлов | строк | импортирует |",
+        "|---|---:|---:|---|",
+    ]
+    files_by_unit: dict[str, list[Path]] = {}
+    for path in project.rglob("*.py"):
+        unit = _unit_of(path, project)
+        if unit is not None:
+            files_by_unit.setdefault(unit, []).append(path)
+    for unit in sorted(files_by_unit):
+        paths = files_by_unit[unit]
+        size = sum(
+            len(path.read_text(encoding="utf-8", errors="ignore").splitlines()) for path in paths
+        )
+        imports = ", ".join(graph.get(unit, ())) or "—"
+        lines.append(f"| `{unit}` | {len(paths)} | {size} | {imports} |")
+    lines += ["", "## Циклы импортов", ""]
+    if waves:
+        lines.extend(f"- {' → '.join(wave)}" for wave in waves)
+    else:
+        lines.append("- нет")
+    lines += ["", "## Модель", ""]
+    if model_path is not None and model_path.is_file():
+        model = read_model(model_path)
+        lines += [
+            f"- файл: `{model_path}` (sha256:{model.digest[:16]})",
+            f"- корневые пакеты: {', '.join(model.root_packages)}",
+            f"- этажей: {len(model.layers)}; запретов: {len(model.forbidden)}",
+        ]
+        for layer in model.layers:
+            lines.append(f"  - `{layer.name}`: {', '.join(layer.modules)}")
+        for rule in model.forbidden:
+            lines.append(
+                f"  - запрет `{rule.name}`: {', '.join(rule.source)} ✗ {', '.join(rule.target)}"
+            )
+        lines += ["", "## Проверка границ", ""]
+        result = check(box_root, project, model, tool=tool)
+        lines += [
+            f"- вердикт: **{result.status}** ({result.kept} kept, {result.broken} broken)",
+            f"- запись: `{result.directory}`",
+        ]
+    else:
+        lines.append("- модели нет: этажи и запреты ещё не приняты")
+        lines.append("")
+        lines.append("## Проверка границ")
+        lines.append("")
+        lines.append("- не проверялась: проверять нечего, пока модель не принята")
+    lines += [
+        "",
+        "## Чего здесь нет",
+        "",
+        "- поведения: что код делает во время работы, видно только по тестам и запуску;",
+        "- схемы базы и миграций;",
+        "- решений, которые принимались раньше — они в ADR и в передаче, а не здесь.",
+    ]
+    text = "\n".join(lines) + "\n"
+    path = home / FACTS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return Snapshot(path=path, text=text, units=graph, cycles=waves)

@@ -140,6 +140,11 @@ def _parser() -> argparse.ArgumentParser:
     arch.add_argument(
         "--tool", default=None, help="the boundary tool (default: lint-imports, or $PANTHEON_LINT)"
     )
+    arch.add_argument(
+        "--facts",
+        action="store_true",
+        help="write the fact sheet for the architect (units, imports, cycles, check) and stop",
+    )
     arch.add_argument("--json", action="store_true", help="the answer as one JSON object")
     arch.set_defaults(handler=_arch)
 
@@ -1018,6 +1023,27 @@ def _run(args: argparse.Namespace, root: Path) -> int:
 def _arch(args: argparse.Namespace, root: Path) -> int:
     box = boxes.find_box(root, args.name, Path.cwd())
     model_path = Path(args.model) if args.model else box.project / aurelius.MODEL_FILE
+    if args.facts:
+        facts = aurelius.snapshot(
+            box.root, box.project, model_path=model_path, tool=args.tool
+        )
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "facts": str(facts.path),
+                        "units": len(facts.units),
+                        "cycles": len(facts.cycles),
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(f"facts      {facts.path}")
+            print(f"units      {len(facts.units)}")
+            print(f"cycles     {len(facts.cycles)}")
+            print("the role reads this file; the project is not touched")
+        return 0
     model = aurelius.read_model(model_path)
     result = aurelius.check(box.root, box.project, model, tool=args.tool)
     if args.json:

@@ -316,6 +316,22 @@ def test_the_architect_has_a_lock_not_a_promise(
     assert again.count("pre_tool_call") == 1
 
 
+def test_the_architect_gets_a_living_document_that_up_does_not_overwrite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_DOCKER_RUNNING", "1")
+    monkeypatch.setenv("FAKE_DOCKER_AGENT", "  Gateway:      ✓ running\n")
+    box = make_box(tmp_path)
+    container.up(box, IMAGE)
+    living = box.root / "cella" / "profiles" / "aurelius" / "ARCHITECTURE.md"
+    assert living.is_file()
+    assert "живой документ" in living.read_text(encoding="utf-8").lower()
+    # His document, not the box's: a template that rewrote itself would erase his text every up.
+    living.write_text("# разговор\n\n- 2026-11-30 — этажи приняты\n", encoding="utf-8")
+    container.up(box, IMAGE)
+    assert "этажи приняты" in living.read_text(encoding="utf-8")
+
+
 def test_the_architect_hook_line_is_kept_current_when_his_rights_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
