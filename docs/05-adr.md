@@ -1,2544 +1,2680 @@
 # 05. Architecture Decision Records
 
-*Имена каталогов с 2026-11-25 — римские: `outbox` → `acta`, `ledger` → `fasti`, `artifacts` →
-`tabularium`, `profile` → `persona`, `state` → `cella`, `tasks` → `mandata`, коробка → `castrum`.
-Решения в ADR от этого не менялись — менялись имена объектов, на которые они ссылаются.*
+*Directory names since 2026-11-25 are Roman: `outbox` → `acta`, `ledger` → `fasti`, `artifacts` →
+`tabularium`, `profile` → `persona`, `state` → `cella`, `tasks` → `mandata`, box → `castrum`.
+The decisions in the ADRs did not change because of this — the names of the objects they refer to changed.*
 
-Решения записаны так, чтобы их не пересматривать без причины. Статус: `принято` (2026-11-24),
-`предложено` (ждёт решения владельца), `архив` (устарело, оставлено для истории).
-
----
-
-## ADR-001. Augustus — отдельный экземпляр Hermes-agent на каждую коробку
-
-**Принято.** Оркестратор проекта — не новый код и не личная ассистентка, а второй экземпляр
-`nousresearch/hermes-agent` (MIT) со своим томом, профилем, ключами и бюджетом. Одна коробка = один проект.
-
-**Почему.** Писать заново агентский цикл, планирование и память — месяцы ради того, что уже есть и
-обновляется другими. Личный Hermes при этом остаётся снаружи: смешивать «контекст моей работы» и
-«контекст проекта» — верный способ испортить оба.
-
-**Следствие.** Пантеон зависит от стороннего runtime: его API инструментов и формат данных могут
-измениться. Лечится фиксацией версии (ADR-010) и тем, что данные проекта и записи работы лежат вне
-runtime.
+The decisions are recorded so that they are not revisited without a reason. Status: `accepted`
+(2026-11-24), `proposed` (awaiting the owner's decision), `archive` (outdated, kept for history).
 
 ---
 
-## ADR-002. Коробка живёт рядом с проектом, проект монтируется
+## ADR-001. Augustus — a separate Hermes-agent instance for each box
 
-**Принято.** `~/pantheon/castra/<project>` с compose-файлом и томами; репозиторий монтируется внутрь,
-а не копируется. «Настоящая коробка» (контейнер, в который проект кладут) — отдельная будущая работа.
+**Accepted.** The project orchestrator is not new code and not a personal assistant, but a second
+instance of `nousresearch/hermes-agent` (MIT) with its own volume, profile, keys and budget. One box = one project.
 
-**Почему.** Проект остаётся чистым: его git не содержит инфраструктуру запуска. Коробка переносится
-одним каталогом. Обратная зависимость не возникает: удалили коробку — проект цел.
+**Why.** Writing the agent loop, planning and memory from scratch is months of work for something
+that already exists and is updated by others. The personal Hermes stays outside: mixing "the context
+of my work" and "the context of the project" is a sure way to ruin both.
 
-**Следствие.** Два места вместо одного; связь между ними — путь в `castrum.toml`. При переносе на другую
-машину путь может потребовать правки — это единственное место.
-
----
-
-## ADR-003. Правда о проекте — в репозитории, записи работы — в коробке
-
-**Принято.** Требования, политика, архитектурная модель и ADR — файлы в репозитории, ревьюятся как
-код. Задачи, контракты, попытки, прогоны, события — в коробке.
-
-**Почему.** Обещания проекта должны пережить любую коробку и ревьюиться вместе с кодом; история работы
-принадлежит конкретной коробке. Один владелец на факт — иначе проверка и память разойдутся.
-
-**Следствие.** Клон репозитория без коробки — проект без истории; коробка без проекта — история без
-объекта. Оба состояния допустимы и видимы.
+**Consequence.** Pantheon depends on a third-party runtime: its tool API and data format may change.
+This is handled by pinning the version (ADR-010) and by the fact that the project's data and work
+records live outside the runtime.
 
 ---
 
-## ADR-004. Caesar — единственный инструмент записи, который получает Augustus
+## ADR-002. The box lives next to the project, the project is mounted
 
-**Принято (требует проверки на практике).** Профиль Августа не имеет родного shell, редактора и записи
-файлов; запись идёт только через `pantheon run`, то есть через контракт Caesar.
+**Accepted.** `~/pantheon/castra/<project>` with a compose file and volumes; the repository is mounted
+inside rather than copied. The "real box" (a container the project is put into) is separate future work.
 
-**Почему.** Полномочия, которые держатся текстом в промпте, не держатся вовсе. Если у Августа есть
-родной shell, Caesar становится формальностью, а концепция «исполнение под контролем» — декларацией.
+**Why.** The project stays clean: its git does not contain the launch infrastructure. The box moves as
+one directory. No reverse dependency arises: delete the box and the project is intact.
 
-**Следствие.** Августу запрещено то, что он мог бы сделать иначе. Чтение (проверки, архитектура)
-разрешено напрямую — ограничение только на запись и запуск исполнителей.
-
----
-
-## ADR-005. Trajan — это trajan, вердикт считает код
-
-**Принято.** Контур проверки не переписывается: используется trajan как есть, через контракт
-«изменение + требования + политика → отчёт». Вердикт остаётся функцией кода; модель может добавлять
-находки, но не может изменить вердикт.
-
-**Почему.** Это единственная часть экосистемы с доказанной работоспособностью: 690 тестов, 25 кейсов,
-живые прогоны, повторяемость 48 из 48. Написать второй контур — потерять доказательства.
-
-**Следствие.** Trajan наследует ограничения trajan: Python-centric проверки, политика в TOML,
-ревьюер через OpenAI-совместимый клиент. Расширение — через политику и плагины, а не форком.
+**Consequence.** Two places instead of one; the link between them is a path in `castrum.toml`. When
+moving to another machine the path may need editing — this is the only place.
 
 ---
 
-## ADR-006. Aurelius: TOML-модель в репозитории, проверка — детерминированная
+## ADR-003. The truth about the project is in the repository, the work records are in the box
 
-**Принято.** Архитектурная модель — файл в репозитории (модули, разрешённые зависимости, слои,
-инварианты, `baseline`/`target`). Проверка — детерминированная, поверх существующих инструментов
-(import-linter, tach, dependency-cruiser), а не свой анализатор. LLM предлагает черновик модели, человек
-принимает.
+**Accepted.** Requirements, policy, the architectural model and ADRs are files in the repository,
+reviewed as code. Tasks, contracts, attempts, runs, events — in the box.
 
-**Почему.** «Ответственность компонента» и «удачный интерфейс» не проверяются машиной; проверяемо то, что
-сводится к правилу. Свой анализатор — изобретение велосипеда, запрещённое концепцией.
+**Why.** The project's promises must survive any box and be reviewed together with the code; the
+history of work belongs to a specific box. One owner per fact — otherwise verification and memory diverge.
 
-**Следствие.** Aurelius отвечает на «какие ограничения применимы и нарушены ли они», но вердикт
-выпускает Trajan.
+**Consequence.** A repository clone without a box is a project without history; a box without a project
+is history without an object. Both states are allowed and visible.
 
 ---
 
-## ADR-007. Маршрутизация — таблица по объявленным полям задачи
+## ADR-004. Caesar is the only recording tool Augustus gets
 
-**Принято.** Задача объявляет объём: пути и тип (docs / bugfix / feature / architecture / security).
-Таблица «объём → контуры» детерминирована. LLM может предложить изменить план, но план — данные.
+**Accepted (needs verification in practice).** Augustus's profile has no native shell, editor or file
+writes; recording goes only through `pantheon run`, that is, through the Caesar contract.
 
-**Почему.** LLM-классификатор ошибается тихо: пропущенная архитектурная проверка обнаруживается через
-недели. Явное поле видно в задаче и оспаривается человеком.
+**Why.** Powers that are held by text in a prompt are not held at all. If Augustus has a native shell,
+Caesar becomes a formality, and the concept of "execution under control" becomes a declaration.
 
-**Следствие.** Задача без объявленного объёма не стартует — это дешевле, чем угадывать.
-
----
-
-## ADR-008. Никакого RPC, шины и сервисов в MVP
-
-**Принято.** Файлы, CLI, коды возврата, json. Один контейнер на коробку (Август). Локального API нет.
-
-**Почему.** «Позже понадобится» — главный источник переусложнения; второй пользователь и параллельные
-исполнители появятся не раньше, чем заработает первый сценарий.
-
-**Следствие.** Координация «онлайн» невозможна; для одного инженера она и не нужна.
+**Consequence.** Augustus is forbidden what he could otherwise do. Reading (checks, architecture) is
+allowed directly — the restriction applies only to writing and launching executors.
 
 ---
 
-## ADR-009. Глубина проверки — таблица риска, которая расширяется, но не сужается молча
+## ADR-005. Trajan is trajan, the code computes the verdict
 
-**Принято.** Сопоставление «пути/тип изменения → минимальный набор проверок» живёт в политике.
-История находок может **добавить** проверку; убрать — только человек и только записью.
+**Accepted.** The verification contour is not rewritten: trajan is used as is, through the contract
+"change + requirements + policy → report". The verdict remains a function of code; the model may add
+findings but cannot change the verdict.
 
-**Почему.** Динамическое планирование проверок — правильная идея с плохой реализацией по умолчанию: если
-её определяет модель, глубина становится настроением. Минимальный пол — данные.
+**Why.** This is the only part of the ecosystem with proven operability: 690 tests, 25 cases, live
+runs, reproducibility 48 out of 48. Writing a second contour would mean losing the evidence.
 
-**Следствие.** Trajan всегда может проверить больше, чем минимум, но не меньше без явного решения.
-
----
-
-## ADR-010. Образ Hermes фиксируется по тегу в каждой коробке
-
-**Принято.** `castrum.toml` хранит точный тег; `latest` запрещён.
-
-**Почему.** Обновление «одной командой» снесло бы все коробки разом, а воспроизводимость — требование,
-которое мы собираемся доказывать.
-
-**Следствие.** Обновление — осознанная операция на коробку, с записью в реестр.
+**Consequence.** Trajan inherits trajan's limitations: Python-centric checks, policy in TOML, a
+reviewer through an OpenAI-compatible client. Extension happens through policy and plugins, not a fork.
 
 ---
 
-## ADR-011. Поток наружу односторонний
+## ADR-006. Aurelius: a TOML model in the repository, verification is deterministic
 
-**Принято.** Коробка пишет сводку в `acta/`; личный Hermes читает. Обратной зависимости нет.
+**Accepted.** The architectural model is a file in the repository (modules, allowed dependencies,
+layers, invariants, `baseline`/`target`). Verification is deterministic, on top of existing tools
+(import-linter, tach, dependency-cruiser), not a home-grown analyzer. The LLM proposes a draft of the
+model, a human accepts it.
 
-**Почему.** Ассистент не должен быть обязательным для работы над проектом, иначе его падение — это
-падение разработки, а его контекст — утечка между проектами.
+**Why.** "Component responsibility" and "a good interface" are not machine-checkable; what reduces to a
+rule is checkable. A home-grown analyzer would be reinventing the wheel, which the concept forbids.
 
-**Следствие.** Личный Hermes может отставать от коробки; это нормально и видно по сводкам.
-
----
-
-## ADR-012. Полезность Пантеона доказывается заранее записанным ожиданием
-
-**Принято.** До прогона фиксируются задачи и ожидаемый результат (вердикт, находки, ограничения); после
-прогона сравнивается. Протокол — в [09-evaluation.md](09-evaluation.md).
-
-**Почему.** Это единственный способ отличить «система полезна» от «система запускается»; в trajan этот
-принцип дал 0 из 4 ложных тревог вместо уверенного «работает».
-
-**Следствие.** Демонстрации «смотрите, всё зелёное» не считаются результатом.
+**Consequence.** Aurelius answers "which constraints apply and whether they are violated", but the
+verdict is issued by Trajan.
 
 ---
 
-## ADR-013. Архитектор — советник в отдельной сессии того же агента, а не второй экземпляр
+## ADR-007. Routing is a table over the task's declared fields
 
-**Принято 2026-11-24, к реализации.** Архитектурная роль — вторая сессия того же агента в коробке:
-проект только на чтение (включая историю git), свои инструкции и инструменты. Она не пишет код и
-тесты и не пушит; её продукт — документы (бриф, аудит, ADR, план), архитектурная модель и требования,
-и в проект они попадают только через ворота, как любое изменение. Утверждение рамки — запись среды с
-отпечатком модели, а не поле в файле, который эта роль может переписать; задача, построенная против
-неутверждённой рамки, не может закрыться тихо.
+**Accepted.** A task declares its scope: paths and type (docs / bugfix / feature / architecture /
+security). The "scope → contours" table is deterministic. The LLM may propose changing the plan, but
+the plan is data.
 
-**Почему.** Два экземпляра дают две памяти, два ключа и два состояния, а граница, которая защищает, —
-права записи и контракт выхода, а не число процессов. Отдельная сессия при этом сохраняет главное:
-разговор только об архитектуре, операционная память в него не течёт.
+**Why.** An LLM classifier errs silently: a skipped architectural check is discovered weeks later. An
+explicit field is visible in the task and can be contested by a human.
 
-**Следствие.** Архитектурные изменения проходят тот же путь «задача → ворота → проверки → запись →
-утверждение», что и код; различается вид задачи и политика путей.
+**Consequence.** A task without a declared scope does not start — that is cheaper than guessing.
 
 ---
 
-## ADR-014. Вид задачи ограничивает пути в воротах
+## ADR-008. No RPC, bus or services in the MVP
 
-**Принято 2026-11-24, к реализации.** У вида задачи есть таблица разрешённых путей, и задача может
-объявить только подмножество: код не может трогать `.pantheon/`, архитектура не может трогать `src/`
-и `tests/`. Отказ — с причиной и записью, как любой другой отказ ворот.
+**Accepted.** Files, CLI, return codes, json. One container per box (Augustus). There is no local API.
 
-**Почему.** Сейчас разрешённые пути берутся из самой задачи, поэтому любая задача может объявить себе
-архитектурную модель, и граница ролей держалась бы на честном слове.
+**Why.** "We'll need it later" is the main source of over-engineering; a second user and parallel
+executors will not appear before the first scenario works.
 
-**Следствие.** Таблица видов живёт в репозитории проекта и ревьюится как код; новая роль — строка в
-таблице, а не новый код ворот.
+**Consequence.** "Online" coordination is impossible; for a single engineer it is not needed either.
 
 ---
 
-## ADR-015. Коммит — после проверки, и это единственное, что ворота оставляют в git
+## ADR-009. Verification depth is a risk table that widens but never narrows silently
 
-**Принято 2026-11-24, к реализации.** Изменение применяется, проверяется, и только потом коммитится —
-с вердиктом и ссылкой на отчёт в сообщении. В коммит входят только пути этой задачи, автор служебный,
-пуш — только по просьбе владельца. Неудачный вердикт — тоже коммит с пометкой, а не тишина.
+**Accepted.** The mapping "paths/change type → minimum set of checks" lives in the policy. The history
+of findings may **add** a check; removing one is up to a human only and only by a record.
 
-**Почему.** История становится доказательством, а не списком правок; после задачи дерево чистое, есть
-точка отката. Отпечаток повтора считается по содержимому файлов, поэтому коммиты повтор не ломают.
+**Why.** Dynamic planning of checks is a right idea with a bad default implementation: if the model
+defines it, depth becomes a mood. The minimum floor is data.
 
-**Следствие.** Вердикт каждой задачи виден в git; спрятать неудачу нельзя.
-
----
-
-## ADR-016. Кампания связывает рамку с работой
-
-**Принято 2026-11-24, к реализации.** Кампания — обещание «проект должен стать таким»: бриф, отпечаток
-рамки, критерий приёмки, бюджет и упорядоченные шаги с зависимостями. Шаг объявляет намерение и
-приёмку, а не дифф. Шаги Август пишет сам по утверждённой архитектуре, архитектор проверяет
-соответствие рамке. Вердикт кампании считает код: все шаги решены, архитектурная проверка проходит,
-критерий приёмки выполнен, бюджет не превышен — иначе кампания не закрыта. У плана есть ревизии:
-механические изменения (разбить шаг, переставить независимые, сузить пути, уточнить бюджет шага)
-Август делает сам с записью причины; смысловые (приёмка шага, состав шагов, замысел, отпечаток
-рамки, бюджет кампании) — только с владельцем.
-
-**Почему.** Без кампании двадцать правильных диффов дают архитектуру, которой никто не хотел:
-каждая задача проверяется отдельно, а согласованность между ними никто не держит. Жёсткий план,
-который останавливается на любом отклонении, упирается в реальность на первом же шаге.
-
-**Следствие.** Итоговый вердикт ссылается на ревизию плана, которая исполнялась; «делали не то» — это
-diff между ревизиями, а не воспоминание.
+**Consequence.** Trajan can always check more than the minimum, but not less without an explicit decision.
 
 ---
 
-## ADR-017. Бриф — обещание, аудит — доказательство
+## ADR-010. The Hermes image is pinned by tag in every box
 
-**Принято 2026-11-24, к реализации.** Бриф (цели, не-цели, ограничения, критерии успеха, открытые
-вопросы) живёт в репозитории: это обещание о проекте, оно должно пережить коробку. Аудит (что за
-проект, из чего состоит, где нарушены границы, где документация разошлась с кодом) живёт в коробке:
-это доказательство про конкретное дерево на конкретную дату, в репозитории он стал бы стареющей
-документацией. Выводы аудита попадают в бриф или архитектуру только через владельца.
+**Accepted.** `castrum.toml` stores the exact tag; `latest` is forbidden.
 
-**Почему.** Утверждение и дата — разные вещи. Обещание утверждает человек и оно действует, пока его не
-заменили; доказательство не утверждают, у него есть дата и отпечаток, и оно стареет.
+**Why.** An update "with one command" would take down all boxes at once, and reproducibility is a
+requirement we intend to prove.
 
-**Следствие.** Проект без коробки теряет аудит, но не теряет бриф и рамку; пропущенная фаза
-записывается как пробел, а не замалчивается.
+**Consequence.** An update is a deliberate per-box operation, with a record in the registry.
+
+---
+
+## ADR-011. The outward flow is one-way
+
+**Accepted.** The box writes a summary to `acta/`; the personal Hermes reads it. There is no reverse
+dependency.
+
+**Why.** The assistant must not be mandatory for work on the project, otherwise its failure is a
+failure of development, and its context is a leak between projects.
+
+**Consequence.** The personal Hermes may lag behind the box; that is normal and visible from the summaries.
+
+---
+
+## ADR-012. Pantheon's usefulness is proven by a pre-recorded expectation
+
+**Accepted.** Before a run, the tasks and the expected result (verdict, findings, constraints) are
+fixed; after the run they are compared. The protocol is in [09-evaluation.md](09-evaluation.md).
+
+**Why.** This is the only way to distinguish "the system is useful" from "the system starts"; in trajan
+this principle produced 0 false alarms out of 4 instead of a confident "it works".
+
+**Consequence.** Demonstrations of "look, everything is green" do not count as a result.
+
+---
+
+## ADR-013. The architect is an adviser in a separate session of the same agent, not a second instance
+
+**Accepted 2026-11-24, to be implemented.** The architectural role is a second session of the same agent
+in the box: the project is read-only (including git history), with its own instructions and tools. It
+does not write code or tests and does not push; its product is documents (brief, audit, ADR, plan), the
+architectural model and requirements, and they enter the project only through the gates, like any
+change. Approval of the frame is an environment record with the model's fingerprint, not a field in a
+file that this role can rewrite; a task built against an unapproved frame cannot close silently.
+
+**Why.** Two instances give two memories, two keys and two states, while the boundary that protects is
+write permissions and the exit contract, not the number of processes. A separate session at the same
+time keeps the main thing: a conversation only about architecture, operational memory does not flow
+into it.
+
+**Consequence.** Architectural changes go the same way "task → gates → checks → record → approval" as
+code; the task type and the path policy differ.
+
+---
+
+## ADR-014. The task type restricts paths in the gates
+
+**Accepted 2026-11-24, to be implemented.** A task type has a table of allowed paths, and a task may
+declare only a subset: code cannot touch `.pantheon/`, architecture cannot touch `src/` and `tests/`. A
+refusal comes with a reason and a record, like any other gate refusal.
+
+**Why.** Today the allowed paths are taken from the task itself, so any task could declare the
+architectural model for itself, and the role boundary would rest on a promise.
+
+**Consequence.** The type table lives in the project repository and is reviewed as code; a new role is a
+row in the table, not new gate code.
+
+---
+
+## ADR-015. The commit comes after verification, and it is the only thing the gates leave in git
+
+**Accepted 2026-11-24, to be implemented.** A change is applied, checked, and only then committed —
+with the verdict and a reference to the report in the message. The commit includes only this task's
+paths, the author is a service account, pushing only at the owner's request. A failed verdict is also a
+commit with a note, not silence.
+
+**Why.** History becomes evidence rather than a list of edits; after a task the tree is clean and there
+is a rollback point. The retry fingerprint is computed from file contents, so commits do not break a retry.
+
+**Consequence.** Every task's verdict is visible in git; a failure cannot be hidden.
+
+---
+
+## ADR-016. A campaign ties the frame to the work
+
+**Accepted 2026-11-24, to be implemented.** A campaign is the promise "the project must become like
+this": a brief, the frame's fingerprint, an acceptance criterion, a budget and ordered steps with
+dependencies. A step declares intent and acceptance, not a diff. Augustus writes the steps himself
+according to the approved architecture, the architect checks compliance with the frame. The campaign's
+verdict is computed by code: all steps decided, the architectural check passes, the acceptance criterion
+met, the budget not exceeded — otherwise the campaign is not closed. The plan has revisions: mechanical
+changes (split a step, reorder independent ones, narrow paths, refine a step's budget) Augustus makes
+himself with a record of the reason; semantic ones (a step's acceptance, the set of steps, the intent,
+the frame's fingerprint, the campaign budget) — only with the owner.
+
+**Why.** Without a campaign, twenty correct diffs produce an architecture nobody wanted: each task is
+checked separately, and no one keeps consistency between them. A rigid plan that stops at any deviation
+hits reality on the very first step.
+
+**Consequence.** The final verdict refers to the plan revision that was executed; "we did the wrong
+thing" is a diff between revisions, not a recollection.
+
+---
+
+## ADR-017. The brief is a promise, the audit is evidence
+
+**Accepted 2026-11-24, to be implemented.** The brief (goals, non-goals, constraints, success criteria,
+open questions) lives in the repository: it is a promise about the project, it must survive the box. The
+audit (what the project is, what it consists of, where boundaries are violated, where documentation has
+diverged from code) lives in the box: it is evidence about a specific tree on a specific date; in the
+repository it would become aging documentation. The audit's conclusions enter the brief or the
+architecture only through the owner.
+
+**Why.** Approval and a date are different things. A promise is approved by a human and is valid until
+it is replaced; evidence is not approved, it has a date and a fingerprint, and it ages.
+
+**Consequence.** A project without a box loses the audit, but not the brief and the frame; a skipped
+phase is recorded as a gap, not hushed up.
 
 
 ---
 
-## ADR-018. Режим кампании — два способа закрыть шаг, одно правило коммита
+## ADR-018. Campaign mode — two ways to close a step, one commit rule
 
-**Принято 2026-11-24, к реализации по частям.** У кампании есть поле `mode`: `manual` (каждый шаг
-после вердикта ждёт владельца) и `auto` (шаги закрываются сами). Правило коммита при этом одно:
-локальный коммит только после вердикта `pass` или `pass_with_conditions`, с вердиктом и отчётом в
-сообщении, только путями задачи, автор — служебный, пуш — вручную. Разница между режимами не в
-проверке, а в том, кто говорит «дальше». Предохранители авто режима — часть объекта кампании с
-самого начала, даже пока исполнителя нет: бюджет кампании и потолок шага, число попыток, детектор
-зацикливания, замороженный план (механические правки можно, смысловые — нет), запрет пуша и запрет
-осмысленных изменений рамки. Незнакомый или необъявленный режим останавливает работу, а не
-становится молча ручным.
+**Accepted 2026-11-24, to be implemented in parts.** A campaign has a `mode` field: `manual` (each step
+waits for the owner after the verdict) and `auto` (steps close themselves). The commit rule is the same
+for both: a local commit only after a `pass` or `pass_with_conditions` verdict, with the verdict and
+report in the message, only the task's paths, a service author, push by hand. The difference between the
+modes is not in verification but in who says "next". The auto mode's safeguards are part of the campaign
+object from the very beginning, even while there is no executor: the campaign budget and the step
+ceiling, the number of attempts, the loop detector, the frozen plan (mechanical edits are allowed,
+semantic ones are not), the ban on pushing and the ban on meaningful changes to the frame. An unknown or
+undeclared mode stops work instead of silently becoming manual.
 
-**Почему.** Автономность соблазнительно сделать вторым, более коротким путём: «если никто не смотрит,
-коммитим без проверки». Тогда ручной и авто режимы перестают быть одним контуром, и появляется код,
-который никто не проверял, — ровно то, от чего весь проект защищается. Режим, который объявлен но не
-умеет работать, тоже опасен: он выглядит как работающая автономность. Поэтому `auto` честно
-отказывает, пока нет исполнителя: пробел виден, а не замалчивается.
+**Why.** Autonomy is tempting to make a second, shorter path: "if no one is watching, we commit without
+verification". Then manual and auto modes stop being one contour, and code appears that no one has
+checked — exactly what the whole project defends against. A mode that is declared but cannot work is
+also dangerous: it looks like working autonomy. Therefore `auto` honestly refuses while there is no
+executor: the gap is visible rather than hushed up.
 
-**Следствие.** Шаг 2 порядка работ (коммит после проверки) — это уже первый кусок авто цикла: решение
-«коммитить» считает код из вердикта и режима, а не вызывающая сторона. Прикрутить исполнителя позже
-будет добавлением, а не переделкой.
+**Consequence.** Work order step 2 (commit after verification) is already the first piece of the auto
+loop: the decision "to commit" is computed by code from the verdict and the mode, not by the caller.
+Attaching the executor later will be an addition, not a rework.
 
-**Обновление 2026-11-24.** Исполнитель появился (ADR-022): `auto` исполняет `pantheon advance`; правило
-коммита и предохранители остались теми же, поэтому отказ «пока нет раннера» снят.
+**Update 2026-11-24.** The executor has appeared (ADR-022): `auto` executes `pantheon advance`; the
+commit rule and the safeguards stayed the same, so the refusal "there is no runner yet" is lifted.
 
 ---
 
-## ADR-019. Повтор — только по причине из вердикта и только если изменение изменилось
-
-**Принято 2026-11-24, к реализации вместе с кампанией.** В авто режиме повтор после не-`pass` вердикта
-разрешён, когда причина названа вердиктом и лежит внутри путей задачи (находка в коде, которую можно
-исправить), и когда новое изменение отличается от предыдущей попытки. Число повторов ограничено
-попытками и бюджетом шага. Технический сбой чтения (читатель не ответил, стоимость не названа) даёт
-одну повторную попытку, вторая — стоп. Стоп сразу, без повторов: находка требует менять набор
-разрешённых путей, вид, рамку, приёмку или состав шагов; тот же отпечаток изменения или те же находки;
-исчерпан бюджет; нет читателя.
-
-**Почему.** Повтор — это прогресс, только если изменилось то, на что указывала проверка. Иначе это та
-же попытка, оплаченная второй раз, и модель, которая «пробует ещё», вместо кода, который сказал
-«нельзя». Повтор, запущенный кодом по названной причине, и повтор, запущенный моделью по настроению, —
-разные вещи, и различить их задним числом невозможно.
-
-**Следствие.** Человек получает не «не получилось», а «три попытки, находка повторилась дважды,
-остановился». Не смог — это записанный стоп с причиной, а не тишина.
-
-## ADR-020. Контекст собирает код: дайджест записей и пакет под задачу
-
-**Принято 2026-11-24.** Память проекта — это записи коробки: контракт задачи, попытка ворот, отчёт
-проверки, коммит. Модели нужен не весь архив, а ответ «что уже происходило вокруг этих путей». Его
-пишет код: дайджест `tabularium/commentarii/digest.json` — одна строка на законченную задачу (цель, вид,
-вердикт, тронутые пути, адрес полной записи), детерминированный и ограниченный, с названными краями
-(сколько записей не влезло, что не читается). Перед вызовом модели код собирает пакет
-`tabularium/<task>/fascis-<at>.json`: утверждённая рамка с отпечатком, записи, чьи пути попали в
-объявленный объём (с причиной отбора), указатели на полные записи, потолок размера и строка
-`left out` обо всём, что не вошло. Пакет уходит в `request.json`, в запись диспетча, в acta и
-печатается при `--json`; модель видит его до первого токена.
-
-**Почему.** Если модель ищет контекст сама, цена поиска не видна, а «что она читала» непроверяемо.
-Если контекст кладут в промпт руками, он дрейфует от записей и от рамки. Код собирает его из тех же
-файлов, по которым считает вердикт: отбор можно пересчитать, а запись прогона говорит, что именно
-знала модель. Указатель вместо копии — не экономия ради экономии: полная запись остаётся
-единственным источником, а пакет — оглавлением к ней.
-
-**Следствие.** Пакет больше промпта без контекста: это осознанная плата за то, что модель знает
-историю. Экономию должна показать кампания (те же вердикты, меньше вызовов и токенов), поэтому журнал
-прочитанного и бюджет чтения остаются следующим шагом, а не выдуманным числом сейчас.
-
-## ADR-021. Повтор — это решение кода, а не второй запуск
-
-**Принято 2026-11-24.** У кампании есть `mode` и `attempts`; повтор шага идёт только через
-`pantheon step --retry`, и разрешает его код, а не человек и не модель. Решение строится так: шаг
-закрыт — повторять нечего; записанная остановка не пересматривается; исчерпанные попытки и
-потраченный бюджет кампании — стоп; вердикта нет (ворота отказали) — стоп, второй такой же отказ
-ничего не даст; находка с местом вне объявленных путей — стоп, менять надо план или рамку; находка
-внутри путей или провалившаяся проверка объявленного изменения — повтор разрешён. Перед повтором
-черновик провалившейся попытки откатывается её собственным диффом, чтобы повтор начинался от
-принятого дерева и коммит оставался «HEAD + изменение». Если модель ответила тем же диффом, он не
-применяется второй раз: отпечаток в координатах проекта совпадает, шаг записывает остановку.
-
-**Почему.** Повтор — единственное место, где автономность может незаметно превратиться в оплаченный
-цикл: та же ошибка, та же модель, та же цена. Разрешение «ещё раз» звучит как действие, но это
-решение, и принимать его должен код по названной причине, а не тот, кто устал смотреть. Откат
-черновика — не уборка, а условие честности: коммит обещает «вердикт относится к этому изменению на
-этом дереве», и дерево не должно быть сшито из двух попыток.
-
-**Следствие.** Авто режим остаётся объявленным и заблокированным, пока нет раннера: предохранители
-уже написаны и проверены, поэтому раннер будет исполнять готовое правило, а не изобретать его.
-
-**Уточнение 2026-11-28, после первого живого прогона пакета-кампании.** «Вердикта нет — стоп»
-писалось про изменение, которое ворота отказали уже после модели. Отказ на воротах *до* первого
-вызова модели — другое: ничего не потрачено, изменения нет, повторять нечего, а чинить надо задачу
-или ворота. Поэтому такой отказ записывается с `attempts = 0` (попытка не израсходована, даже если
-старая запись хранила единицу), а `--retry` разрешён с причиной «ворота отказали до вызова модели»;
-потолок попыток и бюджет на это не тратятся. Иначе опечатка в плане сжигала единственную попытку
-шага, и починенный гейт не мог запустить работу без переписывания плана.
-
-## ADR-022. Раннер исполняет готовое правило, а не заводит своё
-
-**Принято 2026-11-24.** Раннер кампании — это код, который задаёт вопрос «какой шаг готов» плану,
-проводит его той же функцией, что `pantheon step`, и спрашивает у правила повтора (ADR-021), можно
-ли ещё попытку. Он ничего не решает сам: порядок шагов — порядок в файле плана, вердикт — Trajan,
-коммит — после вердикта, повтор — по названной причине. Число итераций выводится из плана (сумма
-попыток по шагам), а не задаётся константой в коде; поэтому «сколько можно» отвечает владелец в
-файле, а раннер лишь не превышает. Прогон, который остановился, обязан назвать причину, записать
-её в `run-*.json` и в fasti и выйти кодом 2; прогон без остановки — 0 только при вердикте
-`complete`. Одиночная задача с `mode = "auto"` отказывает: автоматизация — свойство кампании,
-у которой есть правило и учёт, а не флаг на одном прогоне.
-
-**Почему.** Соблазн раннера — стать вторым местом, где живёт решение: свой список условий, свой
-потолок, своя трактовка «готов». Тогда авто путь и ручной шаг начали бы расходиться, и вердикт
-перестал бы быть единственным источником правды. Один код пути и один потолок, взятый из плана,
-оставляют автономность скучной — а скучная автономность и есть надёжная.
-
-**Следствие.** ADR-021 оставлял `auto` заблокированным, пока нет раннера; раннер появился и
-использует то же правило, поэтому заглушка снята, а отказ одиночной auto-задачи остался — теперь
-он говорит, куда идти (`pantheon advance`), а не «исполнителя нет».
-
-## ADR-023. Авто-прогон начинает только с принятого дерева
-
-**Принято 2026-11-24.** Перед первым шагом `pantheon advance` спрашивает у git, что в проекте не
-закоммичено; если что-то есть, прогон не начинается, а называет пути. Ручной `pantheon step` этого
-не требует: там решение принимает человек, который видит дерево. Черновик остановленной кампании
-остаётся в дереве намеренно — его читают, прежде чем чинить; но следующий автоматический прогон не
-должен судить чужую работу как свою.
-
-**Почему.** Замер кодовых шагов (2026-11-24) дал ложный `hold`: в дереве остался файл от прошлой
-остановленной кампании с незакрытой кавычкой, и `ruff`/`mypy` судили его, а не новое изменение.
-Проверки судят дерево, а не только «HEAD плюс изменение», поэтому грязное дерево делает вердикт
-неправдивым — а вердикт здесь и есть продукт. Отказ дешевле, чем доверие к ложному `hold`.
-
-**Следствие.** Авто-прогон по проекту с рабочими правками — это не «пока нельзя», а «сначала реши,
-что с ними»: закоммить, откатить или убрать. Пуш по-прежнему не входит, и запрет пуша не зависит от
-этого решения.
-
-## ADR-024. Повтор получает причину отказа
-
-**Принято 2026-11-24.** Когда шаг повторяется, запрос исполнителю несёт блок `previous`: вердикт
-прошлой попытки, проваленные проверки (с их сообщением) и находки с местом. Первая попытка получает
-`null`; закрытый шаг причины не имеет. Оба исполнителя печатают эти строки в промпте под своим
-заголовком, а не прячут в общий контекст. Заодно промпт говорит, что каждый файл заканчивается
-переводом строки: это правило проекта, а не догадка модели.
-
-**Почему.** Замер 2026-11-24 (`c-b1`) показал: вторая попытка написала верный код и верный тест, но
-без завершающего перевода строки — и была остановлена линтером. Причина прошлого отказа модели не
-сообщалась, поэтому повтор исправлял случайное. Повтор по D20 называется причиной; эта причина
-должна доходить до того, кто будет исправлять.
-
-**Следствие.** Повтор перестаёт быть «тем же запросом ещё раз» и становится ответом на конкретный
-отказ. Это не ослабляет правило D20: решение о повторе по-прежнему принимает код, а модель получает
-только факты записи — вердикт, проверки и находки, без чужих советов.
-
-**Дополнено 2026-11-25.** То же для одиночной задачи: `pantheon resume --retry` собирает `previous`
-той же функцией, что и шаг кампании, и перед повтором откатывает черновик прошлой попытки
-(`caesar.revert`) — исполнитель читает файлы с диска и иначе прочитал бы отклонённое как проект.
-Пилот нашёл это на `c-d4`: три повтора `c-d2` были слепыми (`previous` нёс `null`), потому что
-зрячий повтор был проведён только через кампанию.
-
-## ADR-025. Ворота пересчитывают заголовок патча по телу
-
-**Принято 2026-11-24.** Перед применением ворота сверяют каждый заголовок хунка с его телом. Если
-счёт не совпадает, заголовок пересчитывается по телу, применяется тело целиком, исходный дифф
-модели кладётся рядом (`change.source.diff`), а причина попытки называет правку. `git apply
---recount` не используется: запись должна совпадать с деревом, поэтому пересчёт делает сам код и
-пишет результат в `change.diff`.
-
-**Почему.** Замер 2026-11-24: модель регулярно пишет в заголовке на единицу меньше строк, чем в
-теле. `git apply` верит заголовку, молча выкидывает лишние строки и возвращает 0; `--check` тоже
-возвращает 0. Поэтому `c-b1` и `c-k3` получили обрезанный файл и упали на проверках, хотя дифф был
-верным, а замер записал это как «плохое качество патча». Ворота, которые применяют не то, что
-написано в диффе, судят не тот файл — это тихий проход, запрещённый доктриной.
-
-**Следствие.** Ошибка формата в заголовке больше не стоит попытки и не искажает вердикт. Тело
-считается изменением: модель отвечает за то, что написала, а ворота — за то, чтобы применённое
-совпало с записанным. Если владелец предпочтёт, чтобы формат чинила модель через повтор, это
-заменяется отказом с причиной — пересчёт тогда снимается.
-
-## ADR-026. Журнал чтения и потолок чтения на задачу
-
-**Принято 2026-11-24.** Исполнитель отвечает блоком `reading`: сколько файлов и символов он
-прочитал, оценку токенов, объявленный потолок и всё, что за ним осталось (имена файлов, обрезанные
-файлы, нечитаемые файлы). Коробка записывает этот блок в `proposal.json`, в `dispatch-*.json`, в
-вывод `pantheon dispatch`, в `pantheon status` и в acta. Задача или шаг кампании может объявить `max_read_chars`; потолок
-переезжает в `limits` запроса, и исполнитель не читает сверх него: файл, который не влезает, не
-читается наполовину — чтение останавливается, а остаток назван. Если потолок не вмещает ни одного
-файла объёма, адаптер отвечает ошибкой до вызова модели: пустой запрос не отправляется.
-
-**Почему.** Замер 2026-11-24: кодовый шаг стоил ~20 тыс. токенов, и по записи нельзя было сказать,
-что именно попало в запрос, а урезание на 60 тыс. символов было видно только в промпте. Цена шага
-росла вместе с объёмом `src/**`, и «почему дорого» оставалось догадкой. Журнал делает чтение таким
-же фактом, как деньги: его можно посчитать и ограничить, а не обсуждать.
-
-**Следствие.** У шага появляется честный, проверяемый предел чтения; всё оставленное названо, поэтому
-модель и человек видят, чего модель не видела. Адресация записей по дайджесту (следующий шаг 3.2)
-сокращает сам объём: журнал покажет, где чтение лишнее, и даст цифры для этого решения. Контейнерный
-исполнитель чтение не наблюдает — его строка говорит «not reported», а не притворяется нулём.
-
-## ADR-027. Адрес записи — часть протокола памяти
-
-**Принято 2026-11-25.** У каждой записи в дайджесте есть адрес `<задача>/<время>`; он печатается в
-`pantheon records`, в пакете и в записи прогона. Задача или шаг кампании может перечислить адреса в
-`records`; коробка разрешает их по дайджесту до первого токена модели, неизвестный адрес — отказ,
-названная запись входит в пакет с причиной «named by the task» и занимает одно из шести мест.
-
-**Почему.** Отбор по путям — эвристика; шаг часто зависит от записи, чьи пути другие (формат,
-решение, чужой модуль), и до сих пор единственным способом сказать это была правка эвристики. Адрес
-превращает дайджест из списка в индекс: по нему можно сослаться, не объясняя путь. Проверка до
-вызова модели важна: опечатка не должна стоить вызова и не должна тихо лишать пакет истории — тихий
-пропуск здесь был бы тем самым «тихим проходом», который запрещён доктриной.
-
-**Следствие.** Память проекта становится адресуемой для плана: автор плана может назвать запись,
-которую считает решающей, а не надеяться, что эвристика по путям её найдёт. Больше шести названных —
-отказ; адрес вне дайджеста (старше 200 записей) не адресуем, и это сказано. Адрес — не путь: файл
-записи остаётся там, где лежит, и ещё раз его читать не нужно, пока модель не решит, что он решает
-работу.
-
-## ADR-028. Читатель читает только объявленные пути
-
-**Принято 2026-11-25.** `persona/reviewer.toml` может объявить `when_paths`. Если ключа нет, читаются
-все изменения, как раньше; если есть — читается только изменение, которое задевает хотя бы один из
-объявленных путей. Решение принимается по путям из дифа, который применили ворота, до вызова
-читателя. Пропуск не молчит: причина `not read by declaration (...)` попадает в вывод `dispatch`, в
-запись (`review_skipped`), в acta и в список «чего мы не проверили», а `dispatch --json` отдаёт её
-полем. `--review` на один прогон сильнее объявления.
-
-**Почему.** Замер чтения (2026-11-24): на изменении, которое вводит поведение, читатель нашёл три
-подтверждённые находки за 0,095 цента; на комментарии — ноль за 0,16; на заметке в `docs/` — ноль за
-0,016. Читать документацию — платить за ноль, а выключать читателя целиком — терять находки на коде.
-Объявленные пути выражают это одним полем профиля, не флагом на каждый прогон и не памятью человека.
-
-**Следствие.** Экономия не выглядит как чтение: у пропуска есть причина, и она стоит там же, где
-стоял бы вердикт читателя. Если изменение не задело объявленные пути из-за ошибки в путях профиля,
-это видно как «не читали по объявлению», а не как «находок нет». Нет ключа — поведение прежнее,
-поэтому старые профили не меняются; `status` печатает, какие пути читаются.
-
-## ADR-029. Модель выбирается по виду задачи, тариф объявляется вместе с ней
-
-**Принято 2026-11-25.** `persona/executor.toml` может объявить `[models.<вид>]` с полями `model`,
-`price_in`, `price_out`. Harness выбирает модель до вызова по `kind` из задачи: запись для вида,
-иначе `model` профиля. Выбранная модель уходит в запрос полем `model`, тариф — в окружение команды,
-решение — в `proposal.json` (`model_choice`) и в событие `task.executed` (`data.model_choice`).
-Тариф необязателен: без него окружение не переопределяется, и цена остаётся за командой. Одна
-половина тарифа без второй — отказ профиля.
-
-**Почему.** Вид задачи коробка уже объявляет и по нему уже гоняет пути и проверки; модель — тот же
-вид решения, и держать его в профиле честнее, чем в памяти человека. Тариф идёт вместе с моделью,
-потому что наш адаптер считает цену по объявленным ставкам: выбери дешёвую модель с дорогим
-прайсом — и запись соврёт о деньгах, а потолок будет сравниваться с чужим числом.
-
-**Следствие.** Решение видно в записи, а не только в поведении: `model_choice` говорит, взята ли
-запись вида или профиль по умолчанию. Ценности без замера качества пока нет: механизм сделан, а
-числа — дело набора задач из §09; закрытие 3.1 по «дешевле без падения качества» ждёт его.
-
-## ADR-030. Чтение говорит, чего оно не увидело
-
-**Принято 2026-11-25.** Траян рендерит промпт из дифа под потолок (120 КБ) и разбирает дифф под
-потолок 200 КБ; всё, что не влезло, он называет в промпте строкой «not shown», а в отчёте — числом
-показанных файлов и флагом `truncated`. Коробка читает эти поля и, если показанных файлов меньше,
-чем тронутых путей изменения, пишет в «чего мы не проверили»: «читатель видел N из M файлов»; если
-дифф обрезан при разборе — «изменение обрезано до чтения». Оба пробела независимы от пробела о цене:
-усечённое чтение, счёт которого превысил потолок, называет оба.
-
-**Почему.** «Файлов не найдено» и «файлов не показано» — разные факты, и в записи они выглядели
-одинаково. Живой прогон: дифф 368 КБ, читатель увидел ноль файлов, вердикт при этом закрылся бы
-как обычный `pass`, если бы проверки не упали по другой причине. Место для такой строки уже было —
-раздел «чего мы не проверили», — не хватало только данных из отчёта.
-
-**Следствие.** Пробел стал частью контракта чтения: усечение — это не «ноль находок», а названная
-граница чтения. Число файлов в отчёте теперь значит «показано», а не «разобрано»; старые отчёты
-читаются как раньше, потому что поле появилось раньше флага.
-
-## ADR-031. Проверки выбираются под задачу, путь ставит нижнюю границу
-
-**Принято 2026-11-25 (принцип); механизм по путям и счётчик долга сделаны, именованных наборов
-нет.** Проверки проекта объявляют три набора —
-быстрый, обычный, полный; задача объявляет, какой ей нужен; ворота отказывают, если набор ниже
-нижней границы по путям (ядро, публичный API, рамка — только полный). Вердикт называет набор и то,
-что не гонялось. Быстрые вердикты копят долг: после N или после смены направления следующий прогон
-полный. Сделано: `status` показывает долг, после пяти узких вердиктов следующий `dispatch`
-проверяет полную политику; повторный вердикт не считается дважды.
-
-**Почему.** Полный набор на правку одного файла — не надёжность, а шум. У корня Пантеона `make check`
-гоняет 988 тестов на любую правку и занимает около двух с половиной минут, тогда как вызов модели —
-12 секунд. Выигрыш даёт не «меньше проверок», а «только относящиеся к делу»: чужие сюиты эту правку
-не проверяют, они просто жгут время.
-
-**Следствие.** «Зелёный» перестаёт быть одним словом: у него появляется область. Полный набор
-остаётся контрольной точкой — перед пушем, после смены направления, после накопленного долга. Если
-проект объявил только полный набор, поведение прежнее. Замер скорости — `pilot/speed.md`; пока чисел
-нет, механизм не считается доказанным.
-
-## ADR-032. Непрерывная работа — поток, а не сумма задач
-
-**Принято 2026-11-25 (принцип); бриф, лента и очередь сделаны, демона нет.** Непрерывная работа ведётся потоком: бриф (что
-строим и зачем) и лента попыток. Отброшенный подход — запись с причиной; вердикты падают в очередь и
-читаются позже. Кампания — частный случай: план, шаги, ревизии, раннер; поток — план, который
-меняется по ходу.
-
-**Почему.** В непрерывной работе направление меняется: фича внедряется на ходу, подход отбрасывается,
-к прежнему возвращаются частично. Если каждая попытка — отдельная задача, история рассыпается, и
-следующий агент (или владелец через неделю) повторяет уже проваленный опыт. Чат помнит разговор, но не
-помнит лабиринт; коробка должна помнить лабиринт.
-
-**Следствие.** Единица записи — поток, а не задача: вердикты остаются, но читаются в контексте «что мы
-строим и что уже отбросили». Синхронный `dispatch` для потока не годится — нужна очередь. Механика
-ревизий уже есть (D16); добавляется запись направления.
-
-**Механизм 2026-11-25.** Бриф (`--brief` + `--why` + `--milestone`) пишется в
-`tabularium/fluxus/brief.toml` и проверяется утверждённой рамкой; очередь — замороженные копии задач в
-`tabularium/fluxus/queue/`; `--next` гоняет старейшую тем же `dispatch` под замком и пишет вердикт в
-ленту `feed.jsonl`; `--discard` пишет причину отброшенного подхода; `--mark-read` — событие. Фонового
-работника нет: `--next` запускает оператор.
-
-## ADR-033. R&D-цикл — универсальная схема «вопрос → эксперимент → прогон»
-
-**Принято 2026-11-25.** Исследование объявляет вопрос и бюджет; эксперимент — гипотезу с
-предсказанием, необязательное изменение, матрицу прогонов (параметры × повторы), метрики с единицей,
-направлением и порогом, ресурсы (инструменты, данные, модели, воркеры) и бюджет; прогон — команду,
-чей вывод коробка хранит и из которой извлекает числа. Код сравнивает числа с порогами и по
-объявленному правилу выбирает следующий эксперимент или закрывает вопрос. Смена вопроса, порога или
-графа — решение владельца.
-
-**Механизм 2026-11-25.** Исследование — `.pantheon/studia/<id>.toml`; прогон — `pantheon study --run`:
-матрица параметров и повторов, команды в объявленном cwd/окружении, числа вынимаются шаблоном, агрегат
-объявлен заранее, порог даёт вердикт гипотезе, таблица `on_confirmed`/`on_refuted` — следующий шаг.
-Прогон без числа — `failed`, а не `refuted`. Эксперимент пока не объявляет изменение, поэтому вердикт
-кода — «не гонялся»; деньги — только число, напечатанное командой.
-
-**Почему.** Большая задача не закрывается одним проходом: сначала гипотеза, потом прогон, потом
-число, и только потом решение. Схема универсальна, потому что не знает предмета — только прогоны,
-числа и сравнения; доменное остаётся в проекте командами. Это не отдельный evaluation-корпус, а та же
-дисциплина «ожидание до прогона», применённая к другому предмету.
-
-**Следствие.** У эксперимента два вердикта: проверки кода и судьба гипотезы. Опровергнутая гипотеза
-при зелёных проверках — успех цикла. Отброшенная ветка остаётся в записи. Внутри цикла каждый прогон —
-обычный: тот же исполнитель, ворота, проверки и запись; нового исполнителя нет.
-
-## ADR-034. Пантеон — harness для владельца: рамка и рельсы
-
-**Принято 2026-11-25 (направление); рамка и утверждение сделаны.** Система ведёт не только изменение агента,
-но и процесс владельца. Онбординг проекта — разговор по пунктам; результат — рамка: бриф, цели, вехи,
-метрики, принципы, архитектурная модель и требования, — в репозитории, утверждение — записью в
-коробке. Задача называет веху, которой служит; работа без вехи отклоняется. Отступление от рамки —
-одна из трёх ревизий: дополнить, переписать, пересмотреть; тяжёлые требуют записки о риске и
-повторного утверждения. Ответ «на усмотрение» — это ответ: коробка берёт умолчание и записывает
-делегирование.
-
-**Почему.** Без рельсов harness превращается в ускоритель куража: агент охотно делает то, что
-попросили, а проект уезжает в сторону — одна задача тянет вторую, подход меняется, сделанное
-бросается. Рельсы не запрещают менять направление; они требуют, чтобы изменение направления было
-решением с названной ценой, а не побочным эффектом.
-
-**Следствие.** Появляется второй контур — governance: рамка, вехи, ревизии, вопросы. Он не отменяет
-первый (задача → вердикт) и не замедляет его: быстрый набор живёт внутри рельсов, а вопрос задаётся
-при онбординге и при ревизии, не на каждой задаче. Рельсы держат только то, что проходит через
-коробку; прямые правки мимо — открытый вопрос, записанный в `docs/12-rails.md`.
-
-**Механизм 2026-11-25.** Рамка — `.pantheon/rails.toml` (бриф, цели, вехи, метрики, принципы);
-`pantheon rails` показывает её и называет незаполненное, `pantheon rails --approve` пишет запись с
-отпечатком и принятыми делегированиями. Утверждение отказывает, пока нет брифа, цели, вехи или
-метрики: утверждать нечего. Задача объявляет `milestone`; утверждённая рамка отказывает задаче без
-вехи и задаче с вехой, которой нет в рамке; `outside_plan` записывает причину выхода из плана.
-Если рамка не утверждена, задача идёт, а пробел назван в записи. Отступление от рамки — запись
-ревизии: `add` (лёгкая), `replace` и `revisit` (тяжёлые, с ответами «что сломается» и «что
-потеряем»); тяжёлая ревизия не пускает задачи, пока новая рамка не принята, а прежние задачи
-перечислены в записи.
-
-## ADR-035. Жёсткость без обрезания: две проверки у задачи
-
-**Принято 2026-11-25.** Коробка держит три вещи сразу и не жертвует ни одной: жёсткость (вердикт
-считает код, а не модель), проверяемость (у каждой правки есть проверка, которая её судит) и
-контроль (модель не подгоняет ответ под то, чем её судят). Четвёртое, что нельзя потерять, — место
-для работы: агент, у которого нет ни одного видимого признака «готово», пишет вслепую и тратит
-попытки на угадывание.
-
-Решением стало разделить проверки по роли. У задачи есть скрытая проверка (`repro`): она гоняется
-до изменения, прикладывается к политике и выносит вердикт — модель её не видит. И есть видимая
-(`self_check`): она показывается исполнителю в запросе, коробка прогоняет её после изменения и
-записывает результат рядом с вердиктом, но в вердикт она не входит никогда. Обе проверяют одно и то
-же поведение на разных данных: подгонка под видимую умирает на скрытой, а признак этого — «видимая
-зелёная, скрытая нет» — попадает в запись отдельной строкой и в факты повтора.
-
-В запросе исполнителя видимая проверка стоит с прямым объяснением: её видно, а судит другая.
-Повтор получает слова видимой проверки, а не скрытой: иначе вторая проверка стала бы первой, и
-смысл разделения исчез бы на второй попытке.
-
-**Почему.** Пилот 2026-11-25 (`c-d4`, `c-d4b`, `c-d5`) показал: модель, работающая с
-инструментами (тот же `deepseek-flash`, что пишет этот репозиторий), задачу решает, а исполнитель с
-одним выстрелом и без рук — нет. Ответы были верны по идее (331–495 токенов) и падали там, где
-нужно увидеть результат. При этом «просто показать модели проверку, которой её судят» — это ровно та
-подгонка, ради запрета которой проверки и считает код (D8, D25).
-
-**Следствие.** Задача дефекта теперь несёт две проверки, и это работа автора задачи: видимая должна
-быть честной (правка, проходящая скрытую, проходит и её), а скрытая — сильнее по данным (другие
-значения, другой вход), иначе она пропустит подгонку. Расхождение проверок — не ошибка коробки, а
-факт: он записывается, называется в отчёте и попадает в факты следующей попытки.
-
-## ADR-036. Форма задачи задаёт бюджет, а не один потолок на всё
-
-**Принято 2026-11-25.** У задачи появилось поле `shape`: `patch` — несколько строк в названных
-местах, `file` — один файл целиком, `multi` — несколько файлов. Коробка объявляет таблицу
-`[shapes.<форма>]` с потолком ответа и, если нужно, ценой; задача может просить только меньше, а
-форма, которой у коробки нет, — отказ до вызова модели. В запрос форма уходит и словами: модель
-знает, какого размера ответа от неё ждут, и вправе ответить `ERROR:`, если правка в эту форму не
-влезает.
-
-**Почему.** Пилот 2026-11-25 показал провал не по незнанию, а по масштабу: на задачу, где нужно
-несколько строк, модель отвечала попыткой переписать файл целиком (24 и 44 копии первого хунка,
-4 096 токенов в потолок). Один потолок ответа на все задачи — это либо обрезка (маленькая задача
-получает маленький ответ, который не влезает), либо трата (большая задача получает маленький
-потолок и повторяет). Решение — объявлять размер заранее, как бюджет, и держать ответ в его рамках.
-
-**Следствие.** Оценка сложности становится частью задачи и проверяется записью: в отчёте есть
-объявленная форма и её потолок, а оборванный ответ и `ERROR:` от модели — два вида «оценка была
-неверна». Потолок ответа больше не зависит от переменной окружения: у формы свой, у коробки —
-свой на случай, когда форма не объявлена.
-
-**Дополнено в тот же день (жёсткость на выходе).** Словами форма модель не убеждает: `c-d7` с
-`shape = "patch"` и фразой «файл не переписывать» всё равно ответил пересказом файла. Поэтому у
-формы появились границы — `max_changed_lines` и `max_files`, объявленные коробкой: ответ, который
-больше объявленного, ворота называют «не в форме», не применяют и передают оба числа в запись и в
-факты повтора. Это вторая половина схемы: форма — не только потолок размера ответа, но и правило,
-по которому ответ принимается или нет, и проверить его может только код, а не модель.
-
-## ADR-037. Бюджет задачи — сумма, попытки считаются, повтор без прогресса останавливается
-
-**Принято 2026-11-25.** `budget.max_cents` задачи — потолок на всю задачу, а не на попытку. Harness
-складывает цену сделанных вызовов по `proposal.json` (вызов, не назвавший цену, считается по потолку
-коробки, а если потолка нет — сумма называется нижней оценкой), и следующий вызов получает только
-остаток: `limits.max_cents` в запросе — это остаток, а не объявленный бюджет. У задачи появился
-`max_steps`, у коробки — такой же ключ; действует минимум. Перед вызовом задача может остановиться:
-`state = "stopped"`, `stop_reason` и код возврата 2 — по исчерпанному бюджету, по числу вызовов или
-когда две применённые попытки подряд провалили видимую проверку с одним кодом и одними и теми же
-словами. Результат видимой проверки пишется рядом с попыткой
-(`tabularium/<task>/<n>/self-check.json`), а не только в запись прогона: у попытки свой номер, и
-две записи в одну секунду её не перезапишут.
-
-**Почему.** Пилот на click: восемь попыток на один дефект стоили 12,3 цента при потолке 2–3 на
-вызов. Каждая попытка получала бюджет задачи заново, потому что бюджет жил в контракте попытки, а не
-в задаче; ограничить было нечем, кроме числа попыток у кампании, а у одиночной задачи не было и его.
-«Стоп по деньгам» работал только на один вызов.
-
-**Следствие.** Восемь попыток на задачу с бюджетом 3 цента теперь стоят не больше 3 центов, а
-девятая не начинается. Задача, которая получает тот же провал видимой проверки, останавливается
-сама, а не ждёт, пока кончится бюджет: «нет прогресса» — это факт из двух попыток, а не мнение
-модели. Остановка — не вердикт: задача не закрыта и не возвращена, она остановлена с причиной, и
-`resume` продолжает её с артефактов. Правило приёмки не изменилось: вердикт по-прежнему считает
+## ADR-019. A retry only for a reason from the verdict, and only if the change has changed
+
+**Accepted 2026-11-24, to be implemented together with the campaign.** In auto mode a retry after a
+non-`pass` verdict is allowed when the reason is named by the verdict and lies inside the task's paths
+(a finding in the code that can be fixed), and when the new change differs from the previous attempt.
+The number of retries is limited by attempts and the step budget. A technical read failure (the reader
+did not answer, the cost was not named) gives one repeat attempt, the second is a stop. Stop
+immediately, without retries: the finding requires changing the set of allowed paths, the type, the
+frame, acceptance or the set of steps; the same change fingerprint or the same findings; the budget is
+exhausted; there is no reader.
+
+**Why.** A retry is progress only if what the check pointed at has changed. Otherwise it is the same
+attempt paid for twice, and the model "trying again" instead of code that said "no". A retry started by
+code for a named reason and a retry started by the model on a mood are different things, and telling
+them apart after the fact is impossible.
+
+**Consequence.** A human gets not "it did not work" but "three attempts, the finding repeated twice,
+stopped". Could not is a recorded stop with a reason, not silence.
+
+## ADR-020. Context is assembled by code: a digest of records and a package for the task
+
+**Accepted 2026-11-24.** The project's memory is the box's records: the task contract, the gate attempt,
+the verification report, the commit. The model does not need the whole archive but the answer "what has
+already happened around these paths". Code writes it: the digest
+`tabularium/commentarii/digest.json` — one line per finished task (goal, type, verdict, touched paths,
+address of the full record), deterministic and bounded, with named edges (how many records did not fit,
+what is unreadable). Before a model call, code assembles the package
+`tabularium/<task>/fascis-<at>.json`: the approved frame with its fingerprint, records whose paths fell
+into the declared scope (with the selection reason), pointers to full records, a size ceiling and a
+`left out` line about everything that did not make it in. The package goes into `request.json`, into the
+dispatch record, into acta and is printed with `--json`; the model sees it before the first token.
+
+**Why.** If the model looks for context itself, the cost of the search is invisible and "what it read"
+is unverifiable. If the context is put into the prompt by hand, it drifts away from the records and
+from the frame. Code assembles it from the same files it computes the verdict from: the selection can
+be recomputed, and the run record says what exactly the model knew. A pointer instead of a copy is not
+economy for economy's sake: the full record remains the single source, and the package is a table of
+contents to it.
+
+**Consequence.** The package is bigger than a prompt without context: this is a conscious price for the
+model knowing the history. The saving should be shown by a campaign (the same verdicts, fewer calls and
+tokens), so the read log and the read budget remain the next step rather than an invented number now.
+
+## ADR-021. A retry is a decision of code, not a second launch
+
+**Accepted 2026-11-24.** A campaign has `mode` and `attempts`; a step retry goes only through
+`pantheon step --retry`, and code permits it, not a human and not the model. The decision is built like
+this: the step is closed — there is nothing to retry; a recorded stop is not revisited; exhausted
+attempts and a spent campaign budget — stop; there is no verdict (the gates refused) — stop, a second
+identical refusal will achieve nothing; a finding with a location outside the declared paths — stop,
+the plan or the frame must change; a finding inside the paths or a failed check of the declared change
+— retry allowed. Before a retry, the failed attempt's draft is rolled back with its own diff, so that
+the retry starts from the accepted tree and the commit remains "HEAD + change". If the model answered
+with the same diff, it is not applied a second time: the fingerprint in the project's coordinates
+matches, the step records a stop.
+
+**Why.** A retry is the only place where autonomy can imperceptibly turn into a paid loop: the same
+error, the same model, the same price. The permission "once more" sounds like an action, but it is a
+decision, and it should be made by code for a named reason, not by the one who is tired of watching.
+Rolling back the draft is not cleanup but a condition of honesty: the commit promises "the verdict
+refers to this change on this tree", and the tree must not be stitched together from two attempts.
+
+**Consequence.** Auto mode remains declared and blocked while there is no runner: the safeguards are
+already written and tested, so the runner will execute a ready rule rather than invent it.
+
+**Clarification 2026-11-28, after the first live run of the package-campaign.** "There is no verdict —
+stop" was written about a change that the gates refused after the model. A refusal at the gates *before*
+the first model call is different: nothing is spent, there is no change, there is nothing to retry, and
+what needs fixing is the task or the gates. Therefore such a refusal is recorded with `attempts = 0`
+(the attempt is not spent, even if the old record stored one), and `--retry` is allowed with the reason
+"the gates refused before the model call"; the attempt ceiling and the budget are not spent on it.
+Otherwise a typo in the plan burned the step's only attempt, and a fixed gate could not start the work
+without rewriting the plan.
+
+## ADR-022. The runner executes a ready rule, it does not start its own
+
+**Accepted 2026-11-24.** The campaign runner is code that asks the plan "which step is ready", runs it
+through the same function as `pantheon step`, and asks the retry rule (ADR-021) whether another attempt
+is possible. It decides nothing itself: the order of steps is the order in the plan file, the verdict is
+Trajan's, the commit comes after the verdict, a retry is for a named reason. The number of iterations is
+derived from the plan (the sum of attempts over the steps), not set by a constant in code; therefore
+"how much is allowed" is answered by the owner in the file, and the runner merely does not exceed it. A
+run that stopped must name the reason, write it into `run-*.json` and into fasti, and exit with code 2;
+a run without a stop — 0 only with the `complete` verdict. A single task with `mode = "auto"` refuses:
+automation is a property of a campaign, which has a rule and accounting, not a flag on a single run.
+
+**Why.** The runner's temptation is to become a second place where a decision lives: its own list of
+conditions, its own ceiling, its own reading of "ready". Then the auto path and the manual step would
+start to diverge, and the verdict would stop being the single source of truth. One path code and one
+ceiling taken from the plan keep autonomy boring — and boring autonomy is the reliable kind.
+
+**Consequence.** ADR-021 kept `auto` blocked while there was no runner; the runner has appeared and uses
+the same rule, so the stub is removed, while the refusal for a single auto-task remains — now it says
+where to go (`pantheon advance`), not "there is no executor".
+
+## ADR-023. An auto-run starts only from an accepted tree
+
+**Accepted 2026-11-24.** Before the first step `pantheon advance` asks git what is uncommitted in the
+project; if there is something, the run does not start but names the paths. Manual `pantheon step` does
+not require this: there a human who sees the tree makes the decision. The draft of a stopped campaign
+deliberately stays in the tree — it is read before fixing; but the next automatic run must not judge
+someone else's work as its own.
+
+**Why.** The measurement of code steps (2026-11-24) gave a false `hold`: the tree still held a file from
+a previous stopped campaign with an unclosed quote, and `ruff`/`mypy` judged it, not the new change.
+Checks judge the tree, not only "HEAD plus change", so a dirty tree makes the verdict untrue — and the
+verdict here is the product. A refusal is cheaper than trusting a false `hold`.
+
+**Consequence.** An auto-run on a project with working edits is not "not yet allowed" but "first decide
+what to do with them": commit, revert or remove. Pushing is still out, and the ban on pushing does not
+depend on this decision.
+
+## ADR-024. A retry gets the reason for the refusal
+
+**Accepted 2026-11-24.** When a step is retried, the request to the executor carries a `previous` block:
+the previous attempt's verdict, the failed checks (with their message) and findings with locations. The
+first attempt gets `null`; a closed step has no reason. Both executors print these lines in the prompt
+under their own heading rather than hiding them in the shared context. In passing, the prompt says that
+every file ends with a newline: this is a project rule, not the model's guess.
+
+**Why.** The measurement of 2026-11-24 (`c-b1`) showed: the second attempt wrote correct code and a
+correct test, but without a trailing newline — and was stopped by the linter. The reason for the
+previous refusal was not reported to the model, so the retry fixed something random. A retry under D20
+is called for a reason; that reason must reach whoever will fix it.
+
+**Consequence.** A retry stops being "the same request again" and becomes an answer to a specific
+refusal. This does not weaken rule D20: the decision to retry is still made by code, and the model gets
+only the facts of the record — verdict, checks and findings, without someone else's advice.
+
+**Supplemented 2026-11-25.** The same for a single task: `pantheon resume --retry` assembles `previous`
+with the same function as a campaign step, and before the retry rolls back the previous attempt's draft
+(`caesar.revert`) — the executor reads files from disk and otherwise would read the rejected one as the
+project. The pilot found this on `c-d4`: three retries of `c-d2` were blind (`previous` carried
+`null`), because the seeing retry had been run only through a campaign.
+
+## ADR-025. The gates recompute the patch header from the body
+
+**Accepted 2026-11-24.** Before applying, the gates compare each hunk header with its body. If the count
+does not match, the header is recomputed from the body, the body is applied in full, the model's
+original diff is placed alongside (`change.source.diff`), and the attempt's reason names the fix.
+`git apply --recount` is not used: the record must match the tree, so the recomputation is done by the
+code itself and the result is written to `change.diff`.
+
+**Why.** The measurement of 2026-11-24: the model regularly writes one line fewer in the header than in
+the body. `git apply` trusts the header, silently drops the extra lines and returns 0; `--check` also
+returns 0. So `c-b1` and `c-k3` got a truncated file and failed the checks, although the diff was
+correct, and the measurement recorded it as "bad patch quality". Gates that apply something other than
+what is written in the diff judge the wrong file — this is a silent pass, forbidden by the doctrine.
+
+**Consequence.** A format error in the header no longer costs an attempt and does not distort the
+verdict. The body counts as the change: the model is responsible for what it wrote, and the gates for
+making what was applied match what was recorded. If the owner prefers that the model fix the format
+through a retry, this is replaced by a refusal with a reason — the recomputation is then removed.
+
+## ADR-026. The read log and the read ceiling per task
+
+**Accepted 2026-11-24.** The executor answers with a `reading` block: how many files and characters it
+read, the token estimate, the declared ceiling and everything left beyond it (file names, truncated
+files, unreadable files). The box writes this block into `proposal.json`, into `dispatch-*.json`, into
+the output of `pantheon dispatch`, into `pantheon status` and into acta. A task or campaign step may
+declare `max_read_chars`; the ceiling moves into the request's `limits`, and the executor does not read
+beyond it: a file that does not fit is not read halfway — reading stops and the remainder is named. If
+the ceiling does not fit a single file of the scope, the adapter answers with an error before the model
+call: an empty request is not sent.
+
+**Why.** The measurement of 2026-11-24: a code step cost ~20k tokens, and from the record one could not
+tell what exactly went into the request, while truncation at 60k characters was visible only in the
+prompt. The step's price grew with the size of `src/**`, and "why is it expensive" remained a guess. The
+log makes reading as much a fact as money: it can be counted and limited rather than discussed.
+
+**Consequence.** A step gets an honest, verifiable read limit; everything left out is named, so the model
+and the human see what the model did not see. Addressing records by digest (the next step 3.2) reduces
+the volume itself: the log will show where reading is redundant and give numbers for that decision. The
+container executor does not observe reading — its line says "not reported" rather than pretending to be
+zero.
+
+## ADR-027. A record's address is part of the memory protocol
+
+**Accepted 2026-11-25.** Every record in the digest has an address `<task>/<time>`; it is printed in
+`pantheon records`, in the package and in the run record. A task or campaign step may list addresses in
+`records`; the box resolves them against the digest before the model's first token, an unknown address
+is a refusal, a named record enters the package with the reason "named by the task" and takes one of the
+six places.
+
+**Why.** Selection by paths is a heuristic; a step often depends on a record whose paths are different
+(format, decision, someone else's module), and until now the only way to say this was to edit the
+heuristic. An address turns the digest from a list into an index: one can refer to it without explaining
+a path. The check before the model call matters: a typo must not cost a call and must not silently
+deprive the package of history — a silent skip here would be exactly the "silent pass" forbidden by the
+doctrine.
+
+**Consequence.** The project's memory becomes addressable for the plan: the plan's author can name the
+record he considers decisive instead of hoping the path heuristic finds it. More than six named —
+refusal; an address outside the digest (older than 200 records) is not addressable, and this is said. An
+address is not a path: the record's file stays where it is, and reading it again is unnecessary until
+the model decides that it decides the work.
+
+## ADR-028. The reader reads only the declared paths
+
+**Accepted 2026-11-25.** `persona/reviewer.toml` may declare `when_paths`. If the key is absent, all
+changes are read, as before; if present, only a change that touches at least one of the declared paths
+is read. The decision is made from the paths in the diff that the gates applied, before the reader is
+called. A skip is not silent: the reason `not read by declaration (...)` goes into `dispatch` output,
+into the record (`review_skipped`), into acta and into the "what we did not check" list, and
+`dispatch --json` returns it as a field. `--review` for one run overrides the declaration.
+
+**Why.** The reading measurement (2026-11-24): on a change that introduces behavior, the reader found
+three confirmed findings for 0.095 cents; on a comment — zero for 0.16; on a note in `docs/` — zero for
+0.016. Reading documentation is paying for zero, and switching the reader off entirely is losing
+findings on code. Declared paths express this with one profile field, not a flag on every run and not a
+human's memory.
+
+**Consequence.** A saving does not look like reading: a skip has a reason, and it stands where the
+reader's verdict would have stood. If a change did not touch the declared paths because of an error in
+the profile's paths, this is visible as "not read by declaration", not as "no findings". No key — the
+behavior is the same, so old profiles do not change; `status` prints which paths are read.
+
+## ADR-029. The model is chosen by task type, the price is declared together with it
+
+**Accepted 2026-11-25.** `persona/executor.toml` may declare `[models.<kind>]` with the fields `model`,
+`price_in`, `price_out`. The harness chooses the model before the call by the task's `kind`: the record
+for the type, otherwise the profile's `model`. The chosen model goes into the request as the `model`
+field, the price into the command's environment, the decision into `proposal.json` (`model_choice`) and
+into the `task.executed` event (`data.model_choice`). The price is optional: without it the environment
+is not overridden and the price stays with the command. One half of the price without the other is a
+profile refusal.
+
+**Why.** The box already declares the task type and already runs paths and checks by it; the model is the
+same kind of decision, and keeping it in the profile is more honest than keeping it in a human's memory.
+The price goes with the model because our adapter computes the cost from the declared rates: pick a
+cheap model with an expensive price and the record will lie about money, and the ceiling will be
+compared with a foreign number.
+
+**Consequence.** The decision is visible in the record, not only in behavior: `model_choice` says
+whether the type's record or the default profile was taken. There is no value without a quality
+measurement yet: the mechanism is made, and the numbers are a matter for the task set from §09; closing
+3.1 on "cheaper without a quality drop" waits for it.
+
+## ADR-030. Reading says what it did not see
+
+**Accepted 2026-11-25.** Trajan renders the prompt from the diff under a ceiling (120 KB) and parses the
+diff under a 200 KB ceiling; everything that did not fit it names in the prompt with a "not shown" line,
+and in the report with the number of shown files and the `truncated` flag. The box reads these fields
+and, if the number of shown files is less than the number of touched paths of the change, writes into
+"what we did not check": "the reader saw N of M files"; if the diff was truncated during parsing — "the
+change was truncated before reading". Both gaps are independent of the price gap: a truncated reading
+whose count exceeded the ceiling names both.
+
+**Why.** "No files found" and "files not shown" are different facts, and in the record they looked the
+same. A live run: a 368 KB diff, the reader saw zero files, and the verdict would have closed as an
+ordinary `pass` if the checks had not failed for another reason. The place for such a line already
+existed — the "what we did not check" section — only the data from the report was missing.
+
+**Consequence.** The gap became part of the reading contract: truncation is not "zero findings" but a
+named reading boundary. The number of files in the report now means "shown", not "parsed"; old reports
+are read as before, because the field appeared before the flag.
+
+## ADR-031. Checks are chosen for the task, the path sets the lower bound
+
+**Accepted 2026-11-25 (principle); the path mechanism and the debt counter are done, there are no named
+sets.** A project's checks declare three sets — fast, normal, full; a task declares which one it needs;
+the gates refuse if the set is below the lower bound by paths (core, public API, frame — full only). The
+verdict names the set and what was not run. Fast verdicts accumulate debt: after N or after a change of
+direction the next run is full. Done: `status` shows the debt, after five narrow verdicts the next
+`dispatch` runs the full policy; a repeated verdict is not counted twice.
+
+**Why.** A full set for a one-file edit is not reliability but noise. At Pantheon's root `make check`
+runs 988 tests for any edit and takes about two and a half minutes, while a model call takes 12 seconds.
+The gain comes not from "fewer checks" but from "only those relevant": other suites do not check this
+edit, they just burn time.
+
+**Consequence.** "Green" stops being one word: it gets an area. The full set remains the reference
+point — before a push, after a change of direction, after accumulated debt. If a project declared only
+the full set, the behavior is the same. The speed measurement is `pilot/speed.md`; while there are no
+numbers, the mechanism is not considered proven.
+
+## ADR-032. Continuous work is a stream, not a sum of tasks
+
+**Accepted 2026-11-25 (principle); the brief, the feed and the queue are done, there is no daemon.**
+Continuous work is conducted as a stream: a brief (what we are building and why) and a feed of
+attempts. A discarded approach is a record with a reason; verdicts fall into a queue and are read
+later. A campaign is a special case: plan, steps, revisions, runner; a stream is a plan that changes
+along the way.
+
+**Why.** In continuous work the direction changes: a feature is introduced on the fly, an approach is
+discarded, an earlier one is partly returned to. If every attempt is a separate task, the history
+crumbles, and the next agent (or the owner a week later) repeats experience that has already failed. A
+chat remembers the conversation but not the maze; the box must remember the maze.
+
+**Consequence.** The unit of record is the stream, not the task: verdicts remain, but are read in the
+context of "what we are building and what we have already discarded". A synchronous `dispatch` is not
+suitable for a stream — a queue is needed. The mechanics of revisions already exist (D16); a direction
+record is added.
+
+**Mechanism 2026-11-25.** The brief (`--brief` + `--why` + `--milestone`) is written to
+`tabularium/fluxus/brief.toml` and checked against the approved frame; the queue is frozen copies of
+tasks in `tabularium/fluxus/queue/`; `--next` runs the oldest with the same `dispatch` under a lock and
+writes the verdict to the `feed.jsonl` feed; `--discard` writes the reason for a discarded approach;
+`--mark-read` is an event. There is no background worker: the operator runs `--next`.
+
+## ADR-033. The R&D loop is a universal scheme "question → experiment → run"
+
+**Accepted 2026-11-25.** A research declares a question and a budget; an experiment — a hypothesis with
+a prediction, an optional change, a matrix of runs (parameters × repeats), metrics with a unit,
+direction and threshold, resources (tools, data, models, workers) and a budget; a run — a command whose
+output the box stores and from which it extracts numbers. Code compares the numbers with the thresholds
+and by a declared rule chooses the next experiment or closes the question. A change of the question,
+threshold or graph is the owner's decision.
+
+**Mechanism 2026-11-25.** A research is `.pantheon/studia/<id>.toml`; a run is `pantheon study --run`:
+a matrix of parameters and repeats, commands in the declared cwd/environment, numbers are extracted by a
+template, the aggregate is declared in advance, the threshold gives the verdict on the hypothesis, the
+`on_confirmed`/`on_refuted` table — the next step. A run without a number is `failed`, not `refuted`. An
+experiment does not yet declare a change, so the code's verdict is "not run"; money is only the number
+printed by the command.
+
+**Why.** A big task is not closed in one pass: first a hypothesis, then a run, then a number, and only
+then a decision. The scheme is universal because it does not know the subject — only runs, numbers and
+comparisons; the domain stays in the project as commands. This is not a separate evaluation corpus but
+the same discipline of "expectation before the run", applied to another subject.
+
+**Consequence.** An experiment has two verdicts: the code checks and the fate of the hypothesis. A
+refuted hypothesis with green checks is a success of the loop. A discarded branch stays in the record.
+Inside the loop every run is ordinary: the same executor, gates, checks and record; there is no new
+executor.
+
+## ADR-034. Pantheon is a harness for the owner: frame and rails
+
+**Accepted 2026-11-25 (direction); the frame and approval are done.** The system guides not only the
+agent's change but also the owner's process. Project onboarding is a conversation point by point; the
+result is the frame: brief, goals, milestones, metrics, principles, the architectural model and
+requirements — in the repository, approval — by a record in the box. A task names the milestone it
+serves; work without a milestone is rejected. A departure from the frame is one of three revisions: add,
+rewrite, revisit; the heavy ones require a risk note and a repeated approval. The answer "at your
+discretion" is an answer: the box takes the default and records the delegation.
+
+**Why.** Without rails a harness turns into an accelerator of whims: the agent willingly does what it
+was asked, and the project drifts aside — one task pulls in the second, the approach changes, what was
+done is abandoned. Rails do not forbid changing direction; they require that a change of direction be a
+decision with a named price, not a side effect.
+
+**Consequence.** A second contour appears — governance: frame, milestones, revisions, questions. It does
+not cancel the first (task → verdict) and does not slow it down: the fast set lives inside the rails,
+and the question is asked at onboarding and at revision, not on every task. Rails hold only what passes
+through the box; direct edits past them are an open question recorded in `docs/12-rails.md`.
+
+**Mechanism 2026-11-25.** The frame is `.pantheon/rails.toml` (brief, goals, milestones, metrics,
+principles); `pantheon rails` shows it and names what is unfilled, `pantheon rails --approve` writes a
+record with the fingerprint and the accepted delegations. Approval refuses while there is no brief,
+goal, milestone or metric: there is nothing to approve. A task declares `milestone`; an approved frame
+refuses a task without a milestone and a task with a milestone that is not in the frame; `outside_plan`
+records the reason for leaving the plan. If the frame is not approved, the task proceeds, and the gap is
+named in the record. A departure from the frame is a revision record: `add` (light), `replace` and
+`revisit` (heavy, with answers to "what will break" and "what will we lose"); a heavy revision does not
+admit tasks until the new frame is accepted, and the previous tasks are listed in the record.
+
+## ADR-035. Rigidity without clipping: a task has two checks
+
+**Accepted 2026-11-25.** The box holds three things at once and sacrifices none: rigidity (the verdict
+is computed by code, not the model), verifiability (every edit has a check that judges it) and control
+(the model does not fit its answer to what judges it). The fourth thing that must not be lost is room
+for work: an agent that has no visible sign of "ready" writes blindly and spends attempts on guessing.
+
+The decision was to split checks by role. A task has a hidden check (`repro`): it is run before the
+change, attached to the policy and issues the verdict — the model does not see it. And there is a
+visible one (`self_check`): it is shown to the executor in the request, the box runs it after the change
+and records the result next to the verdict, but it never enters the verdict. Both check the same
+behavior on different data: fitting to the visible dies on the hidden, and the sign of this — "visible
+green, hidden red" — enters the record as a separate line and the retry facts.
+
+In the executor's request the visible check stands with a direct explanation: it is visible, but another
+one judges. A retry gets the words of the visible check, not the hidden one: otherwise the second check
+would become the first, and the point of the split would vanish on the second attempt.
+
+**Why.** The pilot of 2026-11-25 (`c-d4`, `c-d4b`, `c-d5`) showed: a model working with tools (the same
+`deepseek-flash` that writes this repository) solves the task, while an executor with one shot and no
+hands does not. The answers were correct in idea (331–495 tokens) and failed where the result needs to
+be seen. At the same time, "just show the model the check that judges it" is exactly the fitting for
+whose ban the checks are computed by code (D8, D25).
+
+**Consequence.** A defect task now carries two checks, and this is the task author's work: the visible
+one must be honest (an edit that passes the hidden one passes it too), and the hidden one stronger in
+data (other values, another input), otherwise it will let fitting through. A divergence of the checks is
+not a box error but a fact: it is recorded, named in the report and enters the next attempt's facts.
+
+## ADR-036. The task's shape sets the budget, not one ceiling for everything
+
+**Accepted 2026-11-25.** A task has gained a `shape` field: `patch` — a few lines in the named places,
+`file` — one whole file, `multi` — several files. The box declares a table `[shapes.<shape>]` with an
+answer ceiling and, if needed, a price; a task may ask for less only, and a shape the box does not have
+is a refusal before the model call. The shape also goes into the request in words: the model knows what
+size of answer is expected from it and may answer `ERROR:` if the edit does not fit that shape.
+
+**Why.** The pilot of 2026-11-25 showed a failure not of knowledge but of scale: on a task that needs a
+few lines, the model answered with an attempt to rewrite the whole file (24 and 44 copies of the first
+hunk, 4,096 tokens into the ceiling). One answer ceiling for all tasks is either clipping (a small task
+gets a small answer that does not fit) or waste (a big task gets a small ceiling and repeats). The
+decision is to declare the size in advance, like a budget, and keep the answer within it.
+
+**Consequence.** The complexity estimate becomes part of the task and is verified by the record: the
+report contains the declared shape and its ceiling, and a cut-off answer and an `ERROR:` from the model
+are two kinds of "the estimate was wrong". The answer ceiling no longer depends on an environment
+variable: the shape has its own, the box has its own for the case when no shape is declared.
+
+**Supplemented the same day (rigidity on the way out).** Words do not convince the model of the shape:
+`c-d7` with `shape = "patch"` and the phrase "do not rewrite the file" still answered with a retelling
+of the file. Therefore the shape gained boundaries — `max_changed_lines` and `max_files`, declared by the
+box: an answer larger than declared is called "not in shape" by the gates, is not applied, and both
+numbers are passed into the record and the retry facts. This is the second half of the scheme: the shape
+is not only a ceiling on the answer size but also the rule by which the answer is accepted or not, and
+only code can check it, not the model.
+
+## ADR-037. The task budget is a sum, attempts are counted, a retry without progress stops
+
+**Accepted 2026-11-25.** A task's `budget.max_cents` is a ceiling for the whole task, not per attempt.
+The harness adds up the price of the calls made from `proposal.json` (a call that did not name a price
+is counted by the box's ceiling, and if there is no ceiling, the sum is called a lower estimate), and
+the next call gets only the remainder: `limits.max_cents` in the request is the remainder, not the
+declared budget. The task gained `max_steps`, the box has the same key; the minimum applies. Before a
+call the task may stop: `state = "stopped"`, `stop_reason` and exit code 2 — on an exhausted budget, on
+the number of calls, or when two applied attempts in a row failed the visible check with one code and
+the same words. The visible check's result is written next to the attempt
+(`tabularium/<task>/<n>/self-check.json`), not only into the run record: the attempt has its own number,
+and two records in one second will not overwrite it.
+
+**Why.** The click pilot: eight attempts for one defect cost 12.3 cents with a ceiling of 2–3 per call.
+Every attempt got the task budget anew because the budget lived in the attempt's contract, not in the
+task; there was nothing to limit it with except the campaign's number of attempts, and a single task did
+not have even that. "Stop on money" worked only for one call.
+
+**Consequence.** Eight attempts on a task with a 3-cent budget now cost no more than 3 cents, and the
+ninth does not start. A task that gets the same visible check failure stops by itself instead of waiting
+for the budget to run out: "no progress" is a fact from two attempts, not the model's opinion. A stop is
+not a verdict: the task is not closed and not returned, it is stopped with a reason, and `resume`
+continues it from the artifacts. The acceptance rule has not changed: the verdict is still computed by
 Trajan.
 
-**Чего это не меняет.** Потолок одного вызова остаётся у коробки и формы; задача может просить
-меньше. «Сколько осталось» не хранится отдельным счётчиком: оно считается по записям, так что
-забытого или подделанного счётчика не бывает. Цена чтения изменения входит в сумму задачи по записи
-прогона; вызов без цены не считается бесплатным — он считается по потолку, а если потолка нет, это
-называется в причине остановки.
-
-**Найдено при реализации, не исправлено.** Две записи `dispatch-<время>.json` в одну секунду
-пишутся в один файл: вторая затирает первую. На реальном прогоне это редкость, в тестах — обычное
-дело; поэтому сигнал «нет прогресса» читает файлы попыток, а не записи прогонов. Сама потеря записи
-— отдельный дефект, он записан в handoff и ждёт решения. Сводка в `acta/` одна на задачу в день —
-это задумано: история живёт в записях, acta — то, что читает владелец.
-
-## ADR-038. Два движка: один ответ и шаги, и оба через одни ворота
-
-**Принято 2026-11-25.** У коробки два движка исполнения, объявленных таблицей `[engines.<вид>]` в
-`persona/executor.toml`: `one-shot` спрашивает один раз и живёт с ответом, `steps` применяет ответ,
-гоняет видимую проверку задачи и спрашивает снова. Движок выбирается по `kind` задачи, как модель
-(D30), и решение пишется в `proposal.json` (`engine`, `engine_choice`) и в запись (`engine`). Шагу
-нужен потолок вызовов — `max_steps` задачи или коробки; без него `steps` отказывается до первого
-вызова. Протокол один и тот же плюс `turn` и `turns`: номер вызова и короткая история прошлых шагов
-(что ворота сделали с ответом, что сказала видимая проверка). Ответ может сказать `done` — работа
-закончена, диффа нет.
-
-**Почему.** Пилот на click показал предел одного вызова: модель не видит, что её правка сделала с
-поведением, и восемь попыток подряд упирались в один и тот же провал. Под мелкую задачу дешёвый
-одноразовый вызов остаётся правильным; под комплексную нужен агент, который читает, пробует,
-видит результат и поправляется. Второй режим не отменяет первый и не заводит второго писателя:
-каждый шаг проходит через Caesar, а вердикт по-прежнему считает Trajan по накопленному дереву.
-
-**Почему не рабочая копия с финальным диффом.** Копия дала бы агенту свободу, но превратила бы
-контроль из запрета в обнаружение: проект меняется в копии, ворота видят один большой дифф в конце,
-дрейф виден поздно, и появляется второе дерево для синхронизации. Шаги через ворота дают то же
-свойство дешевле: отказ ворот виден следующему шагу как факт, а не как сюрприз в конце.
-
-**Следствие.** Остановки цикла детерминированы и считаются из записей: потолок вызовов, остаток
-бюджета, две применённые попытки с одинаковым провалом видимой проверки, повтор уже применённого
-диффа, ответ без патча или `done`, отказ ворот, видимая проверка прошла. Остановка не отменяет
-вердикт: если хотя бы один шаг применён, `verify` считается по накопленному дереву, а `stop_reason`
-остаётся в записи; `state = stopped` и код 2 — только когда менять нечего. Коммит после `pass`
-собирается из всех применённых шагов по порядку, тем же `git apply` в временный индекс. `resume`
-без `--retry` продолжает незаконченный цикл по записям, `resume --retry` откатывает все шаги
-последнего прогона (последний первым) и пишет `reverted.json`.
-
-**Чего это не даёт.** Модель не запускает своих команд и не пишет в проект: инструменты шага —
-прочитать проект, предложить дифф, увидеть хвост объявленной проверки; всё остальное делает коробка.
-Цена растёт с числом шагов — её ограничивают бюджеты ADR-037, а не оптимизм. Живой прогон c-d10
-сделан 2026-11-25 и провален: четыре вызова, ни одного применённого, 4,03 цента — `deepseek-flash`
-истратил потолок ответа на размышление и не вернул текста, и в `steps`, и в контрольном `one-shot`.
-Причина измерена 2026-11-26 (см. `docs/09-evaluation.md`): на это задание модель тратит 17 402
-токена размышления, а потолок был 8 192; с комнатой 32 768 она заканчивает сама и даёт дифф,
-проходящий обе проверки. После перехода на денежную комнату (ADR-039) живой `c-d11` прошёл
-2026-11-26 за один шаг: 15 498 размышления + 250 ответа, 1,95 цента, pass по `repro`. Механика
-цикла проверена и живым прогоном, и тестами; следующий вопрос — не устройство цикла.
-
-## ADR-039. Деньги — бюджет, комната вызова — производная
-
-**Принято 2026-11-26.** Единственная бюджетная ручка задачи — деньги (`max_cents`) и время; комната
-ответа не объявляется формой изменения и не задаётся константой. Перед вызовом коробка считает её
-из остатка: минус резерв (на шагах четверть, у `one-shot` десятая часть, не меньше 0,5 цента и
-стоимости промпта), остаток переводится в токены по цене выхода модели и обрезается потолком
-провайдера (`max_output_tokens` в профиле модели или коробки). Если цена не объявлена, комната
-равна потолку провайдера, и запись говорит, что цена не ограничена до вызова; если денег не
-хватает на полезный вызов — запись `insufficient-budget` и никакого вызова. Форма
-(`[shapes.<форма>]`) теперь объявляет только масштаб изменения (`max_changed_lines`, `max_files`),
-не комнату и не цену.
-
-**Почему.** Живой c-d10 показал, что технический потолок токенов, выбранный заранее, определяет,
-какие задачи модель вообще может решить: на этом endpoint размышление входит в `max_tokens`, модель
-тратит 17 402 токена на задачу, а форма давала 8 192 — обрыв на середине мысли, четыре пустых
-ответа, 4,03 цента. Токены — это деньги в другой единице; бюджет должен быть деньгами, а комната —
-их переводом, иначе каждая новая модель требует новой калибровки одной и той же таблицы.
-
-**Почему не «один адаптивный повтор на обрыв».** При денежной комнате обрыв означает, что комната
-израсходована до последнего токена, а остаток бюджета — это резерв, из которого выходит только
-меньшая комната. Повтор в том же бюджете не может дать больше места; он купит меньше и оборвётся
-снова. Поэтому коробка не делает вид, что повторяет: она записывает `finish_reason`, комнату и
-`reasoning_tokens` и говорит, что большая комната — решение о бюджете (`resume` с поднятым
-`max_cents` — уже новый бюджет). Это проверено арифметикой и тестом на комнату.
-
-**Следствие.** В `proposal.json` появились `finish_reason`, `billing_status` (`billed`,
-`not_billed`, `unknown`), `max_tokens` и `truncated`; в `usage` — `reasoning_tokens` и
-`answer_tokens`. `spent` не считает `not_billed` ни деньгами, ни вызовом: вызов без ключа больше
-не съедает бюджет. `limits.max_answer_tokens` — вычисленная комната, а не форма;
-`PANTHEON_MODEL_MAX_TOKENS` остаётся только для прямого вызова без коробки. Приёмка «не меньше двух
-шагов» снята: успешный один шаг — успешное исполнение `steps`, а продолжение цикла проверяется
-детерминированным тестом, а не заставлением живой модели делать лишний шаг.
-
-**Чего это не даёт.** Комната не гарантирует, что модель закончит: она гарантирует, что вызов не
-потратит больше, чем осталось, и что обрыв будет виден с причиной. Большая задача по-прежнему
-дробится на шаги или задачи: форма разрешает 4 000 строк, но комната считается из денег, и если их
-не хватает — это `insufficient-budget` или `truncated`, а не тихая половина правки.
-
-**Живая проверка 2026-11-26.** `c-d11` — та же задача, что `c-d10`, с бюджетом 6 центов и профилем
-без потолка в форме: один шаг, `finish_reason=stop`, 15 498 размышления и 250 ответа, 1,95 цента,
-64,2 с; ворота применили дифф мягким проходом, видимая проверка и `repro` прошли, коммит `2abb654`.
-Приёмка D выполнена, этап 4 закрыт.
-
-**Уточнение 2026-11-26 (нашла живая приёмка B/C).** Потолок коробки (`max_cents` в профиле) —
-не только строка в выводе: `_guard` берёт минимум из бюджета задачи и потолка коробки, поэтому
-задача, просящая больше, тратит не больше коробки, а задача без своего бюджета всё равно ограничена
-коробкой. Преемник `c-d11-b` попросил 8 центов при коробке 6: `explain` показал лимит 6, комнату из
-6 и строку «the box's ceiling is what binds»; без этого `dispatch` считал бы комнату из 8.
-
-## ADR-040. Конверт правится преемником, объяснение читает те же функции
-
-**Принято 2026-11-26.** Задача не меняется под своей записью. `pantheon amend --task <id> --why
-"..." [--add-path ...] [--budget key=value ...] [--max-steps N]` пишет новую задачу `<id>-b`
-(следующая свободная), у неё `parent`, `why`, и `tabularium/<id>-b/amendment.json` с разницей по
-путям, бюджету и потолку вызовов. Родитель получает событие `task.amended`, `amendments.json` со
-всеми преемниками и строку «replaced by …» в `status` и acta; acta преемника печатает раздел «what
-changed from the parent». Преемник наследует объявленный патч родителя, но не его попытки и не его
-вердикт. Пустая разница — отказ: преемник без изменения — то же имя для той же задачи.
-
-`pantheon park --task <id> --why "..."` пишет `parked.json`: задача остаётся читаемой, а
-`dispatch` и `resume` отказывают до появления преемника. Парк — не пауза: вернуться можно только
-новой задачей (`amend`), а старый вердикт и цена остаются на месте.
-
-`pantheon explain --task <файл|id>` — read-only резолвер: рамка, рельсы, маршрут с воротами записи,
-движок и модель, лимиты (секунды, центы, вызовы), комната из остатка, проверки политики, `repro`,
-`self_check`, читатель и пробелы. Он не пишет ни записи, ни контракта, ни события; для этого он
-зовёт те же `route`, `_with_write_gate`, `engine_for`, `model_for`, `limits`, `_guard` и `room_for`,
-что и `dispatch`, и тест «объяснение равно записи» держит их вместе.
-
-**Почему.** Расширение задачи жило только в голове владельца: новая задача без связи с прежней,
-причина нигде, и `status` показывал два несвязанных следа. Отложенная задача не имела состояния
-вовсе: её можно было случайно запустить, а потом гадать, почему она не должна была идти. `explain`
-закрывает обратную сторону: до вызова видно, что разрешено, что будет проверено и что останется
-непроверенным, — и это видно теми же словами, которыми потом говорит запись.
-
-**Чего это не даёт.** `explain` не предсказывает цену и вердикт: он читает правила, а не ответ
-модели; комната — оценка из остатка, а не гарантия. `park` не удаляет и не отменяет уже
-потраченное; это запись решения, а не откат. Цепочка родителей — данные, а не автоматическое
-слияние: преемник наследует патч родителя, но не его попытки и не его вердикт.
-
-## ADR-041. Уровень исполнения выбирается до вызова: one-shot — исключение
-
-**Принято 2026-11-26.** Коробка объявляет таблицу `[execution]`:
-`one_shot_max_files`, `one_shot_max_changed_lines`, `steps_max_files`,
-`steps_max_changed_lines`. Если таблица объявлена, задача получает уровень до вызова модели:
-
-- **L1 — one-shot.** `shape = "patch"`, нет `self_check`, путей не больше
-  `one_shot_max_files`, и форма не разрешает больше `one_shot_max_changed_lines` строк. Один
-  вызов: писать сразу, проверять после.
-- **L2 — steps.** Есть `self_check` — видимая проверка, которая падает до правки; путей не
-  больше `steps_max_files`; форма не разрешает больше `steps_max_changed_lines` строк; есть
-  потолок вызовов (`max_steps` задачи или профиля). Цикл: применил, прогнал, спросил снова.
-- **L3 — агент.** Всё остальное: больше файлов или строк, `file`/`multi` без видимой проверки,
-  неизвестная форма, steps без потолка. Агента в коробке ещё нет, поэтому L3 — отказ
-  `needs-agent`, а не тихий one-shot.
-
-Явная таблица `[engines.<вид>]` может сделать исполнение **тяжелее**, но не легче: `steps` на
-L1 разрешён (коробка так решила), `one-shot` на L2 повышается до `steps`, L3 не запускается
-никогда. Коробка без `[execution]` сохраняет старую таблицу движков; `explain` называет это
-пробелом, потому что граница не enforced.
-
-**Почему.** E2 (2026-11-26) показал, что one-shot решает маленький `e-r1`, но на `e-r2`/`e-r3`
-(3 файла, около 100 строк) все три режима провалились: C тратил 32 768 токенов на размышление
-и не возвращал патч, A/B давали неприменимые диффы. Ни один провал C не дошёл до проверок — он
-умирал на ответе модели. Это не довод против коробки: это довод за то, что одному вызову
-нельзя давать задачу, где нужен цикл «применил — прогнал — поправил». Выключение размышления
-(E2b) сделало хуже: контрольный `e-r1` сломался, модель стала писать огромный патч. Значит,
-рычаг — не «думать/не думать», а уровень исполнения и форма ответа.
-
-**Следствие.** В `Dispatch` и `Explanation` появились `level` и `route_reason`; `explain`
-печатает уровень до вызова, `dispatch --json` его записывает. L3 отказывает до создания
-контракта и вызова, с причиной, называющей файлы/строки/отсутствие проверки. Пороги — стартовые
-и меняются только записью: цифры в таблице не догма, догма — «one-shot не запускается выше L1».
-`self_check` остаётся видимой проверкой: он выбирает цикл, но вердикт по-прежнему у `repro`.
-
-**Чего это не даёт.** L2 не гарантирует, что steps решат задачу: видимая проверка может быть
-слабой, а модель — не справиться; тогда это `returned` или L3. L3 пока отказ, а не работа:
-агент с инструментами — следующий контур, и до него граница честно говорит «needs-agent».
-
-## ADR-042. Размышление — не рычаг, уровень — не рычаг; агент запускается через те же ворота
-
-**Принято 2026-11-26.** Вопрос «поднять потолок и всё поедет» закрыт тремя замерами, и ни один
-из них не дал рычага:
-
-- `c-d10` (2026-11-25): задаче требовалось 17 402 токена размышления; в комнате 8 192 модель
-  вернула пусто. Когда комната стала считаться из денег (D40), та же задача решилась за один шаг:
-  15 498 размышления + 250 ответа.
-- E2b (2026-11-26): размышление выключили — контрольный `e-t1`, который решался, сломался;
-  остальные не улучшились.
-- L2 живым прогоном (2026-11-26): `e-r2` в `level 2`/`steps`, один вызов, 32 768 токенов ушло в
-  размышление, текста ноль; шаг `truncated`, дерево цело. Обрыв терминален, второго шага не было.
-- `deepseek-chat` (round 5): запрос назвал модель без размышления, endpoint ответил именем
-  `deepseek-flash` и без `reasoning_tokens`; три вызова, 4,73¢: первый шаг применился и провалил
-  видимую проверку, второй отказ ворот (патч не лёг), третий обрезан на 24 165 токенах ответа.
-  Не решено. Имя модели в записи — то, что ответил endpoint; расхождение запроса и ответа
-  записано как факт, а не сглажено.
-
-**Решение.**
-
-1. Размышление остаётся включённым по умолчанию. Это не «лишний расход», а то, как эта модель
-   планирует дифф; выключение не лечит и ломает уже решённое. `PANTHEON_MODEL_THINKING` остаётся
-   диагностическим переключателем и в продукте не включается.
-2. Комната вызова считается из денег (D40) и обрезается потолком провайдера. Потолки не
-   подбираем и не поднимаем: 32 768 — предел, выше некуда.
-3. Граница L1/L2/L3 остаётся **страховкой, а не рычагом**: one-shot не запускается выше L1, L2
-   не развиваем, пока не появится агент. `steps` остаётся в коде — объявлен, покрыт тестами,
-   живой цикл видел, — но новых порогов и шаговых эвристик не добавляем.
-4. Следующий исполнитель — **агент** (L3). Он запускается не как новый control plane, а как
-   движок коробки: та же задача, тот же контракт, те же ворота, тот же вердикт кодом. Модель
-   получает маленький набор инструментов — прочитать, прогнать видимую проверку, предложить
-   правку — и каждый её шаг исполняет **коробка**, а не процесс-исполнитель. Поэтому агент не
-   владеет деревом и не пишет мимо ворот: всё, что он сделал, попадает в `tabularium`, а
-   отказ ворот посреди работы — нормальный факт, а не сбой.
-5. Сдерживание — собственность и запись, а не количество ограничений. Пути, форма и проверки
-   объявлены задачей; рамка и рельсы держат направление; деньги — единственный жёсткий предел,
-   который добавляет коробка; остановка — по факту (видимая проверка прошла, прогресса нет,
-   бюджет кончился), а не по «N шагов». `max_steps` остаётся страховкой от зацикливания, не
-   планом работы.
-
-**Чего это не даёт.** Агента ещё нет: L3 — отказ, а не тихая работа. Решение фиксирует, как он
-будет запускаться, чтобы следующая сессия не пересобирала те же аргументы; постройка — отдельная
-работа, и до неё границы и комнаты не двигаем. Один живой `deepseek-chat`-прогон не доказывает
-«модель без размышления решает»: он не решил, а имя модели в ответе endpoint'а разошлось с
-запросом — это ограничение замера, записанное рядом с числом.
-
-## ADR-043. Сценарий «ремонт»: критерий — живая падающая проверка, и это не весь продукт
-
-**Принято 2026-11-26.** Все живые кейсы до сих пор — ремонт: дефект есть сейчас, его можно
-воспроизвести командой, которая падает. Для этого сценария фиксируется критерий сделанности.
-
-1. **Критерий — `repro` задачи**: команда, которая падает на базе и проходит на известном фиксе.
-   Объём (`paths`, `shape`) — только граница правки, не доказательство, что задача настоящая.
-   Проверки политики по тронутым путям — регрессия: «не сломали то, что работало». Вердикт =
-   `repro` + эти проверки.
-2. **`repro` зелёный на базе** — задача не «уже сделана», а «не описывает живого дефекта»: в
-   работу не идёт (или проверка переписывается). Baseline должен быть зелёным: красный suite
-   по другой причине не доказывает, что чинили именно это.
-3. **Это правило только для ремонта.** Достройка (фича, новая возможность) — другой сценарий:
-   падающего дефекта нет, есть требование и отсутствующее поведение. Там критерий — спецификация,
-   написанная до работы и красная потому, что поведения ещё нет; плюс приёмка владельца, что
-   спецификация — то, что нужно; плюс старый suite. «Реальность» задачи проверяется требованием,
-   а не падением.
-4. **Не смешивать.** Один набор правил на оба сценария сделает хуже обоим: фичи начнут требовать
-   искусственно падающий тест (и придумывать дефект), а ремонт — принимать «зелёный тест» за
-   доказательство, что дефект был.
-
-**Почему.** В пилоте критерий реальности был именно таким: скрытые проверки `e-r1`/`e-r2`
-падали на базе и проходили на фиксе; `e-r4` без падающей проверки проверял ворота, а не задачу.
-В `explain` и acta это уже видно по наличию `repro`: нет проверки — «done rests on the suite»,
-а не «дефект исправлен». Нового поля не нужно; сценарий читается из объявленной проверки.
-
-**Следствие.** «Проверка проверки» (preflight) — часть ремонтного сценария: `repro` на базе
-падает, на эталонном фиксе проходит. Для достройки эталона нет, и preflight будет другим —
-поэтому фичевый flow описывается отдельным решением, когда возьмём первую фичу, а не сейчас.
-
-## ADR-044. Контракт задачи: критерий выводится до работы, без него задача не стартует
-
-**Принято 2026-11-26.** Репетиция трёх отчётов (2026-11-26) показала: исполнение измерено, а узкое
-место — критерий. Отчёт может быть неопределённым, а критерий — подменённым; пока критерий не
-зафиксирован, любая правка «не та», и цикл не кончается.
-
-1. **Контракт задачи** пишется до любых тестов и правок и состоит из пяти пунктов: симптом (что
-   видно, словами владельца), ожидаемое поведение (наблюдаемое), как это видно (команда, место,
-   действие), границы (что нельзя менять), недостающие факты (вопросы владельцу). В файле задачи
-   ожидаемое поведение — существующее поле `expected`; остальные четыре пункта — таблица
-   `[contract]` с полями `symptom`, `visible`, `boundaries`, `missing`. Контракт замораживается
-   снимком задачи вместе с ней.
-2. **Критерий выводится из слов** — разговора с владельцем или отчёта. Чтение репозитория
-   разрешено только чтобы ответить «как мы узнаем, что починили» (существует ли названное,
-   наблюдаемо ли, где видно), а не «почему сломалось»; причина — работа репродьюсера.
-3. **Лестница контекста**: разговор → слова отчёта → карта (индекс файлов, команд и тестов, без
-   содержимого) → срез файлов → полное чтение ради критерия. Спуск — только за названным фактом;
-   нет названного факта — нет чтения. Полное чтение — последняя ступень оркестратора, и его цель
-   ровно критерий, а не исследование.
-4. **Без контракта задача в работу не отдаётся.** Если критерий не выводится даже после полного
-   чтения — эскалация владельцу с конкретными вопросами; догадка в работу не идёт.
-5. **Контракт замораживается** до начала работы. Сменить его может только владелец отдельной
-   записью; провал попытки — факт о правке, а не повод менять цель.
-6. **Репродьюсер получает контракт** и пишет проверку; если по контракту проверку написать
-   нельзя — возвращает «контракт не фальсифицируем», а не выдумывает тест. Валидатор судит диф
-   против отчёта, а не против того, что оркестратор увидел в коде.
-
-**Почему.** В первом кейсе репетиции код-вердикт принял правку «ADR-001…043 и далее», потому что
-критерий проверял только числа, а требование — «включая последнее». Во втором критерий прошёл и на
-фиксе ремонтника, и на историческом эталоне, но валидатор нашёл, что `resume` снова теряет
-уровень. В третьем расплывчатый отчёт дал отказ с перечнем недостающих фактов. Во всех трёх провал
-был не в исполнении, а в том, что критерий и требование разошлись.
-
-**Следствие.** На задачу добавляется один вызов (контракт) и, когда слов мало, чтение ради
-критерия; эскалаций станет больше. Метрика постановки — доля эскалаций: ноль значит, что
-оркестратор выдумывает критерий; слишком много — что отчёты плохие. Правило D44 («критерий —
-живая падающая проверка») не отменяется: контракт говорит, **что** проверять, `repro` — **чем**.
-
-Пункт 4 теперь ворота, а не намерение: `dispatch` задаёт вопрос `intake` до любых контуров и
-отказывает задаче без контракта событием `task.refused` — до оплаты и без записи попытки. План
-кампании несёт тот же контракт у каждого шага (`[step.contract]`), и шаг без него называется
-проблемой плана до старта.
-
-**Третья отметка.** Приёмка называлась тремя отметками, а записывалась только первая (код) и, при
-объявленном читателе, вторая (причина). `pantheon accept <box> <задача>/<метка> [--note] [--reject]`
-пишет решение владельца рядом с архивной правкой: кто, когда, про какой дифф и коммит. `history`
-показывает отметку, а без неё — «владелец ещё не решил», потому что отсутствие решения тоже факт.
-Адрес без закрытой правки отвергается; та же отметка дважды не становится вторым решением; позднее
-«нет» идёт за ранним «да» — файл хранит все отметки по порядку, а не последнюю вместо всех.
-
-## ADR-045. Архив правок: история причин, а не история коммитов
-
-**Принято 2026-11-26.** Коммит говорит, что изменилось, но не почему и чем проверяли. Когда
-правок много, костыли начинают конфликтовать, и разобрать конфликт по истории коммитов нельзя:
-у коммита нет контракта, падающей проверки, замечания валидатора и отброшенных вариантов. Плюс
-история коммитов переписывается, а причины остаются.
-
-1. **Единица архива — правка с причиной:** контракт и отчёт, дифф, обе проверки с хешами, вердикт,
-   замечание валидатора, отклонённые попытки (дифф, класс отказа, одна фраза почему), цена и
-   время, тронутые пути.
-2. **Триггер — закрытие правки (коммит), не пуш:** пуш может не случиться, а факт закрытия уже есть.
-3. **Проекция, не журнал.** Архив собирается из записи коробки при закрытии, руками не пишется.
-   Источник истины о дереве — репозиторий, о причинах — архив; второй правдой о коде он не
-   становится.
-4. **Живёт в коробке проекта**, не в репозитории; индекс — по путям и по времени.
-5. **Читателей три:** рефакторинг (карта модуля: какие правки, зачем, что отменяют друг друга),
-   разбор конфликта (какие правки трогали обе стороны и когда), репродьюсер (что уже меняли в этих
-   путях и почему). Запрос ограничен: правки по путям из карты, контракт и вердикт; дифф — по
-   требованию. Чтение истории подчиняется тому же правилу, что и чтение кода: оплачено названным
-   фактом.
-6. **Правило противоречия:** новый контракт сверяется с архивом по своим путям. Явное
-   противоречие пункту старого контракта — эскалация владельцу: это смена решения, а не ремонт.
-   Обычная правка, которая просто трогает тот же файл, не эскалируется. Построено 2026-11-26:
-   читатель объявляется в `persona/validator.toml` и вызывается до оплаты исполнителя; он обязан
-   назвать адрес в архиве и старый пункт дословно, а код проверяет, что и адрес, и пункт в архиве
-   есть, — ссылка, которой нет, ничего не стоит. Задача при этом отказывается, а не чинится, и в
-   записи и в `fasti` (`contract.contradiction`) остаётся фраза с обоими пунктами. Нет архива на
-   этих путях — сравнения нет и денег нет; есть архив, а читатель не объявлен — запись говорит,
-   что контракты не сравнивались: названный пропуск вместо тихого прохода.
-
-   Живой прогон на коробке trajan (2026-11-26) нашёл две ошибки, обе исправлены. Первая: история
-   рисуется строками `ожидаемое: …`, и читатель цитировал строку вместе с подписью — код считал
-   цитату чужой, хотя пункт был на месте; подпись теперь снимается до сравнения, а сравнивается
-   по-прежнему дословный пункт. Вторая: без годной цитаты в записи оставалась только фраза «ничего
-   не вышло», и разобрать её было нечем; теперь запись хранит, что читатель сказал (обрезком), и
-   цену вызова, а `contract_comparison` в записи называет историю, цитату и цену. Сравнение видно
-   и в `status` (`contracts  on: …`), и в сводке `acta`.
-7. **Построено 2026-11-26 вместе с первым читателем.** Архив без запроса — кладбище, поэтому
-   вместе с записью единицы сделан `pantheon history`: список закрытых правок и выборка по путям
-   (`--path src/app/**`), дифф — по требованию (`--diff <задача>/<метка>`), а не в общем ответе.
-   Запись делает `_finish`: из той же записи, что ложится в `tabularium/`, а не из процесса,
-   который эту запись создал. Хешируются определение проверки (из замороженной задачи) и её
-   отчёт, у видимой — сама команда и её вывод; у отклонённых попыток — класс и хеш диффа, фраза
-   «почему» — слова самой записи. Индекс по путям пересобирается из единиц при каждой записи:
-   индекс, который может расходиться с единицами, — вторая правда об архиве. Дифф копируется в
-   единицу, чтобы архив не зависел от каталога, который однажды почистят. Сбой записи не меняет
-   вердикт и не молчит: событие `archive.failed` с причиной.
-
-## ADR-046. Отказ приёмки: класс считается кодом, попыток две, трейс не скармливается обратно
-
-**Принято 2026-11-26.** Приёмка может не пройти, и вопрос не в том, что делать с трейсом, а в том,
-что он не должен становиться промптом: если отдать модели историю попыток, растут расход и дрейф.
-Обрабатывается не трейс, а класс отказа — какие проверки разошлись. Это факт, его считает код.
-
-1. **Классы.** Обе проверки упали — правка неполная: повтор ремонтнику с выводом видимой проверки.
-   Видимая прошла, скрытая нет — правка подогнана под видимую или видимая слаба: повтор с пометкой
-   «поведение не то», без текста скрытой; на повторе — класс «критерий слабый», и это работа
-   репродьюсера. Скрытая прошла, видимая нет — сломана проверка, а не продукт: чинить проверку.
-   Обе прошли, валидатор против — подмена требования: контракт уходит владельцу, повтора нет.
-   Красная база не по нашей причине — чинить стенд, а не задачу.
-2. **Две попытки** (пока). После второй неудачи задача возвращается с записью, не закрывается. Тот
-   же класс дважды подряд — стоп раньше: повтор без прогресса не покупается. Потолок можно поднять
-   до трёх — это число, а не принцип.
-3. **Трейс — улика, не промпт.** В записи остаются контракт, карта, проверки, выводы, диффы
-   попыток, класс и цена. Модель получает контракт, срез и вывод упавшей проверки — не историю
-   разговоров.
-4. **Класс считается по факту** — какие проверки упали и что сказал валидатор. Это
-   детерминированная функция, поэтому остановка не зависит от настроения модели.
-
-**Почему.** Репетиция трёх отчётов: в первом код-вердикт принял подмену формулировки; во втором
-валидатор нашёл, что `resume` теряет уровень; в третьем расплывчатый отчёт дал отказ. Ни один
-провал не был провалом исполнения — все были провалами критерия или формулировки.
-
-**Следствие.** Приёмка трёхзначна: прошло, не прошло по правке, не прошло по критерию. Валидатор
-не выносит вердикт — он называет контрпример; контрпример становится проверкой, и снова решает код.
-
-**Следствие (2026-11-26, вторая попытка).** Повтор запускает сама коробка: `dispatch` (и очередь
-`flow`) после повторяемого класса делает один `resume --retry` и возвращает уже вторую попытку, так
-что отдельного «пойди и повтори» у владельца нет. Вторая попытка оплачивается из того же бюджета
-задачи, поэтому отказ по деньгам или по потолку вызовов виден как остановка, а не как бесплатный
-повтор. `steps`-движок и кампания второй попытки от `dispatch` не получают: у них свои циклы и свои
-предохранители, и вторая попытка сверху означала бы начать их заново. Остановка пишется событием
-`retry.stopped`: запись попытки уже зафиксирована, и дописывать её вывод значило бы менять запись
-под её же вердиктом. Две попытки в одну секунду не теряют запись — метка сдвигается, и запись об
-этом говорит; сводка второго захода получает время в имени, чтобы не затереть сводку первого.
-
-## ADR-047. Проверка проверки: откатить кусок правки и посмотреть, заметит ли она
-
-**Принято 2026-11-26.** Зелёная проверка говорит, что результат выглядит правильным, но не говорит,
-что она вообще могла покраснеть. Репетиция это и показала: тест остался зелёным, когда из документа
-убрали заголовок, который он якобы охранял. Нужен факт о самой проверке, а не о продукте.
-
-1. **Метод — откат куска.** Берётся применённая правка; по очереди каждый кусок возвращается к
-   прежнему виду в одноразовой копии дерева; та же проверка запускается снова. Покраснела —
-   кусок замечен; осталась зелёной — проверка его не видит. Детерминированно, без модели.
-2. **Кусок зависит от вида правки.** Новый файл — удалить его; удалённый файл — вернуть; блок
-   текста (абзац, строка таблицы) — заменить прежним; значение конфига — вернуть прежнее значение.
-   Переименование, форматирование и правки без смысловых кусков не тестируются.
-3. **Откат обязан оставлять файл валидным.** Если откат ломает формат, проверка краснеет от
-   поломки входа, а не от смысла: такой кусок пропускается с причиной, а не засчитывается как
-   «замечено». Это главная ложь, которую метод обязан исключить.
-4. **Код пока не тестируется.** Откат строки в коде обычно ломает синтаксис, и проверка падает от
-   падения, а не от поведения. Нужен полноценный движок мутаций; до него кусок кода честно
-   помечается «не тестируется», а не даёт ложную тревогу. YAML — по той же причине: в стандартной
-   библиотеке нет парсера, а поддельный соврёт.
-5. **Проверка должна быть зелёной на самой правке.** Красная на правке проверка не может заметить
-   откат: прогон отказывается, а не выдаёт шум.
-6. **Потолки — страховка от прожорливости:** не больше пяти кусков и 120 секунд на прогон; что не
-   влезло, называется числом, а не теряется.
-7. **Результат показывается, а не выносит вердикт.** В отчёте — замечено/слепо/пропущено с
-   причиной; задача от этого не возвращается. Возвращать ли задачу по слепому куску и с каким
-   классом — отдельное решение, когда будет видно, как часто это случается.
-
-**Почему не готовый инструмент.** `pytest-gremlins` (MIT, 1.15.0) ломает только Python, ставится в
-окружение проекта и на момент решения имеет статус alpha; наш случай — документы, конфиги и новые
-файлы, где откат куска работает без парсера и без установки. Когда дело дойдёт до кода, инструмент
-мутаций — кандидат; тогда откат строк останется для текста.
-
-**Следствие.** `pantheon sensitivity <box> --task <файл> [--base <ref>]` читает правку из задачи,
-работает в копиях и ничего не пишет; `dispatch` зовёт его сам и записывает отчёт рядом с вердиктом.
-Первый живой прогон на изменении документации показал ровно то, ради чего он сделан:
-проверка-`grep` заметила один кусок из пяти, остальные для неё не существуют.
-
-Живой прогон задачи в коробке trajan нашёл ошибку: проект этой коробки — подкаталог репозитория, и
-патч применялся в корне репозитория, где файла из правки нет. Теперь рабочее дерево по-прежнему
-строится из репозитория, но правка и проверка говорят путями проекта внутри него; прогон на той же
-правке дал «1 кусок, замечен».
-
-**Проверка в диспетче.** Пункт 7 доведён: `dispatch` зовёт ту же репетицию, когда правка применена и
-у задачи есть своя проверка, и кладёт отчёт в запись рядом с вердиктом. Это меньший прогон — три
-куска и 90 с на весь шаг, потому что вердикт уже оплачен и репетиция не может его пережить; проверка,
-слишком медленная или уже красная, называется непосчитанной, а не выдаёт шум. Вердикт, состояние и
-код выхода от репетиции не зависят: слепой кусок показывается заметкой записи, но задачу не
-возвращает. Возвращать — отдельное решение, и оно по-прежнему за владельцем.
-
-## ADR-048. Движок мутаций: аудит проверок по триггеру, а не гейт
-
-**Принято 2026-11-26.** ADR-047 п.4 честно оставляет код без репетиции: откат строки ломает
-синтаксис, и проверка краснеет от поломки, а не от смысла. Закрыть это может только движок
-мутаций, но он дорог: цена ≈ мутанты × время набора. Гонять его на каждой правке — значит платить
-за аудит проверок в каждом багфиксе и тормозить поток; отказывать правке по выжившему мутанту —
-смешивать «код неверен» с «проверка слаба».
-
-1. **Мутации — аудит проверок, не гейт.** Задача никогда не ждёт мутаций, и выживший мутант не
-   возвращает задачу и не меняет вердикт. В записи — число и адрес мутанта, не приговор.
-2. **Триггеры, по убыванию ценности:** (а) после ложного `pass` или утекшего бага — аудит
-   тронутого модуля один раз, это прямое доказательство слепоты проверки; (б) когда написана
-   новая проверка на дефект (`repro`) — один прогон «убивает ли она мутантов вокруг правки»;
-   (в) периодический отчёт — раз в месяц, только чтение, динамика по модулям; (г) перед релизом
-   или крупным разворотом — только критические пути.
-3. **Объём — кусок правки или один модуль.** Никогда весь репозиторий: мутанты по изменённым
-   строкам, потолок по времени и числу; что не влезло, называется числом, а не теряется.
-4. **Эквивалентный мутант — кандидат, а не дыра.** Выживание записывается с адресом и строкой;
-   человек или тест решает, дыра это или эквивалент. Автоматического «вернуть задачу» нет.
-5. **Инструмент — сменный.** Первый — Python (`pytest-gremlins`, MIT, alpha); интеграция на
-   уровне отчёта sensitivities и записей, не зависимостью среды: harness остаётся на стандартной
-   библиотеке.
-6. **Пока не построено.** До движка код честно называется «не тестируется» (ADR-047 п.4);
-   решение фиксирует сценарии, чтобы мутации не гонялись в каждом прогоне и не выдавались за
-   вердикт.
-
-**Построено 2026-11-27 — ADR-053.** Аудит собран на названных поломках и стандартной библиотеке;
-п.5 изменён сознательно: генератор мутантов остаётся сменным инструментом отчёта, а первый
-инструмент здесь — поломка, которую человек называет и объясняет. Вердикт не тронут (п.1), триггеры
-(п.2) остаются правилом запуска.
-
-## ADR-049. Пакет контекста: одна строка последствия вместо указателей
-
-**Принято 2026-11-26.** D21 велел собирать контекст кодом и класть перед моделью прошлые задачи по
-путям с причиной и **указателями**: адрес записи и путь её файла, «модель открывает полную запись,
-только если это решает работу». Замер (`pilot/context-block/`) показал, что вторая половина этого
-правила не выполняется: за шесть боевых прогонов ни один не открыл ни одной записи, хотя каталог
-смонтирован и читается. При этом указатели не были пустым местом для модели: она их читала и
-ссылалась на них в рассуждении. А ответ с полным списком и без блока вовсе совпал побайтно — значит
-список не менял работу, а стоил 2 550 символов (~640 токенов) в каждом ходе, пересылаемых на каждом
-вызове модели.
-
-1. **Блок — одна строка последствия.** Сколько записанных изменений касается объявленных путей,
-   какое из них последнее (задача, вердикт, тема) и что отмена записанного решения — дело владельца:
-   «если задача сама того не просит — не отменяй». Строка отвечает на вопрос «что здесь уже решено»,
-   а не перечисляет, где это лежит.
-2. **Инвентарь остаётся в записи, не в промпте.** Адреса, причины отбора («touches src/click/core.py»),
-   счёт вытесненных и нечитаемых записей живут в JSON пакета и в `pantheon records`; человеку они
-   нужны, модели — нет.
-3. **Потолок — 600 символов и одна строка.** Длинная тема режется по слову, а не тащится целиком;
-   если блок когда-нибудь снова станет списком, это отдельное решение с отдельным замером.
-4. **Строка напоминает, а не запирает.** Отказать задаче она не может: отмена записанного решения
-   остаётся у валидатора противоречия (ADR-045 п.6) и у владельца, а исполнитель — не вторые ворота.
-   Отказ исполнителя на задачу, которую владелец отправил, был бы гейтом не на том слое.
-5. **Что куплено и что нет.** Куплено: напоминание в шесть раз дешевле (437 символов против 2 550,
-   ~110 токенов против 640; сами токены — около 0,001¢ за ход). Не куплено: изменённый ответ — на
-   задаче-отмене правка та же, что без блока. Для закрытых задач строка дублирует сообщение коммита
-   (номер задачи, вердикт, тема), которое модель читает сама; уникальна она для истории без коммита —
-   остановленных и возвращённых попыток.
-6. **Триггер пересмотра.** Если у коробки появятся задачи, где решение принимается только по
-   незакоммиченной истории, или если модель начнёт открывать записи сама, — блок пересматривается
-   новым замером, а не догадкой.
-
-## ADR-050. Потолок памяти коробки: 1 ГБ, потому что 512 МБ убивали ход
-
-**Принято 2026-11-26.** `MEMORY_LIMIT = "512m"` ставился как страховка: контейнер агента не должен
-съесть хост. Замер честного A/B (`pilot/bare-honest/`) показал, что страховка била не по хосту, а по
-самой работе: шлюз и CLI агента занимают ~370 МБ анонимной памяти, и ядро убивало `hermes` по OOM
-через 20 с после старта хода. Два первых хода умерли ровно с двумя OOM в журнале ядра (20:22:48 и
-20:23:52) и без единой правки. Тем же «Gateway disconnected; turn outcome is unknown» кончились все
-шесть ходов голого в серии и один вызов коробки — это был тот же OOM, а не «обрыв шлюза».
-
-1. **Потолок 1 ГБ, а не «снять».** Хост общий (12 ГБ, рядом демо), потолок остаётся стражем. 1 ГБ —
-   с запасом: анонимная память хода ~370 МБ, остальное занимает страничный кэш, который ядро отдаёт
-   под давлением. За пять ходов при 1 ГБ — ноль OOM.
-2. **Страж ниже собственного аппетита агента — не страж, а поломка.** Граница, в которую агент
-   упирается на 20-й секунде, защищает хост от работы, а не работу от хоста: вместо отказа на входе
-   она убивает ход, теряет счёт и оставляет «неизвестный исход».
-3. **Цена ошибки названа в деньгах.** Два убитых хода — 0,62¢ и два пробных вызова — 0,01¢; в серии
-   тот же OOM стоил 16¢ фантомных зарядов (сторож подставлял потолок вместо фактической цены;
-   лечение — `fe7364d`).
-4. **Что не решено.** `less` в образе нет: набор внутри контейнера красен на 24 тестах пагинатора
-   при любом коде. Коробку это не задевает — её ворота гоняют набор на хосте, — а любой замер внутри
-   контейнера задевает. На этот раз `less` поставлен в живой контейнер и при пересоздании исчезнет.
-5. **Триггер пересмотра.** Если анонимная память хода подойдёт к 1 ГБ или хост начнёт делить коробку
-   с другими тяжёлыми процессами, потолок пересчитывается по `memory.peak` и `memory.stat`, а не на
-   глаз.
-
-## ADR-051. Самопроверка в контейнере: `up` ставит инструменты, карточка называет команду
-
-**Принято 2026-11-26.** До этого дня исполнитель не мог проверить себя, и это было решением, а не
-недосмотром: проект смонтирован только на чтение, venv проекта собран под 3.12 при системном 3.13 в
-контейнере, а промпт прямо запрещал запускать набор — «этого окружения у тебя нет». Честный A/B
-показал цену этого решения: агент, у которого проверка работает, дал 5/5 зелёного за 0,26–0,81¢ на
-задачу, тогда как коробка платит в среднем 1,23¢ и получает красные первые ответы, потому что
-узнаёт о поломке от ворот, а не от себя.
-
-1. **`up` ставит то, без чего проверка красна по причине среды.** `BOX_PACKAGES = ("less",)`:
-   в образе нет `less`, и 24 теста пагинатора в проекте-примере красны при любой правке. Установка
-   идемпотентна (сначала `command -v`, потом `apt-get`), а неудача — ошибка `up`, а не заметка:
-   среда, собранная наполовину, опаснее несобранной.
-2. **Самопроверка разрешена, ворота остаются судьёй.** Агент копирует проект в `/opt/data/work/` и
-   гоняет команду, названную карточкой; ответ он всё равно отдаёт дифом, а вердикт выносит прогон
-   коробки. Самопроверка — способ не тратить комнату вызова на заведомо красное, а не вторая приёмка.
-3. **Карточка называет работающую команду, а не намерение.** `.venv` проекта собран под 3.12, а
-   системный интерпретатор в контейнере — 3.13, поэтому `.venv/bin/python -m pytest` не видит pytest,
-   хотя он установлен; рабочая форма — `PYTHONPATH=src:.venv/lib/python3.12/site-packages
-   /usr/bin/python3 -m pytest -q`. Карточка, называющая нерабочую команду, хуже отсутствия карточки.
-4. **Замер сделан в тот же день, на двух задачах серии.** С самопроверкой: задача 1 (та, где раньше
-   первый ответ был красный и ворота отказывали) — **1 попытка, 1,47¢, 117 с** вместо 2 попыток,
-   2,58¢ и 186 с; задача 2 — **0,43¢ и 52 с** вместо 0,74¢ и 56 с. Обе зелёные с первого ответа,
-   verdict `pass`. Итого на этих двух задачах 3,32¢ → 1,90¢, время 242 с → 170 с. Это сигнал, а не
-   доказательство: две задачи, один прогон, и часть разницы могла дать сама карточка с командой
-   (в старом прогоне её не было).
-5. **Триггер пересмотра.** Если ходы станут заметно длиннее и дороже (агент гоняет набор ради
-   любопытства), запрет возвращается в промпт, а список пакетов сокращается до нужного.
-
-
-## ADR-052. Достройка на живом проекте: спецификация до работы, а у теста — названная поломка
-
-**Принято 2026-11-27.** Первая задача не на демо-проекте, а на DocFlow: не фича, а тесты — «пока
-тесты», но сценарий тот же, что у достройки (D44/ADR-043 п.3), и по дороге он дал критерий для
-целого класса задач. Задача: `crm.py` собирает то, что уходит в CRM (заголовок документа и
-комментарий к сделке), и тестов у этих двух функций ноль; покрытие файла 56%.
-
-1. **Достройка идёт тем же путём, что и фича.** Задача `kind = "feature"`, `repro` — это
-   спецификация, написанная до работы и красная потому, что поведения (или файла теста) ещё нет;
-   владелец принимает спецификацию словами до запуска; вердикт — `repro` плюс оба набора проекта
-   (политика DocFlow: набор продукта с гейтом покрытия и набор ассистента), коммит — в ветке.
-   Preflight остаётся тем же и уже окупился: он поймал сломанную спецификацию (`SyntaxError` в
-   хвосте) до оплаты модели — это и есть «красна не по той причине», которую видно в хвосте.
-2. **Критерий задачи «написать тест» — тест, который краснеет от названной поломки.** `repro`:
-   (а) требует названный файл теста; (б) гоняет его на чистой копии `git archive HEAD` плюс этот
-   файл из рабочего дерева — должен быть зелёным; (в) вносит в копию одну названную поломку
-   (здесь — из комментария убрана строка `Phone:`) и требует красного. Копия, а не рабочее дерево:
-   продукт не мутируется ни на секунду. Больше проверка не обещает: она доказывает, что тест
-   замечает одну названную поломку, а не что он покрывает всё.
-3. **Почему не «файл существует и зелёный».** Зелёный тест на текущем коде говорит «ничего не
-   сломалось», а не «тест что-то проверяет»: `assert True` прошёл бы. Названная поломка —
-   механическая, и её замечает код, а не читатель отчёта. Это тот же ход, что `repro` у ремонта,
-   только поломку вносит не дефект, а проверка.
-4. **Самопроверка в контейнере на DocFlow невозможна.** В образе python 3.13/3.14, venv проекта —
-   3.12 с собранными расширениями (flask, pydantic), pytest в образе нет; запуск набора там падает
-   по причине среды. Карточка проекта говорит это прямо, а общий промпт исправлен: проверять себя
-   можно только когда карточка называет рабочую команду, иначе — сразу ответ. D52/ADR-051 остаётся
-   для проектов, где команда работает.
-5. **Живой прогон.** Первая попытка: агент копировал проект и искал pytest в контейнере, потолок
-   вызова 300 с убил ход, цена не отчиталась, и задача закрылась потолком 8¢ — вторая попытка была
-   остановлена бюджетом, а не делом. Наследник (в файле — `parent` и `why`) поднял потолок вызова до
-   600 с, снял видимую проверку (в контейнере её нечем гонять) и назвал причину. Второй прогон:
-   **89,5 с, 0,55¢** (176 616 входных токенов, 166 144 из кэша), verify 143,6 с, 3 из 3 проверок,
-   `crm.py` 56% → 87%, покрытие проекта 74,31% → 75,25%, коммит `6f3fcef` в ветке
-   `pantheon/crm-tests`. Спецификация совпала с ответом: восемь тестов, все поля, валюта, маршрут,
-   пустые поля.
-6. **Дефект коробки, найденный этим прогоном.** `up` сеял `config.yaml` через
-   `docker compose run -u <uid>`, а образ отказывается стартовать с произвольным UID: свежая
-   коробка оставалась без конфига и не поднималась, `up` печатал предупреждение и выходил.
-   Исправлено: сев без `-u`, владение задают `HERMES_UID`/`HERMES_GID` из compose; тест требует,
-   чтобы в команде сева не было `-u`, а в compose были оба UID.
-
-**Следствие.** Ветка `pantheon/crm-tests` — не main: слияние и пуш остаются словом владельца.
-Задача «тест» теперь стоит один вызов и ~0,5¢ на этом проекте, а её вердикт не зависит от того,
-как красиво тест назван. Ограничение, которое надо помнить: названная поломка — одна; тест может
-быть зелёным на ней и слепым к другому поведению, и это видно из записи, а не скрыто.
-
-## ADR-053. Аудит мутаций: названная поломка, а не генератор мутантов
-
-**Принято 2026-11-27.** ADR-048 оставил движок мутаций непосстроенным и назвал первый инструмент
-(`pytest-gremlins`). Живой прогон на DocFlow показал, что единица здесь другая: в задаче «написать
-тест» поломку называет человек — убрать строку `Phone:` из комментария к сделке, — а не генератор
-мутантов. Поэтому аудит построен на стандартной библиотеке и названных поломках.
-
-1. **Что объявляется.** Файл аудита: `schema_version`, `check` (argv — проверка, чью зоркость
-   меряем), необязательные `task` и `why` и `[[break]]` с полями `path`, `old`, `new`, `why`.
-   Объявление — данные, а не команда: его читают и ревьюят до запуска.
-2. **Что гоняется.** Дерево — HEAD плюс `git diff HEAD` плюс неотслеживаемые файлы, не попавшие
-   в ignore, то есть ровно то, что судил бы `dispatch`, — в одноразовом worktree; на каждую
-   поломку своя копия. Сначала базовая проверка обязана быть зелёной: красная проверка ничего не
-   доказывает. Потом старая строка заменяется новой, файл компилируется, проверка гоняется в копии.
-   Проект не трогается: мутируется копия.
-3. **Что значит ответ.** `noticed` — проверка покраснела; `blind` — осталась зелёной;
-   `not-applied` — строки больше нет в дереве (поломка устарела); `invalid` — поломка не
-   компилируется, и покраснение было бы ложью; `timeout` — проверка не успела. Вердикта нет
-   (ADR-048 п.1): выжившая поломка не возвращает задачу и не меняет вердикт.
-4. **Почему не генератор.** Генератор мутантов — сменный инструмент (ADR-048 п.5), и его место —
-   отчёт sensitivities: объём и динамика по модулям. Здесь нужна поломка, которую человек может
-   объяснить словами и защитить перед владельцем: генератор даёт объём, названная поломка — смысл.
-   Генератор придёт отдельным решением, если понадобится; harness остаётся на stdlib.
-5. **Живой прогон (2026-11-27, DocFlow).** Аудит на восемь тестов из задачи `t-20261127-crm-tests-2`:
-   поломка «комментарий к сделке перестаёт называть телефон» — `noticed` (1 failed, 7 passed);
-   поломка «карточка поставщика перестаёт нести IBAN» — `blind` (8 passed): тест смотрит только
-   комментарий сделки. 2,5 с, 0¢ (модели нет), запись в `tabularium/mutatio/`. Найденное — не
-   дефект теста, а граница его объёма, названная адресом.
-6. **Две ловушки, найденные на этом же прогоне.** Первая: копия несла `__pycache__`, и поломка,
-   оставляющая файл того же размера, могла попасть в ту же секунду mtime — Python верил старому
-   байткоду, проверка оставалась зелёной. Кэши (`__pycache__`, `.pytest_cache`, `.mypy_cache`,
-   `.ruff_cache`) в копии стираются. Вторая: в worktree нет venv проекта, и проверка падала на
-   зависимостях (`No module named 'fastapi'`); `.venv` подключается симлинком, как в preflight.
-7. **Граница, которую надо помнить.** Названная поломка доказывает зоркость ровно к ней и не
-   доказывает покрытие. Аудит не гоняется на каждой правке и не входит в вердикт; его триггеры —
-   те же, что в ADR-048 п.2.
-
-## ADR-054. Спека — пакет и запись: Spec Kit как поставщик документов, а не исполнитель
-
-**Принято 2026-11-27.** Владелец решил взять GitHub Spec Kit в контур, но как внешний процесс,
-который пишет документы до работы, а не как новый фундамент: контроль остаётся у Пантеона.
-Посадка — за столом архитектора, а не внутри контура `arch`: там один оплаченный вызов, а
-Spec Kit — интерактивная сессия с человеком в чате агента.
-
-1. **Иерархия уже есть, и она держится ссылками.** Рельсы (`.pantheon/rails.toml`: бриф, цели,
-   вехи, метрики, принципы) принимает владелец; рамка (`architecture.toml` — карта Aurelius,
-   `kinds.toml` — политика путей, `.trajan/context.toml` — требования проверок) — фундамент;
-   кампания (`.pantheon/expeditiones/<id>.toml`) — план фичи; задача (`mandata/<id>.toml`) — шаг
-   с критерием. Spec Kit не новый уровень: он производит документы, из которых собирается
-   **пакет спецификации** между рамкой и задачей.
-2. **Пакет — наш формат, не их.** Каталог: `manifest.toml`, `spec.md` и, если процесс дал,
-   `tasks.md` как улика. Манифест называет `id`, `milestone`, `source` (процесс и версия), `why`
-   и `[[task]]` с `id`, `kind`, `goal`, `paths`, `expected`, `repro` и `contract` (симптом, что
-   видно, границы — слова владельца). Задача без `repro` или без контракта — отказ импорта:
-   критерий не додумывается, а пакет, который нельзя отдать, не пакет. Пакет копируется в коробку (`tabularium/spec/<id>/`) и
-   дальше не меняется — заморожен копией, а не ссылкой на чужую папку.
-3. **Приёмка — запись.** `pantheon spec <id> --accept --note "слова владельца"` пишет
-   `tabularium/spec/<id>.json`: отпечаток дерева пакета, файлы, задачи, кто, когда, слова, и
-   событие `spec.accepted` в ленту (`fasti`) — лента и запись держатся вместе. Правка копии —
-   факт с двумя отпечатками (`changed`), и `dispatch` его видит.
-4. **Ворота.** `dispatch` после контракта и до оплаты требует от задачи вида `feature`:
-   `spec = "<id>"`, пакет импортирован, принят, отпечаток совпадает, задача есть в пакете. Задача
-   `architecture` пишет саму рамку, поэтому пакета не требует: её намерение и есть рамка. Узкие виды (`bugfix`, `hotfix`, `docs`, `security`) идут как сегодня, и отказ называет
-   и вид, и команду. Пакет с задачей незнакомого вида — отказ импорта, а не молчание.
-5. **Карантин.** Процесс крутится в отдельной папке; `.specify/` и `specs/` в проект не попадают,
-   проект пишет только Caesar. Пакет живёт в коробке; в репозиторий его приносит отдельная правка
-   документации, если понадобится.
-6. **Необязательная зависимость.** Ядро не знает их формата: адаптер — один модуль, `source`
-   фиксирует версию процесса. Нет Spec Kit — пакет пишется руками, путь тот же.
-7. **Что не строим.** Абстракцию «Process Provider» с единственной реализацией; разбор
-   `tasks.md` регулярками; запуск реализации и сходимости внутри прогона; установку Spec Kit как
-   зависимость. Чеклист процесса — материал, вердикт даёт Trajan.
-8. **Дрейф двух родов.** Намерение защищает замороженный пакет (спека с не-целями не уезжает),
-   код — Aurelius (модель против дерева) и Trajan (проверки). Поэтому Spec Kit по иерархии
-   подчинён Aurelius, а не наоборот.
-9. **Непрерывная работа — следующим решением.** Фича как кампания (шаги из пакета, `pantheon
-   advance`, вердикт на каждом шаге) — отдельный шаг: пакет фиксирует намерение, кампания
-   исполняет. Это решение строит пакет, запись и ворота; связь пакета с кампанией — следующий
-   ADR, когда первый пакет станет кампанией. Шаг кампании уже несёт `spec = "<id>"` (2026-11-27): без него ворота отказали бы фиче-шагу, рождённому из плана.
-
-**Следствие.** Один глагол, одна запись, одна проверка в `dispatch`; ядро, Caesar, Trajan и
-коробка не меняются. Ориентир объёма — 3–4% harness, размером с аудит мутаций.
-
-## ADR-055. Рельсы принимаются двумя отметками: предложение и приёмка
-
-**Принято 2026-11-27.** Владелец сказал, что roadmap он не принимает один — только в диалоге
-с архитектором. Значит, у рельсов должно быть две отметки: предложение (архитектор) и приёмка
-(владелец), и запись хранит обе, а не одну.
-
-1. **Сегодня одна.** `pantheon rails --approve` пишет запись с отпечатком рельсов, кто принял и
-   слова; предложения в контуре нет. Правка рельсов после приёмки — факт с двумя отпечатками, но
-   кто и что предлагал, из записи не видно.
-2. **Предложение — запись.** `pantheon rails --propose --note "что и почему"` замораживает текущий
-   `.pantheon/rails.toml` в коробку (`tabularium/forma/rails-proposal-<at>.json`): отпечаток, автор,
-   слова, время и, если спрашивали, вопросы с ответами. Правка файла после предложения — новое
-   предложение, старое остаётся уликой.
-3. **Приёмка требует предложения.** `--approve` отказывает, если для текущего отпечатка
-   предложения нет: подпись под тем, что никто не формулировал, — не приёмка. Запись приёмки
-   называет путь и отпечаток предложения; диалог становится двумя ссылками, а не памятью.
-4. **Кто предлагает — заявка, не доказательство.** `--proposer` называет автора, отпечаток и время —
-   улика; код не проверяет авторство и не притворяется, что проверяет.
-5. **Диалог не парсится.** Вопросы и ответы остаются в разговоре; в контуре — два факта:
-   предложение и приёмка. `--delegate` (вопрос и default) остаётся при приёмке, но вопросы
-   диалога принадлежат предложению: спрашивал архитектор, отвечал владелец.
-6. **Тяжёлые ревизии.** `--revise` уже требует причину и цену; он остаётся, но новая рамка
-   принимается новой парой отметок: правка, предложение, приёмка.
-7. **Рамка — следующим применением того же приёма.** У рамки (`pantheon approve`) сегодня одна
-   отметка; её дырка названа здесь, чтобы не открываться заново, и закрывается тем же приёмом
-   отдельным решением.
-
-**Следствие.** Два маленьких дела: `--propose` и требование предложения у `--approve`; запись
-приёмки получает ссылку на предложение. Рельсы нельзя принять, не сформулировав, — это и есть
-диалог с архитектором.
-
-## ADR-056. Пакет становится кампанией: план пишется один раз, на приёмке
-
-**Принято 2026-11-28.** ADR-054 п.9 назвал связь пакета с кампанией следующим решением. Оно
-здесь: фича из пакета исполняется не одной задачей, а кампанией, и связь держится ссылками, а
-не порядком вызовов.
-
-1. **Пакет объявляет кампанию.** В манифесте появляется `[campaign]`: `goal`, `acceptance`
-   (утверждения владельца и шаг, чей вердикт каждое покрывает), `mode`, `attempts`, `budget`.
-   Шаги — задачи пакета; задача, на которую ссылается acceptance, обязана быть в пакете, иначе
-   импорт отказывает.
-2. **План — файл проекта, но не правка продукта.** После приёмки пакета пишется
-   `.pantheon/expeditiones/<id>.toml` — один раз: существующий план не перезаписывается, а
-   изменённая фича — новый пакет. План — стол архитектора, как и рельсы; продукт по-прежнему
-   пишет только Caesar, потому что шаг исполняется в своих путях.
-3. **Шаг несёт `spec = "<id>"`.** Без этого ворота спеки отказали бы фиче-шагу, рождённому из
-   плана; поле добавлено 2026-11-27 и проведено через `task_for`.
-4. **«Фича сделана» — вердикт кампании,** а не галочки чужого чеклиста: все шаги закрыты
-   строгим pass, у каждого свой вердикт Trajan, а запись кампании хранит отпечаток плана.
-5. **Что не строим.** Автозапуск `advance` из приёмки (приёмка — отметка, а не курок);
-   кампании без пакета (обычные кампании остаются как есть); перезапись плана.
-6. **Граница, которую надо помнить.** Пакет фиксирует намерение, кампания — исполнение;
-   отпечаток пакета в записи приёмки и отпечаток плана в записи кампании — две улики, и ни одна
-   из них не вердикт.
-7. **Шаг несёт ещё и id задачи внутри пакета.** (после первого живого прогона 2026-11-28)
-   Кампания отправляет шаг под именем `<кампания>-<шаг>`, чтобы два плана не сталкивались в
-   записях коробки; пакет называет сам шаг. Поэтому задача получает `spec_task`, и ворота
-   спеки сверяют его, а не собранное имя. Без этого первый живой шаг отказал на воротах, ни
-   разу не дойдя до модели (0¢): «задача `s-…-t-…` не в пакете `s-…`». Поле пишется в снимок
-   задачи, поэтому переживает `amend`; задача, назвавшая `spec_task` без `spec`, отказывает.
-8. **Шаг несёт `repro` задачи пакета.** (там же, второй разрыв) План писал goal, paths,
-   contract и spec, но не скрытую проверку пакета, поэтому шаг закрывался вердиктом проверок
-   проекта: критерий «тест краснеет без строки IBAN» никем не проверялся, хотя acceptance
-   считалась закрытой. Теперь `repro` пишется в план, `task_for` передаёт его задаче, а
-   `campaign.problems` отказывает фиче-шагу, который ссылается на пакет и не объявляет
-   `repro`.
-
-**Следствие.** Связь двух миров — один блок в манифесте, одна ссылка `spec` в шаге и один
-вердикт; `pantheon advance` гоняет шаги по одному, как и раньше.
-
-## ADR-057. Spec Kit — плагин у порта, а не часть ядра
-
-**Принято 2026-11-28.** Владелец поставил требование: граница должна быть устройством, а не
-намерением, и Spec Kit не смеет стать полноценной частью ядра.
-
-1. **Порт — наш формат.** Ядро знает только пакет: `manifest.toml`, `spec.md` и задачи с
-   контрактом и `repro`. Ни `tasks.md`, ни `.specify/`, ни команды процесса оно не читает:
-   тест `test_the_core_does_not_name_an_outside_process` валит сборку, если в `harness/`
-   появится имя процесса или его каталог.
-2. **Адаптер — снаружи.** Процесс пишет документы в карантине, человек у стола архитектора
-   собирает из них манифест, ядро импортирует. Адаптер необязателен: без него пакет пишется
-   руками, и путь тот же.
-3. **Единственный след — `source`.** Пакет называет процесс и версию строкой; ядро её хранит,
-   но не разбирает. Улика, а не зависимость.
-4. **Что считать нарушением.** Чтение `.specify/`, разбор `tasks.md`, вызов `specify` из
-   `dispatch`, импорт их шаблонов в код — любое из этого новое решение, а не правка на ходу.
-5. **Смена инструмента.** Другой процесс — другой манифест того же формата; удаление Spec Kit
-   не меняет ни одной строки ядра. Это и есть проверка границы: убери адаптер — система работает.
-
-**Следствие.** Граница держится тестом, форматом и карантином; имя процесса остаётся в
-документации и в `source`, но не в ядре.
-
-## ADR-058. Рамку можно принять без архитектурной модели, если инструмент её не читает
-
-**Принято 2026-11-28.** Первая попытка поставить рамку DocFlow упёрлась в инструмент: Aurelius
-компилирует модель в `import-linter`, а тот (2.17, через grimp) отказывается видеть плоский
-репозиторий — «`app` is a module, not a package». У DocFlow почти весь продукт — файлы верхнего
-уровня (`app.py`, `crm.py`, `intake.py`), поэтому модель границ проверить нечем.
-
-1. **Рамка — три именованных файла, но не все три обязательны.** Владелец принял рамку DocFlow
-   из одного `.trajan/context.toml`; запись приёмки называет отсутствующие
-   `.pantheon/architecture.toml` и `.pantheon/kinds.toml`.
-2. **Отсутствие модели — названная дыра, а не тихий проход.** В каждом акте остаётся
-   «архитектура не проверена», в приёмке — список missing; кампания может стать `complete`, но
-   это значит «шаги прошли проверки», а не «границы сошлись».
-3. **Проверка границ работает только для репозиториев-пакетов.** Плоские модули не читаются ни
-   `import-linter`, ни `grimp`; второй бэкенд (`tach`) или упаковка проекта — отдельные решения,
-   не побочный эффект приёмки.
-
-**Следствие.** Рамка DocFlow принята 2026-11-28 (`sha256:89e36d7…`); дальнейшее — отдельным
-решением.
+**What this does not change.** The ceiling of a single call stays with the box and the shape; a task may
+ask for less. "How much is left" is not stored as a separate counter: it is computed from the records, so
+a forgotten or forged counter cannot exist. The price of reading the change enters the task's sum per
+the run record; a call without a price is not considered free — it is counted by the ceiling, and if
+there is no ceiling, this is named in the stop reason.
+
+**Found during implementation, not fixed.** Two `dispatch-<time>.json` records in one second are written
+to one file: the second overwrites the first. On a real run this is rare, in tests it is routine;
+therefore the "no progress" signal reads the attempt files, not the run records. The loss of a record
+itself is a separate defect, it is recorded in the handoff and awaits a decision. The summary in `acta/`
+is one per task per day — this is intentional: history lives in the records, acta is what the owner
+reads.
+
+## ADR-038. Two engines: one answer and steps, and both through the same gates
+
+**Accepted 2026-11-25.** The box has two execution engines, declared by the `[engines.<kind>]` table in
+`persona/executor.toml`: `one-shot` asks once and lives with the answer, `steps` applies the answer, runs
+the task's visible check and asks again. The engine is chosen by the task's `kind`, like the model (D30),
+and the decision is written to `proposal.json` (`engine`, `engine_choice`) and to the record (`engine`). A
+step needs a call ceiling — the task's or the box's `max_steps`; without it `steps` refuses before the
+first call. The protocol is the same plus `turn` and `turns`: the call number and a brief history of the
+previous steps (what the gates did with the answer, what the visible check said). The answer may say
+`done` — the work is finished, there is no diff.
+
+**Why.** The click pilot showed the limit of one call: the model does not see what its edit did to
+behavior, and eight attempts in a row hit the same failure. For a small task the cheap one-shot call
+remains right; for a complex one an agent is needed that reads, tries, sees the result and corrects
+itself. The second mode does not cancel the first and does not start a second writer: every step passes
+through Caesar, and the verdict is still computed by Trajan over the accumulated tree.
+
+**Why not a working copy with a final diff.** A copy would give the agent freedom but would turn control
+from a ban into detection: the project changes in the copy, the gates see one big diff at the end, drift
+is visible late, and a second tree appears to synchronize. Steps through the gates give the same property
+more cheaply: a gate refusal is visible to the next step as a fact, not as a surprise at the end.
+
+**Consequence.** Loop stops are deterministic and computed from the records: the call ceiling, the
+remaining budget, two applied attempts with the same visible check failure, a repeat of an already
+applied diff, an answer without a patch or `done`, a gate refusal, the visible check passed. A stop does
+not cancel the verdict: if at least one step was applied, `verify` is computed over the accumulated tree,
+and `stop_reason` stays in the record; `state = stopped` and code 2 — only when there is nothing to
+change. The commit after `pass` is assembled from all applied steps in order, with the same `git apply`
+into a temporary index. `resume` without `--retry` continues an unfinished loop from the records,
+`resume --retry` rolls back all steps of the last run (last first) and writes `reverted.json`.
+
+**What this does not give.** The model does not run its own commands and does not write to the project: a
+step's tools are to read the project, propose a diff, see the tail of the declared check; everything else
+is done by the box. The price grows with the number of steps — it is limited by ADR-037 budgets, not by
+optimism. The live run c-d10 was made 2026-11-25 and failed: four calls, none applied, 4.03 cents —
+`deepseek-flash` spent the answer ceiling on reasoning and returned no text, both in `steps` and in the
+control `one-shot`. The cause was measured 2026-11-26 (see `docs/09-evaluation.md`): on this task the
+model spends 17,402 reasoning tokens, and the ceiling was 8,192; with a room of 32,768 it finishes by
+itself and gives a diff that passes both checks. After the move to a money room (ADR-039) the live
+`c-d11` passed on 2026-11-26 in one step: 15,498 reasoning + 250 answer, 1.95 cents, pass on `repro`. The
+loop mechanics are proven both by a live run and by tests; the next question is not the design of the loop.
+
+## ADR-039. Money is the budget, the call room is a derivative
+
+**Accepted 2026-11-26.** The only budget handle of a task is money (`max_cents`) and time; the answer
+room is not declared by the change shape and not set by a constant. Before a call the box computes it
+from the remainder: minus the reserve (a quarter on steps, a tenth for `one-shot`, not less than 0.5
+cents and the prompt's cost), the remainder is converted to tokens at the model's output price and
+clipped by the provider's ceiling (`max_output_tokens` in the model or box profile). If the price is not
+declared, the room equals the provider's ceiling, and the record says the price is not limited before the
+call; if there is not enough money for a useful call — the record `insufficient-budget` and no call. The
+shape (`[shapes.<shape>]`) now declares only the scale of the change (`max_changed_lines`, `max_files`),
+not the room and not the price.
+
+**Why.** Live c-d10 showed that a technical token ceiling chosen in advance determines which tasks the
+model can solve at all: on this endpoint reasoning is included in `max_tokens`, the model spends 17,402
+tokens on the task, and the shape gave 8,192 — a cut in the middle of a thought, four empty answers,
+4.03 cents. Tokens are money in another unit; the budget must be money, and the room its conversion,
+otherwise every new model requires a new calibration of the same table.
+
+**Why not "one adaptive retry on truncation".** With a money room, truncation means the room was spent
+to the last token, and the budget remainder is the reserve, out of which only a smaller room can come. A
+retry within the same budget cannot give more room; it will buy less and truncate again. Therefore the
+box does not pretend to retry: it records `finish_reason`, the room and `reasoning_tokens` and says that
+a bigger room is a budget decision (`resume` with a raised `max_cents` is already a new budget). This is
+proven by arithmetic and by a test on the room.
+
+**Consequence.** `proposal.json` gained `finish_reason`, `billing_status` (`billed`, `not_billed`,
+`unknown`), `max_tokens` and `truncated`; `usage` gained `reasoning_tokens` and `answer_tokens`. `spent`
+does not count `not_billed` as money or as a call: a call without a key no longer eats the budget.
+`limits.max_answer_tokens` is the computed room, not the shape; `PANTHEON_MODEL_MAX_TOKENS` remains only
+for a direct call without a box. The "at least two steps" acceptance is removed: one successful step is a
+successful execution of `steps`, and the continuation of the loop is verified by a deterministic test,
+not by forcing a live model to take an extra step.
+
+**What this does not give.** The room does not guarantee that the model will finish: it guarantees that
+the call will not spend more than is left, and that truncation will be visible with a reason. A big task
+is still split into steps or tasks: the shape allows 4,000 lines, but the room is computed from money,
+and if it is not enough — that is `insufficient-budget` or `truncated`, not a silent half-edit.
+
+**Live check 2026-11-26.** `c-d11` is the same task as `c-d10`, with a budget of 6 cents and a profile
+without a shape ceiling: one step, `finish_reason=stop`, 15,498 reasoning and 250 answer, 1.95 cents,
+64.2 s; the gates applied the diff with a soft pass, the visible check and `repro` passed, commit
+`2abb654`. Acceptance D is met, stage 4 is closed.
+
+**Clarification 2026-11-26 (found by live acceptance B/C).** The box ceiling (`max_cents` in the
+profile) is not just a line in the output: `_guard` takes the minimum of the task budget and the box
+ceiling, so a task asking for more spends no more than the box, and a task without its own budget is
+still limited by the box. The successor `c-d11-b` asked for 8 cents with a box of 6: `explain` showed
+limit 6, a room from 6 and the line "the box's ceiling is what binds"; without this `dispatch` would have
+computed the room from 8.
+
+## ADR-040. The envelope is amended by a successor, explain reads the same functions
+
+**Accepted 2026-11-26.** A task does not change under its own record. `pantheon amend --task <id> --why
+"..." [--add-path ...] [--budget key=value ...] [--max-steps N]` writes a new task `<id>-b` (the next free
+one), it has `parent`, `why`, and `tabularium/<id>-b/amendment.json` with the difference in paths, budget
+and call ceiling. The parent gets the `task.amended` event, `amendments.json` with all successors and a
+"replaced by …" line in `status` and acta; the successor's acta prints a "what changed from the parent"
+section. The successor inherits the parent's declared patch, but not its attempts and not its verdict. An
+empty difference is a refusal: a successor without a change is the same name for the same task.
+
+`pantheon park --task <id> --why "..."` writes `parked.json`: the task remains readable, and `dispatch`
+and `resume` refuse until a successor appears. Parking is not a pause: one can return only with a new
+task (`amend`), and the old verdict and price stay in place.
+
+`pantheon explain --task <file|id>` is a read-only resolver: frame, rails, route with the recording
+gates, engine and model, limits (seconds, cents, calls), room from the remainder, policy checks, `repro`,
+`self_check`, reader and gaps. It writes neither a record, nor a contract, nor an event; for this it
+calls the same `route`, `_with_write_gate`, `engine_for`, `model_for`, `limits`, `_guard` and `room_for`
+as `dispatch`, and the test "explain equals the record" holds them together.
+
+**Why.** Extending a task lived only in the owner's head: a new task without a link to the previous one,
+the reason nowhere, and `status` showed two unrelated traces. A parked task had no state at all: it could
+be accidentally started, and then one wondered why it should not have gone. `explain` closes the reverse
+side: before the call one sees what is allowed, what will be checked and what will remain unchecked — and
+one sees it in the same words the record later speaks.
+
+**What this does not give.** `explain` does not predict the price and the verdict: it reads rules, not
+the model's answer; the room is an estimate from the remainder, not a guarantee. `park` does not delete
+and does not cancel what was already spent; it is a record of a decision, not a rollback. The chain of
+parents is data, not automatic merging: the successor inherits the parent's patch, but not its attempts
+and not its verdict.
+
+## ADR-041. The execution level is chosen before the call: one-shot is the exception
+
+**Accepted 2026-11-26.** The box declares an `[execution]` table: `one_shot_max_files`,
+`one_shot_max_changed_lines`, `steps_max_files`, `steps_max_changed_lines`. If the table is declared, a
+task gets a level before the model call:
+
+- **L1 — one-shot.** `shape = "patch"`, no `self_check`, no more than `one_shot_max_files` paths, and
+  the shape allows no more than `one_shot_max_changed_lines` lines. One call: write right away, check
+  afterwards.
+- **L2 — steps.** There is a `self_check` — a visible check that fails before the edit; no more than
+  `steps_max_files` paths; the shape allows no more than `steps_max_changed_lines` lines; there is a
+  call ceiling (`max_steps` of the task or the profile). The loop: applied, ran, asked again.
+- **L3 — agent.** Everything else: more files or lines, `file`/`multi` without a visible check, an
+  unknown shape, steps without a ceiling. There is no agent in the box yet, so L3 is a `needs-agent`
+  refusal, not a silent one-shot.
+
+An explicit `[engines.<kind>]` table may make execution **heavier** but not lighter: `steps` at L1 is
+allowed (the box so decided), `one-shot` at L2 is raised to `steps`, L3 never starts. A box without
+`[execution]` keeps the old engine table; `explain` names this as a gap, because the boundary is not
+enforced.
+
+**Why.** E2 (2026-11-26) showed that one-shot solves the small `e-r1`, but on `e-r2`/`e-r3` (3 files,
+about 100 lines) all three modes failed: C spent 32,768 tokens on reasoning and returned no patch, A/B
+gave unapplicable diffs. Not a single failure of C reached the checks — it died on the model's answer.
+This is not an argument against the box: it is an argument for not giving one call a task that needs the
+loop "applied — ran — fixed". Turning reasoning off (E2b) made it worse: the control `e-r1` broke, the
+model started writing a huge patch. So the lever is not "think / don't think" but the execution level and
+the answer shape.
+
+**Consequence.** `Dispatch` and `Explanation` gained `level` and `route_reason`; `explain` prints the
+level before the call, `dispatch --json` records it. L3 refuses before creating the contract and the
+call, with a reason naming the files/lines/absence of a check. The thresholds are starting ones and
+change only by a record: the numbers in the table are not dogma, the dogma is "one-shot does not start
+above L1". `self_check` remains the visible check: it chooses the loop, but the verdict still belongs to
+`repro`.
+
+**What this does not give.** L2 does not guarantee that steps will solve the task: the visible check may
+be weak, and the model may not cope; then it is `returned` or L3. L3 is so far a refusal, not work: an
+agent with tools is the next contour, and until then the boundary honestly says "needs-agent".
+
+## ADR-042. Reasoning is not a lever, the level is not a lever; the agent starts through the same gates
+
+**Accepted 2026-11-26.** The question "raise the ceiling and everything will move" is closed by three
+measurements, and none of them gave a lever:
+
+- `c-d10` (2026-11-25): the task required 17,402 reasoning tokens; in a room of 8,192 the model
+  returned empty. When the room began to be computed from money (D40), the same task was solved in one
+  step: 15,498 reasoning + 250 answer.
+- E2b (2026-11-26): reasoning was turned off — the control `e-t1`, which had been solved, broke; the
+  rest did not improve.
+- L2 by a live run (2026-11-26): `e-r2` in `level 2`/`steps`, one call, 32,768 tokens went into
+  reasoning, zero text; the step is `truncated`, the tree intact. Truncation is terminal, there was no
+  second step.
+- `deepseek-chat` (round 5): the request named a model without reasoning, the endpoint answered with
+  the name `deepseek-flash` and without `reasoning_tokens`; three calls, 4.73¢: the first step was
+  applied and failed the visible check, the second was a gate refusal (the patch did not apply), the
+  third was cut off at 24,165 answer tokens. Not resolved. The model name in the record is what the
+  endpoint answered; the divergence of request and answer is recorded as a fact, not smoothed over.
+
+**Decision.**
+
+1. Reasoning stays on by default. This is not "extra expense" but how this model plans a diff;
+   turning it off does not cure and breaks what was already solved. `PANTHEON_MODEL_THINKING` remains
+   a diagnostic switch and is not enabled in the product.
+2. The call room is computed from money (D40) and clipped by the provider's ceiling. We do not tune or
+   raise the ceilings: 32,768 is the limit, there is nowhere higher.
+3. The L1/L2/L3 boundary remains **insurance, not a lever**: one-shot does not start above L1, L2 is
+   not developed until an agent appears. `steps` stays in the code — declared, covered by tests, seen
+   by a live loop — but we add no new thresholds or step heuristics.
+4. The next executor is the **agent** (L3). It starts not as a new control plane but as the box's
+   engine: the same task, the same contract, the same gates, the same verdict by code. The model gets
+   a small set of tools — read, run the visible check, propose an edit — and each of its steps is
+   executed by the **box**, not by an executor process. Therefore the agent does not own the tree and
+   does not write past the gates: everything it did lands in `tabularium`, and a gate refusal in the
+   middle of work is a normal fact, not a failure.
+5. Containment is property and record, not the number of restrictions. Paths, shape and checks are
+   declared by the task; the frame and rails hold the direction; money is the only hard limit that the
+   box adds; the stop is by fact (the visible check passed, there is no progress, the budget ran out),
+   not by "N steps". `max_steps` remains insurance against looping, not a work plan.
+
+**What this does not give.** There is no agent yet: L3 is a refusal, not silent work. The decision fixes
+how it will start, so that the next session does not reassemble the same arguments; building it is
+separate work, and until then we do not move the boundaries and rooms. One live `deepseek-chat` run does
+not prove "a model without reasoning solves": it did not solve, and the model name in the endpoint's
+answer diverged from the request — this is a limitation of the measurement, recorded next to the number.
+
+## ADR-043. The "repair" scenario: the criterion is a live failing check, and this is not the whole product
+
+**Accepted 2026-11-26.** All live cases so far are repairs: the defect exists now, it can be reproduced
+by a command that fails. For this scenario the criterion of done is fixed.
+
+1. **The criterion is the task's `repro`**: a command that fails on the base and passes on a known fix.
+   The scope (`paths`, `shape`) is only the boundary of the edit, not proof that the task is real.
+   Policy checks over the touched paths are regression: "we did not break what worked". Verdict =
+   `repro` + these checks.
+2. **`repro` green on the base** — the task is not "already done" but "does not describe a live defect":
+   it does not go into work (or the check is rewritten). The baseline must be green: a red suite for
+   another reason does not prove that this is what was fixed.
+3. **This rule is only for repairs.** Building on (a feature, a new capability) is a different scenario:
+   there is no failing defect, there is a requirement and missing behavior. There the criterion is a
+   specification written before the work and red because the behavior does not exist yet; plus the
+   owner's acceptance that the specification is what is needed; plus the old suite. The task's
+   "reality" is verified by a requirement, not by a failure.
+4. **Do not mix them.** One set of rules for both scenarios would make both worse: features would start
+   requiring an artificially failing test (and inventing a defect), and repair would take a "green
+   test" as proof that the defect existed.
+
+**Why.** In the pilot the reality criterion was exactly this: the hidden checks `e-r1`/`e-r2` failed on
+the base and passed on the fix; `e-r4` without a failing check tested the gates, not the task. In
+`explain` and acta this is already visible from the presence of `repro`: no check — "done rests on the
+suite", not "the defect is fixed". No new field is needed; the scenario is read from the declared check.
+
+**Consequence.** The "check of the check" (preflight) is part of the repair scenario: `repro` fails on
+the base and passes on the reference fix. For building on there is no reference, and preflight will be
+different — therefore the feature flow is described by a separate decision when we take the first
+feature, not now.
+
+## ADR-044. The task contract: the criterion is derived before the work, without it the task does not start
+
+**Accepted 2026-11-26.** The rehearsal of three reports (2026-11-26) showed: execution is measured, and
+the bottleneck is the criterion. A report may be vague, and the criterion may be substituted; while the
+criterion is not fixed, any edit is "not the one", and the loop does not end.
+
+1. **The task contract** is written before any tests and edits and consists of five points: symptom
+   (what is visible, in the owner's words), expected behavior (observable), how it is seen (command,
+   place, action), boundaries (what must not be changed), missing facts (questions to the owner). In
+   the task file the expected behavior is the existing `expected` field; the other four points are the
+   `[contract]` table with the fields `symptom`, `visible`, `boundaries`, `missing`. The contract is
+   frozen with the task's snapshot together with it.
+2. **The criterion is derived from words** — a conversation with the owner or a report. Reading the
+   repository is allowed only to answer "how will we know it is fixed" (does the named thing exist, is
+   it observable, where is it visible), not "why it broke"; the cause is the reproducer's work.
+3. **The ladder of context**: conversation → the report's words → the map (an index of files, commands
+   and tests, without content) → a slice of files → full reading for the criterion. Descent only for a
+   named fact; no named fact — no reading. Full reading is the orchestrator's last level, and its goal
+   is exactly the criterion, not research.
+4. **Without a contract the task is not given into work.** If the criterion cannot be derived even after
+   full reading — escalation to the owner with concrete questions; a guess does not go into work.
+5. **The contract is frozen** before the work begins. Only the owner can change it with a separate
+   record; a failed attempt is a fact about the edit, not a reason to change the goal.
+6. **The reproducer gets the contract** and writes the check; if a check cannot be written from the
+   contract — it returns "the contract is not falsifiable" instead of inventing a test. The validator
+   judges the diff against the report, not against what the orchestrator saw in the code.
+
+**Why.** In the first rehearsal case the code verdict accepted the edit "ADR-001…043 and beyond",
+because the criterion checked only the numbers, while the requirement was "including the last one". In
+the second the criterion passed both on the repairman's fix and on the historical reference, but the
+validator found that `resume` again loses the level. In the third a vague report gave a refusal with a
+list of missing facts. In all three the failure was not in execution but in the criterion and the
+requirement having diverged.
+
+**Consequence.** The task gains one call (the contract) and, when words are few, reading for the
+criterion; there will be more escalations. The metric of the statement is the share of escalations: zero
+means the orchestrator invents the criterion; too many — that the reports are bad. Rule D44 ("the
+criterion is a live failing check") is not cancelled: the contract says **what** to check, `repro` —
+**with what**.
+
+Point 4 is now a gate, not an intention: `dispatch` asks the `intake` question before any contours and
+refuses a task without a contract with the `task.refused` event — before payment and without recording
+an attempt. The campaign plan carries the same contract at every step (`[step.contract]`), and a step
+without it is called a plan problem before the start.
+
+**The third mark.** Acceptance was called three marks, but only the first (code) was recorded and, with
+a declared reader, the second (reason). `pantheon accept <box> <task>/<mark> [--note] [--reject]` writes
+the owner's decision next to the archived edit: who, when, about which diff and commit. `history` shows
+the mark, and without it — "the owner has not decided yet", because the absence of a decision is also a
+fact. An address without a closed edit is rejected; the same mark twice does not become a second
+decision; a later "no" follows an earlier "yes" — the file stores all marks in order, not the last
+instead of all.
+
+## ADR-045. The edit archive: a history of reasons, not a history of commits
+
+**Accepted 2026-11-26.** A commit says what changed, but not why and with what it was checked. When
+there are many edits, workarounds start to conflict, and the conflict cannot be disentangled from the
+commit history: a commit has no contract, no failing check, no validator's remark and no discarded
+variants. Besides, the commit history is rewritten, while the reasons remain.
+
+1. **The archive unit is the edit with its reason:** contract and report, diff, both checks with
+   hashes, verdict, validator's remark, rejected attempts (diff, refusal class, one phrase why), price
+   and time, touched paths.
+2. **The trigger is closing the edit (commit), not push:** a push may not happen, while the fact of
+   closing already exists.
+3. **A projection, not a journal.** The archive is assembled from the box's record at closing, not
+   written by hand. The source of truth about the tree is the repository, about the reasons — the
+   archive; it does not become a second truth about the code.
+4. **It lives in the project's box**, not in the repository; the index is by paths and by time.
+5. **There are three readers:** refactoring (a map of the module: which edits, why, which cancel each
+   other), conflict analysis (which edits touched both sides and when), the reproducer (what has
+   already been changed in these paths and why). The query is bounded: edits by the paths from the map,
+   the contract and the verdict; the diff — on demand. Reading history obeys the same rule as reading
+   code: paid for by a named fact.
+6. **The contradiction rule:** a new contract is compared with the archive over its paths. A clear
+   contradiction of a point of an old contract is an escalation to the owner: this is a change of
+   decision, not a repair. An ordinary edit that merely touches the same file is not escalated. Built
+   2026-11-26: the reader is declared in `persona/validator.toml` and called before paying the
+   executor; it must name the address in the archive and the old point verbatim, and the code checks
+   that both the address and the point exist in the archive — a reference that does not exist is worth
+   nothing. The task is then refused rather than fixed, and in the record and in `fasti`
+   (`contract.contradiction`) a phrase with both points remains. No archive on these paths — no
+   comparison and no money; there is an archive but the reader is not declared — the record says the
+   contracts were not compared: a named skip instead of a silent pass.
+
+   A live run on the trajan box (2026-11-26) found two errors, both fixed. The first: the history is
+   drawn with lines `ожидаемое: …`, and the reader quoted the line together with its label — the code
+   considered the quote foreign, although the point was in place; the label is now stripped before
+   comparison, and what is compared is still the verbatim point. The second: without a valid quote only
+   the phrase "nothing came out" remained in the record, and there was nothing to parse it with; now the
+   record stores what the reader said (as a snippet) and the price of the call, and
+   `contract_comparison` in the record names the history, the quote and the price. The comparison is
+   visible both in `status` (`contracts  on: …`) and in the `acta` summary.
+7. **Built 2026-11-26 together with the first reader.** An archive without a query is a graveyard, so
+   together with the unit record `pantheon history` was made: a list of closed edits and a selection by
+   paths (`--path src/app/**`), the diff — on demand (`--diff <task>/<mark>`), not in the general
+   answer. The record is made by `_finish`: from the same record that goes into `tabularium/`, not from
+   the process that created that record. The check definition (from the frozen task) and its report are
+   hashed, for the visible one — the command itself and its output; for rejected attempts — the class
+   and the diff hash, the phrase "why" — the record's own words. The index by paths is rebuilt from the
+   units at every record: an index that can diverge from the units is a second truth about the archive.
+   The diff is copied into the unit so that the archive does not depend on a directory that will be
+   cleaned one day. A record failure does not change the verdict and is not silent: the
+   `archive.failed` event with a reason.
+
+## ADR-046. Acceptance refusal: the class is computed by code, there are two attempts, the trace is not fed back
+
+**Accepted 2026-11-26.** Acceptance may not pass, and the question is not what to do with the trace but
+that it must not become a prompt: if the model is given the history of attempts, expense and drift grow.
+What is processed is not the trace but the refusal class — which checks diverged. This is a fact, and
+code computes it.
+
+1. **Classes.** Both checks failed — the edit is incomplete: a retry to the repairman with the visible
+   check's output. Visible passed, hidden did not — the edit is fitted to the visible one or the
+   visible one is weak: a retry marked "the behavior is wrong", without the hidden one's text; on the
+   retry — the class "weak criterion", and this is the reproducer's work. Hidden passed, visible did
+   not — the check is broken, not the product: fix the check. Both passed, the validator is against —
+   substitution of the requirement: the contract goes to the owner, no retry. A red base not for our
+   reason — fix the stand, not the task.
+2. **Two attempts** (for now). After the second failure the task is returned with a record, not
+   closed. The same class twice in a row — stop earlier: a retry without progress is not bought. The
+   ceiling can be raised to three — that is a number, not a principle.
+3. **The trace is evidence, not a prompt.** The record keeps the contract, the map, the checks, the
+   outputs, the diffs of attempts, the class and the price. The model gets the contract, the slice and
+   the output of the failed check — not a history of conversations.
+4. **The class is computed from facts** — which checks failed and what the validator said. This is a
+   deterministic function, so the stop does not depend on the model's mood.
+
+**Why.** The rehearsal of three reports: in the first the code verdict accepted a substitution of
+wording; in the second the validator found that `resume` loses the level; in the third a vague report
+gave a refusal. Not a single failure was a failure of execution — all were failures of the criterion or
+of the wording.
+
+**Consequence.** Acceptance is three-valued: passed, did not pass on the edit, did not pass on the
+criterion. The validator does not issue a verdict — it names a counterexample; the counterexample
+becomes a check, and code decides again.
+
+**Consequence (2026-11-26, second attempt).** The box itself starts the retry: `dispatch` (and the
+`flow` queue) after a repeatable class makes one `resume --retry` and returns the second attempt
+already, so the owner has no separate "go and retry". The second attempt is paid from the same task
+budget, so a refusal on money or on the call ceiling is visible as a stop, not as a free retry. The
+`steps` engine and a campaign do not get a second attempt from `dispatch`: they have their own loops and
+their own safeguards, and a second attempt on top would mean starting them anew. The stop is written
+with the `retry.stopped` event: the attempt's record is already fixed, and appending its output would
+mean changing the record under its own verdict. Two attempts in one second do not lose a record — the
+label shifts, and the record says so; the second pass's summary gets the time in its name so as not to
+overwrite the first's summary.
+
+## ADR-047. Checking the check: roll back a piece of the edit and see whether it notices
+
+**Accepted 2026-11-26.** A green check says that the result looks right, but does not say that it could
+ever have turned red. The rehearsal showed exactly this: the test stayed green when the heading it
+supposedly guarded was removed from the document. A fact about the check itself is needed, not about
+the product.
+
+1. **The method is rolling back a piece.** The applied edit is taken; each piece in turn is returned to
+   its previous form in a disposable copy of the tree; the same check is run again. It turned red — the
+   piece is noticed; it stayed green — the check does not see it. Deterministic, without a model.
+2. **The piece depends on the type of edit.** A new file — delete it; a deleted file — restore it; a
+   block of text (a paragraph, a table row) — replace with the previous one; a config value — return
+   the previous value. Renaming, formatting and edits without semantic pieces are not tested.
+3. **A rollback must leave the file valid.** If the rollback breaks the format, the check turns red
+   from the broken input, not from the meaning: such a piece is skipped with a reason, not counted as
+   "noticed". This is the main lie the method must exclude.
+4. **Code is not tested yet.** Rolling back a line of code usually breaks the syntax, and the check
+   fails from the crash, not from the behavior. A full-fledged mutation engine is needed; until then a
+   piece of code is honestly marked "not tested" instead of giving a false alarm. YAML — for the same
+   reason: the standard library has no parser, and a fake one would lie.
+5. **The check must be green on the edit itself.** A check that is red on the edit cannot notice a
+   rollback: the run refuses rather than producing noise.
+6. **Ceilings are insurance against greed:** no more than five pieces and 120 seconds per run; what did
+   not fit is named by a number, not lost.
+7. **The result is shown, it does not issue a verdict.** The report says noticed/blind/skipped with a
+   reason; the task is not returned because of it. Whether to return the task on a blind piece and with
+   which class is a separate decision, when it is visible how often this happens.
+
+**Why not a ready-made tool.** `pytest-gremlins` (MIT, 1.15.0) breaks only Python, is installed into the
+project's environment and at the time of the decision has alpha status; our case is documents, configs
+and new files, where rolling back a piece works without a parser and without installation. When it
+comes to code, a mutation tool is a candidate; then rolling back lines will remain for text.
+
+**Consequence.** `pantheon sensitivity <box> --task <file> [--base <ref>]` reads the edit from the task,
+works in copies and writes nothing; `dispatch` calls it itself and writes the report next to the verdict.
+The first live run on a documentation change showed exactly what it was made for: a `grep` check noticed
+one piece out of five, the rest do not exist for it.
+
+A live run of a task in the trajan box found an error: that box's project is a subdirectory of the
+repository, and the patch was applied at the repository root, where the file from the edit does not
+exist. Now the working tree is still built from the repository, but the edit and the check speak in the
+project's paths within it; a run on the same edit gave "1 piece, noticed".
+
+**The check in dispatch.** Point 7 is carried through: `dispatch` calls the same rehearsal when the edit
+is applied and the task has its own check, and puts the report into the record next to the verdict. This
+is a smaller run — three pieces and 90 s for the whole step, because the verdict is already paid for and
+the rehearsal cannot outlive it; a check that is too slow or already red is called uncounted rather than
+producing noise. The verdict, the state and the exit code do not depend on the rehearsal: a blind piece
+is shown as a note in the record, but does not return the task. Returning is a separate decision, and it
+is still up to the owner.
+
+## ADR-048. The mutation engine: an audit of checks by trigger, not a gate
+
+**Accepted 2026-11-26.** ADR-047 point 4 honestly leaves code without a rehearsal: rolling back a line
+breaks the syntax, and the check turns red from the break, not from the meaning. Only a mutation engine
+can close this, but it is expensive: the price ≈ mutants × suite time. Running it on every edit means
+paying for an audit of checks in every bugfix and slowing the stream; refusing an edit on a surviving
+mutant means mixing "the code is wrong" with "the check is weak".
+
+1. **Mutations are an audit of checks, not a gate.** A task never waits for mutations, and a surviving
+   mutant does not return the task and does not change the verdict. The record holds the mutant's
+   number and address, not a sentence.
+2. **Triggers, in descending value:** (a) after a false `pass` or a leaked bug — audit the touched
+   module once, this is direct evidence of the check's blindness; (b) when a new check for a defect
+   (`repro`) is written — one run of "does it kill mutants around the edit"; (c) a periodic report —
+   once a month, read-only, dynamics by module; (d) before a release or a major turn — critical paths
+   only.
+3. **The scope is a piece of the edit or one module.** Never the whole repository: mutants over the
+   changed lines, a ceiling by time and number; what did not fit is named by a number, not lost.
+4. **An equivalent mutant is a candidate, not a hole.** Survival is recorded with the address and the
+   line; a human or a test decides whether it is a hole or an equivalent. There is no automatic
+   "return the task".
+5. **The tool is swappable.** The first is Python (`pytest-gremlins`, MIT, alpha); the integration is
+   at the level of sensitivity reports and records, not an environment dependency: the harness stays on
+   the standard library.
+6. **Not built yet.** Before the engine, code is honestly called "not tested" (ADR-047 point 4); the
+   decision fixes the scenarios so that mutations are not run in every run and are not passed off as a
+   verdict.
+
+**Built 2026-11-27 — ADR-053.** The audit is assembled on named breakages and the standard library;
+point 5 is changed deliberately: the mutant generator remains a swappable report tool, and the first
+tool here is a breakage that a human names and explains. The verdict is untouched (point 1), the
+triggers (point 2) remain the launch rule.
+
+## ADR-049. The context package: one line of consequence instead of pointers
+
+**Accepted 2026-11-26.** D21 ordered context to be assembled by code and put before the model past
+tasks by paths with a reason and **pointers**: the record's address and the path of its file, "the model
+opens the full record only if it decides the work". The measurement (`pilot/context-block/`) showed that
+the second half of this rule is not fulfilled: across six combat runs not one opened a single record,
+although the directory is mounted and readable. At the same time the pointers were not empty space for
+the model: it read them and referred to them in its reasoning. And the answer with the full list and
+without the block at all matched byte for byte — so the list did not change the work but cost 2,550
+characters (~640 tokens) in every turn, resent on every model call.
+
+1. **The block is one line of consequence.** How many recorded changes concern the declared paths,
+   which of them is the latest (task, verdict, topic) and that cancelling a recorded decision is the
+   owner's business: "if the task does not ask for it itself — do not cancel it". The line answers the
+   question "what has already been decided here" instead of listing where it lies.
+2. **The inventory stays in the record, not in the prompt.** Addresses, selection reasons ("touches
+   src/click/core.py"), the count of displaced and unreadable records live in the package's JSON and in
+   `pantheon records`; a human needs them, the model does not.
+3. **The ceiling is 600 characters and one line.** A long topic is cut by word, not dragged in whole;
+   if the block ever becomes a list again, that is a separate decision with a separate measurement.
+4. **The line reminds, it does not lock.** It cannot refuse a task: cancelling a recorded decision
+   remains with the contradiction validator (ADR-045 point 6) and with the owner, and the executor is
+   not a second gate. An executor's refusal of a task the owner sent would be a gate at the wrong
+   layer.
+5. **What is bought and what is not.** Bought: a reminder six times cheaper (437 characters against
+   2,550, ~110 tokens against 640; the tokens themselves are about 0.001¢ per turn). Not bought: a
+   changed answer — on the cancellation task the edit is the same as without the block. For closed
+   tasks the line duplicates the commit message (task number, verdict, topic), which the model reads
+   itself; it is unique for a history without a commit — stopped and returned attempts.
+6. **The review trigger.** If the box gets tasks where a decision is made only from uncommitted
+   history, or if the model starts opening records itself, the block is revisited with a new
+   measurement, not a guess.
+
+## ADR-050. The box's memory ceiling: 1 GB, because 512 MB killed the turn
+
+**Accepted 2026-11-26.** `MEMORY_LIMIT = "512m"` was set as insurance: the agent's container must not
+eat the host. A measurement of an honest A/B (`pilot/bare-honest/`) showed that the insurance hit not the
+host but the work itself: the gateway and the agent's CLI occupy ~370 MB of anonymous memory, and the
+kernel killed `hermes` by OOM 20 s after the turn started. The first two turns died with exactly two
+OOMs in the kernel log (20:22:48 and 20:23:52) and without a single edit. The same "Gateway disconnected;
+turn outcome is unknown" ended all six bare turns in the series and one box call — it was the same OOM,
+not a "gateway disconnect".
+
+1. **The ceiling is 1 GB, not "remove it".** The host is shared (12 GB, a demo nearby), the ceiling
+   remains the guard. 1 GB is with a margin: the turn's anonymous memory is ~370 MB, the rest is taken
+   by the page cache, which the kernel gives up under pressure. Over five turns at 1 GB — zero OOMs.
+2. **A guard below the agent's own appetite is not a guard but a breakage.** A boundary the agent hits
+   at the 20th second protects the host from the work, not the work from the host: instead of a refusal
+   at the entrance it kills the turn, loses the count and leaves an "unknown outcome".
+3. **The price of the error is named in money.** Two killed turns — 0.62¢ and two trial calls — 0.01¢;
+   in the series the same OOM cost 16¢ of phantom charges (the guard substituted the ceiling for the
+   actual price; the cure is `fe7364d`).
+4. **What is not resolved.** There is no `less` in the image: the suite inside the container is red on
+   24 paginator tests at any code. This does not touch the box — its gates run the suite on the host —
+   but any measurement inside the container is touched. This time `less` was installed in the live
+   container and will disappear on re-creation.
+5. **The review trigger.** If the turn's anonymous memory approaches 1 GB or the host starts sharing
+   the box with other heavy processes, the ceiling is recomputed from `memory.peak` and `memory.stat`,
+   not by eye.
+
+## ADR-051. Self-check in the container: `up` installs the tools, the card names the command
+
+**Accepted 2026-11-26.** Until this day the executor could not check itself, and this was a decision,
+not an oversight: the project is mounted read-only, the project's venv is built for 3.12 while the
+container's system Python is 3.13, and the prompt explicitly forbade running the suite — "you do not
+have this environment". An honest A/B showed the price of this decision: an agent whose check works
+gave 5/5 green for 0.26–0.81¢ per task, while the box pays 1.23¢ on average and gets red first answers,
+because it learns about the breakage from the gates, not from itself.
+
+1. **`up` installs what makes the check red for an environment reason.** `BOX_PACKAGES = ("less",)`:
+   the image has no `less`, and 24 paginator tests in the example project are red at any edit. The
+   installation is idempotent (`command -v` first, then `apt-get`), and a failure is an `up` error,
+   not a note: a half-built environment is more dangerous than an unbuilt one.
+2. **Self-check is allowed, the gates remain the judge.** The agent copies the project to
+   `/opt/data/work/` and runs the command named by the card; it still gives the answer as a diff, and
+   the verdict is issued by the box's run. Self-check is a way not to spend the call room on something
+   obviously red, not a second acceptance.
+3. **The card names a working command, not an intention.** The project's `.venv` is built for 3.12,
+   while the system interpreter in the container is 3.13, so `.venv/bin/python -m pytest` does not see
+   pytest although it is installed; the working form is `PYTHONPATH=src:.venv/lib/python3.12/site-packages
+   /usr/bin/python3 -m pytest -q`. A card that names a non-working command is worse than no card.
+4. **The measurement was made the same day, on two tasks of the series.** With self-check: task 1
+   (the one where the first answer used to be red and the gates refused) — **1 attempt, 1.47¢, 117 s**
+   instead of 2 attempts, 2.58¢ and 186 s; task 2 — **0.43¢ and 52 s** instead of 0.74¢ and 56 s. Both
+   green from the first answer, verdict `pass`. In total on these two tasks 3.32¢ → 1.90¢, time 242 s →
+   170 s. This is a signal, not proof: two tasks, one run, and part of the difference may have been
+   given by the card with the command itself (the old run did not have it).
+5. **The review trigger.** If turns become noticeably longer and more expensive (the agent runs the
+   suite out of curiosity), the ban returns to the prompt, and the package list shrinks to what is
+   needed.
+
+
+## ADR-052. Building on in a live project: a specification before the work, and a named breakage for the test
+
+**Accepted 2026-11-27.** The first task not on a demo project but on DocFlow: not a feature but tests —
+"tests for now", yet the scenario is the same as building on (D44/ADR-043 point 3), and along the way it
+gave a criterion for a whole class of tasks. The task: `crm.py` assembles what goes to the CRM (the
+document title and the deal comment), and these two functions have zero tests; the file's coverage is
+56%.
+
+1. **Building on goes the same way as a feature.** The task `kind = "feature"`, `repro` is the
+   specification written before the work and red because the behavior (or the test file) does not exist
+   yet; the owner accepts the specification in words before the run; the verdict is `repro` plus both
+   project suites (DocFlow's policy: the product suite with a coverage gate and the assistant suite),
+   the commit is in a branch. Preflight remains the same and has already paid for itself: it caught a
+   broken specification (`SyntaxError` in the tail) before paying the model — this is exactly "red for
+   the wrong reason", visible in the tail.
+2. **The criterion of a "write a test" task is a test that turns red from a named breakage.** `repro`:
+   (a) requires the named test file; (b) runs it on a clean copy `git archive HEAD` plus this file from
+   the working tree — it must be green; (c) introduces one named breakage into the copy (here — the
+   line `Phone:` removed from the comment) and requires red. A copy, not the working tree: the product
+   is not mutated for a second. The check promises no more: it proves that the test notices one named
+   breakage, not that it covers everything.
+3. **Why not "the file exists and is green".** A green test on the current code says "nothing broke",
+   not "the test checks something": `assert True` would pass. A named breakage is mechanical, and it is
+   noticed by code, not by a reader of the report. This is the same move as `repro` in a repair, except
+   that the breakage is introduced by the check, not by the defect.
+4. **Self-check in the container on DocFlow is impossible.** The image has python 3.13/3.14, the
+   project's venv is 3.12 with built extensions (flask, pydantic), there is no pytest in the image;
+   running the suite there fails for an environment reason. The project card says this directly, and
+   the general prompt is fixed: one may check oneself only when the card names a working command,
+   otherwise — answer immediately. D52/ADR-051 remains for projects where the command works.
+5. **The live run.** The first attempt: the agent copied the project and looked for pytest in the
+   container, the call ceiling of 300 s killed the turn, the price was not reported, and the task closed
+   by the 8¢ ceiling — the second attempt was stopped by the budget, not by the matter. The successor
+   (in the file — `parent` and `why`) raised the call ceiling to 600 s, removed the visible check (there
+   is nothing to run it with in the container) and named the reason. The second run: **89.5 s, 0.55¢**
+   (176,616 input tokens, 166,144 from cache), verify 143.6 s, 3 of 3 checks, `crm.py` 56% → 87%,
+   project coverage 74.31% → 75.25%, commit `6f3fcef` in the branch `pantheon/crm-tests`. The
+   specification matched the answer: eight tests, all fields, currency, route, empty fields.
+6. **A box defect found by this run.** `up` seeded `config.yaml` through
+   `docker compose run -u <uid>`, and the image refuses to start with an arbitrary UID: a fresh box
+   remained without a config and did not come up, `up` printed a warning and exited. Fixed: seeding
+   without `-u`, ownership is set by `HERMES_UID`/`HERMES_GID` from compose; the test requires that the
+   seeding command contain no `-u`, and that compose contain both UIDs.
+
+**Consequence.** The branch `pantheon/crm-tests` is not main: merging and pushing remain the owner's
+word. A "test" task now costs one call and ~0.5¢ on this project, and its verdict does not depend on how
+nicely the test is named. The limitation to remember: the named breakage is one; a test may be green on
+it and blind to other behavior, and this is visible from the record, not hidden.
+
+## ADR-053. The mutation audit: a named breakage, not a mutant generator
+
+**Accepted 2026-11-27.** ADR-048 left the mutation engine unbuilt and named the first tool
+(`pytest-gremlins`). A live run on DocFlow showed that the unit here is different: in a "write a test"
+task the breakage is named by a human — remove the `Phone:` line from the deal comment — not by a
+mutant generator. Therefore the audit is built on the standard library and named breakages.
+
+1. **What is declared.** The audit file: `schema_version`, `check` (argv — the check whose sharpness we
+   measure), optional `task` and `why`, and `[[break]]` with the fields `path`, `old`, `new`, `why`. The
+   declaration is data, not a command: it is read and reviewed before the run.
+2. **What is run.** The tree — HEAD plus `git diff HEAD` plus untracked files not caught by ignore, that
+   is exactly what `dispatch` would judge — in a disposable worktree; each breakage gets its own copy.
+   First the base check must be green: a red check proves nothing. Then the old line is replaced by the
+   new one, the file is compiled, the check is run in the copy. The project is not touched: the copy is
+   mutated.
+3. **What the answer means.** `noticed` — the check turned red; `blind` — it stayed green;
+   `not-applied` — the line is no longer in the tree (the breakage is stale); `invalid` — the breakage
+   does not compile, and a red would have been a lie; `timeout` — the check did not finish. There is no
+   verdict (ADR-048 point 1): a surviving breakage does not return the task and does not change the
+   verdict.
+4. **Why not a generator.** A mutant generator is a swappable tool (ADR-048 point 5), and its place is
+   the sensitivities report: volume and dynamics by module. Here a breakage is needed that a human can
+   explain in words and defend before the owner: a generator gives volume, a named breakage gives
+   meaning. The generator will arrive by a separate decision if needed; the harness stays on stdlib.
+5. **The live run (2026-11-27, DocFlow).** An audit against the eight tests from the task
+   `t-20261127-crm-tests-2`: the breakage "the deal comment stops naming the phone" — `noticed`
+   (1 failed, 7 passed); the breakage "the supplier card stops carrying the IBAN" — `blind` (8 passed):
+   the test looks only at the deal comment. 2.5 s, 0¢ (no model), a record in `tabularium/mutatio/`.
+   What was found is not a test defect but the boundary of its scope, named by an address.
+6. **Two traps found on the same run.** The first: the copy carried `__pycache__`, and a breakage
+   leaving a file of the same size could land in the same mtime second — Python trusted the old
+   bytecode and the check stayed green. Caches (`__pycache__`, `.pytest_cache`, `.mypy_cache`,
+   `.ruff_cache`) are wiped in the copy. The second: the worktree has no project venv, and the check
+   failed on dependencies (`No module named 'fastapi'`); `.venv` is connected by a symlink, as in
+   preflight.
+7. **The boundary to remember.** A named breakage proves sharpness exactly toward it and does not prove
+   coverage. The audit is not run on every edit and does not enter the verdict; its triggers are the
+   same as in ADR-048 point 2.
+
+## ADR-054. The spec is a package and a record: Spec Kit as a supplier of documents, not an executor
+
+**Accepted 2026-11-27.** The owner decided to take GitHub Spec Kit into the contour, but as an external
+process that writes documents before the work, not as a new foundation: control remains with Pantheon.
+It lands at the architect's desk, not inside the `arch` contour: there one paid call, while Spec Kit is
+an interactive session with a human in the agent's chat.
+
+1. **The hierarchy already exists, and it holds by references.** The owner accepts the rails
+   (`.pantheon/rails.toml`: brief, goals, milestones, metrics, principles); the frame
+   (`architecture.toml` — Aurelius's map, `kinds.toml` — the path policy, `.trajan/context.toml` — the
+   requirements of the checks) — the foundation; the campaign (`.pantheon/expeditiones/<id>.toml`) —
+   the feature's plan; the task (`mandata/<id>.toml`) — a step with a criterion. Spec Kit is not a new
+   level: it produces documents from which the **spec package** is assembled between the frame and the
+   task.
+2. **The package is our format, not theirs.** The directory: `manifest.toml`, `spec.md` and, if the
+   process produced it, `tasks.md` as evidence. The manifest names `id`, `milestone`, `source` (the
+   process and version), `why` and `[[task]]` with `id`, `kind`, `goal`, `paths`, `expected`, `repro`
+   and `contract` (symptom, what is visible, boundaries — the owner's words). A task without `repro` or
+   without a contract is an import refusal: the criterion is not guessed, and a package that cannot be
+   given away is not a package. The package is copied into the box (`tabularium/spec/<id>/`) and does
+   not change further — frozen by copy, not by a reference to someone else's folder.
+3. **Acceptance is a record.** `pantheon spec <id> --accept --note "the owner's words"` writes
+   `tabularium/spec/<id>.json`: the fingerprint of the package's tree, the files, the tasks, who, when,
+   the words, and the `spec.accepted` event into the feed (`fasti`) — the feed and the record hold
+   together. An edit of the copy is a fact with two fingerprints (`changed`), and `dispatch` sees it.
+4. **The gates.** After the contract and before payment, `dispatch` requires from a task of the `feature`
+   kind: `spec = "<id>"`, the package imported, accepted, the fingerprint matching, the task present in
+   the package. An `architecture` task writes the frame itself, so it does not require a package: its
+   intent is the frame. Narrow kinds (`bugfix`, `hotfix`, `docs`, `security`) go as today, and a refusal
+   names both the kind and the command. A package with a task of an unknown kind is an import refusal,
+   not silence.
+5. **Quarantine.** The process runs in a separate folder; `.specify/` and `specs/` do not enter the
+   project, the project is written only by Caesar. The package lives in the box; a separate
+   documentation edit brings it into the repository if needed.
+6. **An optional dependency.** The core does not know their format: the adapter is one module, `source`
+   fixes the process version. No Spec Kit — the package is written by hand, the path is the same.
+7. **What we do not build.** An abstraction "Process Provider" with a single implementation; parsing
+   `tasks.md` with regexes; running the implementation and convergence inside a run; installing Spec Kit
+   as a dependency. The process's checklist is material, the verdict is given by Trajan.
+8. **Two kinds of drift.** Intent is protected by the frozen package (a spec with non-goals does not
+   drift), code — by Aurelius (the model against the tree) and Trajan (the checks). Therefore by the
+   hierarchy Spec Kit is subordinate to Aurelius, not the other way around.
+9. **Continuous work is the next decision.** A feature as a campaign (steps from the package,
+   `pantheon advance`, a verdict at each step) is a separate step: the package fixes the intent, the
+   campaign executes. This decision builds the package, the record and the gates; the link between the
+   package and the campaign is the next ADR, when the first package becomes a campaign. A campaign step
+   already carries `spec = "<id>"` (2026-11-27): without it the gates would have refused a feature step
+   born from a plan.
+
+**Consequence.** One verb, one record, one check in `dispatch`; the core, Caesar, Trajan and the box do
+not change. The size guideline is 3–4% of the harness, the size of the mutation audit.
+
+## ADR-055. Rails are accepted by two marks: proposal and acceptance
+
+**Accepted 2026-11-27.** The owner said he does not accept the roadmap alone — only in a dialogue with
+the architect. So the rails must have two marks: proposal (the architect) and acceptance (the owner),
+and the record stores both, not one.
+
+1. **Today there is one.** `pantheon rails --approve` writes a record with the rails' fingerprint, who
+   accepted and the words; there is no proposal in the contour. An edit of the rails after acceptance
+   is a fact with two fingerprints, but who proposed what is not visible from the record.
+2. **The proposal is a record.** `pantheon rails --propose --note "what and why"` freezes the current
+   `.pantheon/rails.toml` into the box (`tabularium/forma/rails-proposal-<at>.json`): fingerprint,
+   author, words, time and, if asked, questions with answers. An edit of the file after the proposal is
+   a new proposal, the old one remains evidence.
+3. **Acceptance requires a proposal.** `--approve` refuses if there is no proposal for the current
+   fingerprint: a signature under something no one formulated is not acceptance. The acceptance record
+   names the path and the proposal's fingerprint; the dialogue becomes two references instead of memory.
+4. **Who proposes is a claim, not proof.** `--proposer` names the author, the fingerprint and the time —
+   evidence; the code does not check authorship and does not pretend to.
+5. **The dialogue is not parsed.** Questions and answers stay in the conversation; in the contour —
+   two facts: proposal and acceptance. `--delegate` (question and default) remains at acceptance, but
+   the dialogue's questions belong to the proposal: the architect asked, the owner answered.
+6. **Heavy revisions.** `--revise` already requires a reason and a price; it remains, but a new frame is
+   accepted by a new pair of marks: edit, proposal, acceptance.
+7. **The frame is the next application of the same technique.** The frame (`pantheon approve`) has one
+   mark today; its hole is named here so as not to be reopened, and it is closed by the same technique
+   with a separate decision.
+
+**Consequence.** Two small things: `--propose` and the requirement of a proposal for `--approve`; the
+acceptance record gets a reference to the proposal. The rails cannot be accepted without being
+formulated — and this is the dialogue with the architect.
+
+## ADR-056. The package becomes a campaign: the plan is written once, at acceptance
+
+**Accepted 2026-11-28.** ADR-054 point 9 named the link between the package and the campaign as the next
+decision. It is here: a feature from a package is executed not by one task but by a campaign, and the
+link holds by references, not by the order of calls.
+
+1. **The package declares the campaign.** The manifest gains `[campaign]`: `goal`, `acceptance` (the
+   owner's statements and the step whose verdict covers each), `mode`, `attempts`, `budget`. The steps
+   are the package's tasks; the task that acceptance references must be in the package, otherwise the
+   import refuses.
+2. **The plan is a project file, but not a product edit.** After the package is accepted,
+   `.pantheon/expeditiones/<id>.toml` is written — once: an existing plan is not overwritten, and a
+   changed feature is a new package. The plan is the architect's desk, like the rails; the product is
+   still written only by Caesar, because a step is executed within its own paths.
+3. **A step carries `spec = "<id>"`.** Without this the spec gates would have refused a feature step
+   born from the plan; the field was added 2026-11-27 and passed through `task_for`.
+4. **"The feature is done" is the campaign's verdict,** not checkmarks from someone else's checklist:
+   all steps are closed with a strict pass, each has its own Trajan verdict, and the campaign's record
+   stores the plan's fingerprint.
+5. **What we do not build.** Auto-running `advance` from acceptance (acceptance is a mark, not a
+   trigger); campaigns without a package (ordinary campaigns remain as they are); overwriting the plan.
+6. **The boundary to remember.** The package fixes the intent, the campaign — the execution; the
+   package's fingerprint in the acceptance record and the plan's fingerprint in the campaign record are
+   two pieces of evidence, and neither is a verdict.
+7. **A step also carries the task's id inside the package.** (after the first live run 2026-11-28) The
+   campaign sends a step under the name `<campaign>-<step>` so that two plans do not collide in the
+   box's records; the package names the step itself. Therefore a task gets `spec_task`, and the spec
+   gates compare it, not the assembled name. Without this the first live step refused at the gates
+   without ever reaching the model (0¢): "the task `s-…-t-…` is not in the package `s-…`". The field is
+   written into the task's snapshot, so it survives `amend`; a task that names `spec_task` without
+   `spec` refuses.
+8. **A step carries the package task's `repro`.** (there as well, the second break) The plan wrote goal,
+   paths, contract and spec, but not the package's hidden check, so the step closed on the verdict of the
+   project's checks: the criterion "the test turns red without the IBAN line" was checked by no one,
+   although the acceptance was considered closed. Now `repro` is written into the plan, `task_for` passes
+   it to the task, and `campaign.problems` refuses a feature step that references a package and does not
+   declare `repro`.
+
+**Consequence.** The link between the two worlds is one block in the manifest, one `spec` reference in
+the step and one verdict; `pantheon advance` runs the steps one by one, as before.
+
+## ADR-057. Spec Kit is a plugin at the port, not part of the core
+
+**Accepted 2026-11-28.** The owner set a requirement: the boundary must be a device, not an intention,
+and Spec Kit must not dare become a full-fledged part of the core.
+
+1. **The port is our format.** The core knows only the package: `manifest.toml`, `spec.md` and tasks
+   with a contract and `repro`. It reads neither `tasks.md`, nor `.specify/`, nor the process's
+   commands: the test `test_the_core_does_not_name_an_outside_process` fails the build if the process's
+   name or its directory appears in `harness/`.
+2. **The adapter is outside.** The process writes documents in quarantine, a human at the architect's
+   desk assembles the manifest from them, the core imports it. The adapter is optional: without it the
+   package is written by hand, and the path is the same.
+3. **The only trace is `source`.** The package names the process and version as a string; the core
+   stores it but does not parse it. Evidence, not a dependency.
+4. **What counts as a violation.** Reading `.specify/`, parsing `tasks.md`, calling `specify` from
+   `dispatch`, importing their templates into the code — any of these is a new decision, not an edit on
+   the fly.
+5. **Changing the tool.** Another process is another manifest of the same format; removing Spec Kit
+   does not change a single line of the core. This is the boundary check: remove the adapter and the
+   system still works.
+
+**Consequence.** The boundary holds by a test, a format and a quarantine; the process's name remains in
+the documentation and in `source`, but not in the core.
+
+## ADR-058. A frame can be accepted without an architectural model if the tool does not read it
+
+**Accepted 2026-11-28.** The first attempt to set up DocFlow's frame ran into the tool: Aurelius
+compiles the model into `import-linter`, and it (2.17, via grimp) refuses to see a flat repository —
+"`app` is a module, not a package". Almost all of DocFlow's product is top-level files (`app.py`,
+`crm.py`, `intake.py`), so there is nothing to check a boundary model with.
+
+1. **The frame is three named files, but not all three are mandatory.** The owner accepted DocFlow's
+   frame from a single `.trajan/context.toml`; the acceptance record names the missing
+   `.pantheon/architecture.toml` and `.pantheon/kinds.toml`.
+2. **The absence of a model is a named hole, not a silent pass.** Every act keeps "architecture not
+   checked", the acceptance has a `missing` list; a campaign can become `complete`, but that means "the
+   steps passed the checks", not "the boundaries came together".
+3. **The boundary check works only for package repositories.** Flat modules are read by neither
+   `import-linter` nor `grimp`; a second backend (`tach`) or packaging the project are separate
+   decisions, not a side effect of acceptance.
+
+**Consequence.** DocFlow's frame was accepted 2026-11-28 (`sha256:89e36d7…`); further steps are a
+separate decision.
 
 ---
 
-## ADR-059. Экран коробки: одна страница, два разговора, никаких правок
+## ADR-059. The box screen: one page, two conversations, no edits
 
-**Принято 2026-11-28.** Владелец работал с проектом и с самим Пантеоном в одном чате, и потоки
-начали смешиваться: разработка станка и работа над изделием в коробке — разные занятия с разными
-записями. Ему нужен экран, где видно коробку и идёт разговор о ней, а станок остаётся снаружи.
+**Accepted 2026-11-28.** The owner worked on the project and on Pantheon itself in one chat, and the
+streams began to mix: developing the machine and working on the product in the box are different
+occupations with different records. He needs a screen where the box is visible and a conversation about
+it takes place, while the machine stays outside.
 
-1. **Экран — команда `pantheon ui <box>`, а не сервис.** Одна локальная страница на стандартной
-   библиотеке Python: ни зависимостей, ни сборки, ни установки. Слушает только тот адрес, который
-   назвали (`--host`, `--port`), по умолчанию — `127.0.0.1`; в интернет страница не смотрит.
-2. **Вход — токен коробки.** Токен создаётся один раз и живёт в томе коробки (`ui/token`, 600);
-   без него страница не отвечает. Это нужно потому, что разговор тратит деньги: «кто дотянулся до
-   порта» — не то же самое, что «владелец».
-3. **Страница только читает.** Состояние собирается теми же функциями, что `pantheon status` и
-   `pantheon campaign`: рамка, план (вехи, метрики, принципы), кампании и шаги, задачи, лента
-   событий, дайджест записей, деньги. Своих копий и своего кэша у страницы нет: каждое обновление
-   перечитывает диск, поэтому экран не может разойтись с тем, что читают ворота.
-4. **Две сессии — оркестратор и архитектор.** Разные роли, один и тот же механизм: ответы
-   строятся по фактам коробки, каждый ответ называет число токенов, а цену — только когда ставка
-   объявлена в коробке (иначе цена не выдумывается). Ключ модели берётся тем же путём, что у
-   исполнителя, и никогда не печатается. Нити разговоров лежат в томе коробки
-   (`ui/chat/<роль>.json`), а не в репозитории и не в памяти модели.
-5. **Разговор не действует.** Первый срез ничего не запускает и не правит: предложенный шаг
-   выполняется кнопкой через те же ворота, что и в CLI, — это следующий срез, а не свойство
-   страницы. Кнопки и голосовой ввод названы следующими, но не сделаны.
-6. **Вид — по макету владельца.** Экран собран по макету, который владелец сделал с Claude
-   (светлая тема, две сессии слева, справа шаги и вехи); макет воспроизведён без сборки и без
-   внешних CDN — шрифты (Cinzel, Inter, JetBrains Mono) лежат в `harness/ui/static/fonts/`.
+1. **The screen is the command `pantheon ui <box>`, not a service.** One local page on the Python
+   standard library: no dependencies, no build, no installation. It listens only on the address named
+   (`--host`, `--port`), by default `127.0.0.1`; the page does not look at the internet.
+2. **The entrance is the box's token.** The token is created once and lives in the box's volume
+   (`ui/token`, 600); without it the page does not answer. This is needed because a conversation spends
+   money: "whoever reached the port" is not the same as "the owner".
+3. **The page only reads.** State is assembled by the same functions as `pantheon status` and
+   `pantheon campaign`: frame, plan (milestones, metrics, principles), campaigns and steps, tasks, the
+   event feed, the digest of records, money. The page has no copies and no cache of its own: every
+   refresh re-reads the disk, so the screen cannot diverge from what the gates read.
+4. **Two sessions — the orchestrator and the architect.** Different roles, the same mechanism: answers
+   are built from the box's facts, every answer names the number of tokens, and the price only when a
+   rate is declared in the box (otherwise the price is not invented). The model key is taken the same
+   way as by the executor and is never printed. The conversation threads lie in the box's volume
+   (`ui/chat/<role>.json`), not in the repository and not in the model's memory.
+5. **The conversation does not act.** The first slice starts nothing and edits nothing: a proposed step
+   is executed by a button through the same gates as in the CLI — this is the next slice, not a property
+   of the page. Buttons and voice input are named as next, but are not made.
+6. **The look follows the owner's mockup.** The screen is built according to the mockup the owner made
+   with Claude (light theme, two sessions on the left, steps and milestones on the right); the mockup is
+   reproduced without a build and without external CDNs — the fonts (Cinzel, Inter, JetBrains Mono) lie
+   in `harness/ui/static/fonts/`.
 
-**Почему так.** Агентский цикл с инструментами — отдельная крупная работа (сессии, поток, права,
-бюджет), и начинать с неё значило бы снова смешать уровни. Экран, который читает и говорит, даёт
-владельцу контроль над ходом работы уже сейчас и не открывает второго пути записи в проект.
+**Why so.** An agent loop with tools is a separate large work (sessions, stream, permissions, budget),
+and starting with it would mean mixing the levels again. A screen that reads and talks gives the owner
+control over the progress of work already now and does not open a second path of writing into the
+project.
 
-**Следствие.** Появились `harness/ui/` и команда `pantheon ui`; страница не участвует в вердиктах и
-не может изменить проект. Живой прогон на DocFlow: состояние читается из коробки; разговор проверен стендом с
-подставным эндпоинтом, первый настоящий ответ — за владельцем.
-
----
-
-## ADR-060. Кнопки на экране: одни и те же ворота, одна полоса, два нажатия
-
-**Принято 2026-11-28.** Экран показывал коробку и разговаривал о ней, но всякий акт заканчивался
-словами «сделай `pantheon rails --approve` в терминале». Владелец работает не в терминале: чтобы
-сказать «да», ему приходилось уходить с экрана, а экран после этого не знал, что произошло.
-
-1. **Кнопка — не ворота.** `harness/ui/actions.py` не решает ничего своего: принять план — это
-   `rails.approve`, принять пакет — `spec.accept`, прогнать шаг — `runner.step`, прогнать
-   автокампанию — `runner.run`. Отказ приходит той же фразой, что и в CLI, и показывается как есть,
-   без пересказа и без «упс».
-2. **Одна полоса.** Сервер держит одну полосу исполнения: пока идёт акт, второй клик получает 409 и
-   имя того, что уже идёт. Шаг — долгий акт и тратит деньги, поэтому он идёт в отдельном потоке, а
-   страница опрашивает `/api/action?id=…`; перезагруженная страница подхватывает идущий акт.
-3. **Два нажатия.** Первое только называет акт: что будет, деньги это или запись, и на чём он
-   стоит. Второе — делает. Для плана и пакета в этом же месте владелец пишет «почему»: слова
-   ложатся в запись, как `--note`, а пустые слова — тоже слова (запись не выдумывает причину).
-4. **Что предлагается — из фактов.** Кнопка плана появляется, когда есть предложение на текущий
-   отпечаток; кнопка пакета — для каждого непринятого пакета; `▸` у шага — только когда запись
-   говорит, что шаг можно (зависимости закрыты, повтор разрешён, бюджет не выбран, план не менялся
-   молча); одна кнопка автокампании — когда режим `auto` и кампания не закрыта. «Можно» — это не
-   разрешение, а то, что следует из записи: настоящий ответ даёт `runner.step`.
-5. **Ответ виден.** Результат — карточка в нити: одна русская фраза и строки ворот как есть
-   (состояние, попытка, запись, причина отказа). Отказ — красная карточка; страница тут же
-   перечитывает коробку, поэтому «план принят» видно и в строке плана, и в подписи сессии.
-6. **Дверь одна.** Запись в проект идёт только через `actions.py`; всё остальное в пакете —
-   чтение. Разговор по-прежнему не действует (ADR-059 п.5): он объясняет, кнопка делает.
-
-**Почему так.** Владелец должен уметь сказать «да» там, где он смотрит на работу, иначе экран
-остаётся витриной. Но второй путь записи в проект открывать нельзя: как только страница начнёт
-делать что-то своё, ворота перестанут быть единственными, и вердикт в `fasti` перестанет быть
-правдой о проекте. Поэтому у кнопок нет своих правил — только свои слова перед нажатием.
-
-**Следствие.** `pantheon ui` печатает при старте, что страница читает коробку и действует только
-через ворота. Живая проверка на демонстрационной коробке: план принят кнопкой (запись
-`tabularium/forma/rails-approval-…json` с причиной владельца и ссылкой на предложение), шаг прогнан
-кнопкой и отказан воротами — причина ворот показана на экране и записана в `expeditiones`. Голосовой
-ввод остаётся следующим срезом.
+**Consequence.** `harness/ui/` and the command `pantheon ui` have appeared; the page does not
+participate in verdicts and cannot change the project. A live run on DocFlow: the state is read from the
+box; the conversation was checked with a stand with a substitute endpoint, the first real answer is the
+owner's to give.
 
 ---
 
-## ADR-061. Голос на экране: запись в браузере, распознавание на машине
+## ADR-060. Buttons on the screen: the same gates, one lane, two clicks
 
-**Принято 2026-11-28.** Владелец сказал, что кнопка микрофона «не работает вообще-то»: она и не
-могла — стояла выключенной с подписью «следующий срез».
+**Accepted 2026-11-28.** The screen showed the box and talked about it, but every act ended with the
+words "run `pantheon rails --approve` in the terminal". The owner does not work in a terminal: to say
+"yes" he had to leave the screen, and afterwards the screen did not know what had happened.
 
-1. **Запись делает браузер, и в формате службы.** Микрофон пишется через `getUserMedia`, а не
-   `MediaRecorder`: тот отдаёт webm/opus, а локальное распознавание принимает WAV 16 кГц моно
-   PCM16. Перекодирование живёт на странице (AudioContext на 16 кГц + PCM16-заголовок), поэтому на
-   сервере не появилось ни одной новой зависимости.
-2. **Распознаёт машина, а не облако страницы.** Один POST `/api/transcribe` (токен коробки, тело —
-   WAV, ≤8 МБ) уходит в `docflow-voice` на `127.0.0.1:8081` — та же служба, что у DSH; ключ модели
-   страница не видит и не может.
-3. **Текст — в поле, не в отправку.** Распознанное ложится в строку ввода, владелец правит и
-   отправляет сам: голос — это способ набрать, а не разрешение говорить за него.
-4. **Молчание — тоже ответ.** Запись короче секунды не уходит; пустой ответ распознавания — фраза;
-   недоступная служба — 503 с адресом и именем юнита; формат, который служба не приняла, — её
-   собственные слова.
-5. **Браузер требует защищённый контекст.** По `http://` микрофона нет: проверено в живом браузере
-   на tailnet-адресе — `isSecureContext = false`, `navigator.mediaDevices` отсутствует. Кнопка
-   говорит об этом прямо, а не притворяется. Значит страницу надо открывать по `https://`; на этой
-   машине это даётся tailnet-сертификатом (`tailscale serve --https=<порт>`), и это отдельное
-   действие владельца — не свойство страницы.
+1. **A button is not a gate.** `harness/ui/actions.py` decides nothing of its own: accepting the plan is
+   `rails.approve`, accepting the package is `spec.accept`, running a step is `runner.step`, running an
+   auto-campaign is `runner.run`. A refusal comes with the same phrase as in the CLI and is shown as it
+   is, without retelling and without "oops".
+2. **One lane.** The server holds one execution lane: while an act is running, a second click gets 409
+   and the name of what is already running. A step is a long act and spends money, so it runs in a
+   separate thread, and the page polls `/api/action?id=…`; a reloaded page picks up the running act.
+3. **Two clicks.** The first only names the act: what will happen, whether it is money or a record, and
+   what it stands on. The second does it. For the plan and the package, in the same place the owner
+   writes "why": the words go into the record like `--note`, and empty words are also words (the record
+   does not invent a reason).
+4. **What is offered comes from facts.** The plan button appears when there is a proposal for the
+   current fingerprint; the package button — for each unaccepted package; `▸` at a step — only when the
+   record says the step is possible (dependencies closed, retry allowed, budget not used up, the plan
+   not changed silently); one auto-campaign button — when the mode is `auto` and the campaign is not
+   closed. "Possible" is not a permission but what follows from the record: the real answer is given by
+   `runner.step`.
+5. **The answer is visible.** The result is a card in the thread: one Russian phrase and the gate lines
+   as they are (state, attempt, record, refusal reason). A refusal is a red card; the page immediately
+   re-reads the box, so "the plan is accepted" is visible both in the plan line and in the session
+   caption.
+6. **One door.** Writing into the project goes only through `actions.py`; everything else in the package
+   is reading. The conversation still does not act (ADR-059 point 5): it explains, the button does.
 
-**Почему так.** Голос — единственный ввод, который не требует, чтобы владелец был за клавиатурой;
-но он же самый шумный, поэтому распознавание остаётся локальным, текст — редактируемым, а всё, что
-могло бы уйти наружу, остаётся на машине.
+**Why so.** The owner must be able to say "yes" where he looks at the work, otherwise the screen remains
+a display window. But a second path of writing into the project must not be opened: as soon as the page
+starts doing something of its own, the gates stop being the only ones, and the verdict in `fasti` stops
+being the truth about the project. Therefore the buttons have no rules of their own — only their own
+words before the click.
 
-**Следствие.** Появились `harness/ui/voice.py`, маршрут `POST /api/transcribe` и запись в браузере;
-тесты: стенд распознавания, отказ службы, пустая запись, 403 без токена, 503 при недоступной
-службе. Проверено вживую с подставным микрофоном: 81 964 байта WAV, RIFF на месте, текст лёг в
-поле; на настоящей службе (`docflow-voice`, Groq) — тоже, и это же показало, что на тишине и тоне
-Whisper выдумывает фразу, поэтому короткая запись отсекается, а текст всегда остаётся правимым.
-
-**Дополнение (2026-11-28).** Владелец выбрал хвост: `sudo tailscale serve --bg --https=8445
-http://100.66.9.103:8793` — экран открывается по `https://docflow-demo.tail5bc03a.ts.net:8445/`,
-только внутри хвоста, сертификат настоящий, `funnel` для этого порта не включался. Проверено в
-живом браузере: `isSecureContext = true`, микрофон доступен, запись уходит и текст возвращается.
-Функция `tailscale serve` живёт в `tailscaled` и переживает перезагрузку; процесс экрана — нет.
-
-**Дополнение (2026-11-28): живой черновик.** Владелец попросил, чтобы текст появлялся в поле на
-ходу, а не после остановки. Сделано так: пока идёт запись, каждые 1,8 с распознаётся вся запись
-целиком, и поле показывает результат; на остановке запись уходит ещё раз одним чистым проходом и
-заменяет черновик. Альтернатива — резать запись на куски и дописывать распознанное — дешевле, но
-рвёт слова на границах; черновик целой фразы этого не делает, потому что каждый черновик читает
-фразу сначала. Границы: черновики замолкают после ~55 с, при правке поля во время записи черновик
-перестаёт писать, финальный проход остаётся один и главный. Цена названа владельцу: при ставках
-Groq двадцатисекундная фраза с одиннадцатью черновиками стоит около 0,12 цента.
+**Consequence.** `pantheon ui` prints at startup that the page reads the box and acts only through the
+gates. A live check on the demo box: the plan was accepted by a button (the record
+`tabularium/forma/rails-approval-…json` with the owner's reason and a reference to the proposal), a step
+was run by a button and refused by the gates — the gates' reason is shown on the screen and recorded in
+`expeditiones`. Voice input remains the next slice.
 
 ---
 
-## ADR-062. Оркестратор — агент коробки, а не советник страницы
+## ADR-061. Voice on the screen: recording in the browser, recognition on the machine
 
-**Принято 2026-11-28.** Владелец посмотрел на экран и сказал, что оркестратор — «полностью
-урезанная моделька, которая живёт в коробке и ничего не знает»: он задумывал агента, который
-накапливает контекст, держит свои инструменты, пишет себе память и скиллы и запускает субагентов.
-Экран же звал модель напрямую с промптом, собранным из фактов, — полезный читатель, но не агент.
+**Accepted 2026-11-28.** The owner said the microphone button "does not work, actually": it could not —
+it stood disabled with the caption "the next slice".
 
-1. **Чат — это сессия агента в коробке.** Страница больше не зовёт модель сама: одно сообщение —
-   один `docker exec` в контейнер коробки, `hermes chat -Q --format stream-json -c <сессия>
-   --create-if-missing`. Две роли — две его сессии (`pantheon-orchestrator`, `pantheon-architect`),
-   создаются при первом обращении. Память, скиллы и инструменты — его собственные: в коробке уже
-   лежат `memories/` и десять наборов скиллов, и пополняет их он сам, своим механизмом.
-2. **Никаких потолков от страницы.** Ни числа ходов, ни копеек, ни «проверок на всякий случай»:
-   владелец работает с агентом сам. Таймаут страницы — это терпение страницы, а не политика: ход
-   продолжается в коробке, и его сессия показывает, что он сделал.
-3. **Деньги называются, но не выдумываются.** Каждый ответ несёт токены; цена появляется только
-   когда в коробке объявлены ставки. У агентского хода токенов много (система, скиллы, чтения), и
-   это видно в нити, а не спрятано.
-4. **Делегирование идёт контрактом.** Запуск субагента и передача работы между агентами — это не
-   свободный текст между моделями, а задача/пакет/шаг с контрактом (D45/ADR-044, D55/ADR-054,
-   D57/ADR-056). Поэтому следующий шаг — дать агенту коридор: харнесс и `castra` внутри коробки,
-   чтобы он писал задачи и планы, а не пересказывал их в чате.
-5. **Одно ограничение — секреты.** Перед `.env`, ключами и токенами агент спрашивает; это его
-   правило в коробке (SOUL.md, правила), а не проверка страницы. Всё остальное — как у обычного
-   агента.
+1. **The browser records, and in the service's format.** The microphone is recorded through
+   `getUserMedia`, not `MediaRecorder`: the latter gives webm/opus, while local recognition accepts WAV
+   16 kHz mono PCM16. Transcoding lives on the page (AudioContext at 16 kHz + a PCM16 header), so not a
+   single new dependency appeared on the server.
+2. **The machine recognizes, not the page's cloud.** One POST `/api/transcribe` (the box's token, the
+   body is WAV, ≤8 MB) goes to `docflow-voice` at `127.0.0.1:8081` — the same service as DSH's; the page
+   does not see the model key and cannot.
+3. **The text goes into the field, not into sending.** What is recognized goes into the input line, the
+   owner edits and sends it himself: voice is a way to type, not permission to speak for him.
+4. **Silence is also an answer.** A recording shorter than a second is not sent; an empty recognition
+   answer is a phrase; an unavailable service is 503 with the address and the unit's name; a format the
+   service did not accept — its own words.
+5. **The browser requires a secure context.** There is no microphone over `http://`: checked in a live
+   browser at a tailnet address — `isSecureContext = false`, `navigator.mediaDevices` is absent. The
+   button says this directly instead of pretending. So the page must be opened over `https://`; on this
+   machine this is given by a tailnet certificate (`tailscale serve --https=<port>`), and this is a
+   separate action of the owner — not a property of the page.
 
-**Почему так.** Агент, урезанный до советника, бесполезен владельцу: он всё равно уходит в
-терминал. Полноценный агент уже есть — он в коробке, с памятью и скиллами, — и правильно было
-подключить страницу к нему, а не строить рядом второе, более слабое существо.
+**Why so.** Voice is the only input that does not require the owner to be at the keyboard; but it is
+also the noisiest, so recognition stays local, the text stays editable, and everything that could go
+outside stays on the machine.
 
-**Следствие.** `harness/ui/agent.py` — мост (один `docker exec` на сообщение, разбор `stream-json`,
-отказ без контейнера); `chat.py` стал записью нити и счётом токенов, прямой вызов модели удалён.
-Живая проверка на коробке `docflow`: ответ пришёл из его сессии за 2,7 с («deepseek-flash»), а на
-вопрос «что ждёт решения владельца» он сам нашёл предложение `rails-proposal-20261128T001131Z.json`
-в `/work/tabularium/forma/` — то есть читает коробку, а не пересказывает подсказку страницы.
+**Consequence.** `harness/ui/voice.py`, the route `POST /api/transcribe` and recording in the browser
+have appeared; tests: a recognition stand, a service refusal, an empty recording, 403 without a token,
+503 when the service is unavailable. Checked live with a substitute microphone: 81,964 bytes of WAV,
+RIFF in place, the text landed in the field; on the real service (`docflow-voice`, Groq) — as well, and
+this also showed that on silence and tone Whisper invents a phrase, so a short recording is cut off, and
+the text always remains editable.
 
----
+**Addition (2026-11-28).** The owner chose the tail: `sudo tailscale serve --bg --https=8445
+http://100.66.9.103:8793` — the screen opens at `https://docflow-demo.tail5bc03a.ts.net:8445/`, only
+inside the tail, the certificate is real, `funnel` was not enabled for this port. Checked in a live
+browser: `isSecureContext = true`, the microphone is available, the recording goes and the text comes
+back. The `tailscale serve` function lives in `tailscaled` and survives a reboot; the screen's process
+does not.
 
-## ADR-063. Стол: контракт агента становится задачей, и вердикт возвращается туда же
-
-**Принято 2026-11-28.** ADR-062 подключил страницу к настоящему агенту коробки и оставил долг:
-агент только читает. Владелец сказал «продолжаем», и это шаг, который он называл центральной
-идеей: запуск субагентов и передача работы между агентами идут контрактом, а не прозой.
-
-Два факта задают конструкцию. Проект смонтирован в коробку **только на чтение**, потому что
-единственный писатель в проекте — гейт Caesar, а не контейнер. Харнесс живёт на хосте: у него
-докер, гейты и записи, и агенту внутри коробки он недоступен. Значит, руки агента — не команды
-и не докер, а **файл задачи**: тот самый контракт из пяти точек, который пишет человек.
-
-1. **Стол — это пять мест в коробке.** `desk/inbox/` — «запиши задачу», `desk/inbox/run/` —
-   «запиши и запусти», `desk/outbox/` — ответы, `desk/taken/` и `desk/refused/` — что с черновиком
-   стало. Каталог монтируется в контейнер как `/work/desk` на запись; агент не видит и не может
-   тронуть `mandata/` напрямую.
-2. **Черновик — это задача, без своих полей.** Он читается тем же `augustus.read_task`, что и
-   задача человека: неизвестный ключ, выдуманный `kind`, отсутствующая область — отказ теми же
-   словами. Принятый черновик копируется в `mandata/<id>.toml` **байт в байт**: слова агента
-   доходят до гейта без пересказа. Занятый id — отказ, а не перезапись: задача замораживается при
-   записи (D18), правка — новая задача с `parent` и `why`.
-3. **Отказ — это ответ, а не тишина.** Гейт intake называет, чего не хватает (нет контракта, нет
-   ожидания, контракт сам говорит `missing`), и это ложится в `outbox/<id>.json` рядом с черновиком
-   в `refused/`. Агент читает ответ и пишет следующий контракт; событие `desk.refused` остаётся в
-   журнале коробки.
-4. **Запуск — тот же акт, что кнопка.** `inbox/run/` просит `task.run` — новое действие страницы,
-   которое зовёт `augustus.dispatch_with_attempts` с профилем исполнителя коробки, читателем и
-   маршрутами, ровно как `pantheon dispatch`. Одна полоса (ADR-060): занятая полоса откладывает
-   контракт, а не теряет его. Вердикт приходит в `desk/outbox/<id>.run.json` с `ok`, `sentence`,
-   `lines`, `cents` — в то же место, куда агент писал.
-5. **Агент видит то, чему служит.** В коробку дополнительно монтируются `harness/` и `docs/` только
-   на чтение: исходники гейтов и доктрина. Репозиторий целиком не монтируется, но **ключ модели всё
-   равно внутри контейнера**: он лежит в `cella/.env` (режим 600, владелец — тот же uid, что у агента),
-   а `cella/` смонтирована в контейнер на запись, то есть файл виден как `/opt/data/.env` и агент может
-   его прочитать и переписать. Поправка 2026-11-29: прежняя формулировка «ключ не должен оказаться
-   внутри контейнера» неверна — этот ADR описывал замысел, а не факт. Границы, которые действительно
-   есть: проект и `tabularium/` только на чтение, писать можно в `cella/` и `desk/`, контейнер без
-   возможностей ядра и без доступа к докеру, секреты в диффе завернут ворота честности (ADR-083).
-   Ключ из доступных агенту файлов не вынесен; решение об этом — ADR-084.
-6. **Скилл объясняет формат один раз.** `cella/skills/pantheon/contracts/SKILL.md` описывает стол,
-   формат контракта и правила (id не занимать, `missing` не выдумывать, ответ читать в outbox).
-   Пишется при `up`, если его нет, и никогда не перезаписывается: скилл — собственность агента.
-   Hermes видит его как `pantheon-contracts` (`hermes skills list`).
-
-**Чего стол не делает.** Он не пишет планы и пакеты спецификаций: они живут в проекте, и для них
-нужен отдельный гейт, а не расширение этого. Он не обходит ни один существующий гейт: intake, спека,
-рельсы, Caesar и вердикт Trajan работают как работали. Он не расширяет область задачи и не меняет
-слова контракта — только переносит их.
-
-**Следствие.** `harness/desk.py` (пять мест, `sweep`, `record`, установка скилла), команда
-`pantheon desk <box>`, `task.run` в действиях страницы, наблюдатель в сервере экрана (раз в 3 с,
-одна полоса) и раздел Contracts в правой колонке. Живая проверка: коробка `docflow` пересоздана,
-`/work/desk`, `/work/harness`, `/work/docs` видны, `pantheon-contracts` включён, контракт агента
-дошёл до `mandata/` и вердикт вернулся в `outbox/`.
+**Addition (2026-11-28): the live draft.** The owner asked that the text appear in the field as it goes,
+not after stopping. It is done like this: while recording, every 1.8 s the whole recording is recognized,
+and the field shows the result; on stop the recording goes once more in one clean pass and replaces the
+draft. The alternative — cutting the recording into pieces and appending what is recognized — is
+cheaper but tears words at the boundaries; a whole-phrase draft does not do this, because every draft
+reads the phrase from the beginning. Boundaries: drafts fall silent after ~55 s, when the field is edited
+during recording the draft stops writing, the final pass remains one and the main one. The price was
+named to the owner: at Groq's rates a twenty-second phrase with eleven drafts costs about 0.12 cents.
 
 ---
 
-## ADR-064. Агенту коробки разрешено то, что он просит: одобрения сняты для безлюдных сессий
+## ADR-062. The orchestrator is the box's agent, not the page's adviser
 
-**Принято 2026-11-28.** Владелец прислал ответ агента: «исполнение кода по-прежнему блокируется
-single-query approvals». Он был прав, и это была не мелочь: страница говорит с агентом через
-`hermes chat -q`, а в таком режиме у образа по умолчанию **нет человека, который мог бы одобрить
-флагованное действие**, и Hermes отвечает «blocked» вместо того, чтобы выполнить. Так `execute_code`
-— главный инструмент агента — превращался в фразу «мне запрещено», хотя владелец просил обратное:
-нормального агента без придуманных потолков (ADR-062).
+**Accepted 2026-11-28.** The owner looked at the screen and said the orchestrator was "a completely
+stripped-down little model that lives in the box and knows nothing": he had envisioned an agent that
+accumulates context, holds its own tools, writes memory and skills for itself and launches subagents.
+The screen, meanwhile, called the model directly with a prompt assembled from facts — a useful reader,
+but not an agent.
 
-1. **`up` ставит два ключа Hermes**: `approvals.single_query_mode = approve` и
-   `approvals.unattended_mode = approve`. Первый — для моста страницы (`-q`), второй — для
-   платформенных сессий (`api_server`), чтобы один и тот же агент не был свободен в одном входе и
-   заперт в другом.
-2. **Ставятся при каждом `up`**, а не только на свежей коробке: пересозданный контейнер не должен
-   возвращаться тише, чем владелец просил.
-3. **Почему это не дыра.** Гейт одобрений никогда не охранял секрет: ключ модели лежит в `cella/.env`,
-   которая смонтирована в контейнер на запись (`/opt/data/.env`), — поправка 2026-11-29, прежнее «вне
-   контейнера» было неверно; а правила агента про секреты — его собственные (SOUL.md). Контейнер не имеет
-   доступа к докеру, проект смонтирован только на чтение, писать он может в `cella/` и `desk/`, а
-   проект меняет только Caesar (D5). Снятие одобрений отдаёт ему то, что и так было его: свои
-   инструменты в своей коробке.
-4. **Проверено живьём на коробке `docflow`**: до правки `execute_code` отвечал отказом, после —
-   `print(6*7)` вернул 42; после полного `pantheon up` (пересоздание контейнера) — снова 42, ключи
-   на месте в `cella/config.yaml`.
+1. **The chat is the agent's session in the box.** The page no longer calls the model itself: one
+   message — one `docker exec` into the box's container, `hermes chat -Q --format stream-json -c
+   <session> --create-if-missing`. Two roles — two of its sessions (`pantheon-orchestrator`,
+   `pantheon-architect`), created on first use. Memory, skills and tools are its own: `memories/` and
+   ten skill sets already lie in the box, and it replenishes them itself, with its own mechanism.
+2. **No ceilings from the page.** Neither a number of turns, nor cents, nor "checks just in case": the
+   owner works with the agent himself. The page's timeout is the page's patience, not a policy: the
+   turn continues in the box, and its session shows what it did.
+3. **Money is named, but not invented.** Every answer carries tokens; the price appears only when rates
+   are declared in the box. An agent turn has many tokens (system, skills, readings), and this is
+   visible in the thread, not hidden.
+4. **Delegation goes by contract.** Launching a subagent and handing work between agents is not free
+   text between models but a task/package/step with a contract (D45/ADR-044, D55/ADR-054,
+   D57/ADR-056). Therefore the next step is to give the agent a corridor: the harness and `castra`
+   inside the box, so that it writes tasks and plans instead of retelling them in the chat.
+5. **One restriction — secrets.** Before `.env`, keys and tokens the agent asks; this is its rule in
+   the box (SOUL.md, rules), not a check of the page. Everything else — like an ordinary agent.
 
-**Следствие.** `container.APPROVALS` и их установка в `_prepare`; тест `up` проверяет оба вызова и
-то, что засев дома по-прежнему одноразовый. `docs/13-ui.md` — без изменений: это не экран, это
-права агента.
+**Why so.** An agent stripped down to an adviser is useless to the owner: he ends up going to the
+terminal anyway. A full-fledged agent already exists — it is in the box, with memory and skills — and
+the right thing was to connect the page to it rather than build a second, weaker creature next to it.
 
----
-
-## ADR-065. Окно показывает Гермеса: прослойка `hermes-*` между DSH и агентом коробки
-
-**Принято 2026-11-28.** Владелец сказал прямо: две сессии в папке `docflow` на экране — это должен
-быть Гермес, «запущенный на этой же модели, как бы с этим же ключом», а не агент самого DSH. В DSH
-настройки «внешний агент» нет, и первым делом я искал плагин. Плагин не понадобился: у провайдера
-`llm-deepseek` есть поля `baseURL` и `models`, профиль подхватывает их на ходу, а локальные плагины в
-профиле уже стояли раньше. То есть в приложении есть честная дверь — адрес модели.
-
-1. **Мост — прослойка, притворяющаяся моделью.** `/home/ubuntu/hermes-bridge/bridge.mjs` слушает
-   `127.0.0.1:8788` и говорит на языке Anthropic Messages, которого ждёт DSH.
-2. **Модели `hermes-orchestrator` и `hermes-architect` отвечает не модель, а коробка.** Мост берёт
-   текст последнего сообщения человека и отдаёт его в `hermes chat -Q --format stream-json -c
-   pantheon-orchestrator|pantheon-architect --create-if-missing -q` в коробке
-   `pantheon-docflow-augustus-1`; ответ агента возвращается как ответ модели. Один разговор — одна
-   сессия Гермеса, со своей памятью и навыками.
-3. **Всё остальное проходит насквозь.** Любая другая модель (в том числе мой собственный чат) уходит
-   байт в байт на публичный DeepSeek с теми же заголовками: мост не читает и не хранит ключ.
-4. **В окне это настройка, а не код.** В `~/.dsh/profiles/web/cordis.patch.yml` у `llm-deepseek`
-   стоят `baseURL` моста и каталог из четырёх моделей; смена подхватилась без перезапуска — окно не
-   мигнуло. Перезапуск нужен только мосту.
-5. **Мост — единственная точка для всех моделей окна**, поэтому он служба, а не процесс:
-   `hermes-bridge.service` с `Restart=always`, включён в автозапуск, ждёт `docker.service`; у
-   `dsh-web.service` появился drop-in `Wants=/After=hermes-bridge.service`. Если окно говорит, что
-   модель не отвечает, — сначала `systemctl status hermes-bridge`.
-6. **Чего это не делает.** Не трогает Пантеон: ни строки в `harness/`, ни одного гейта — мост живёт
-   вне репозитория и не притворяется контуром. И не делает окно честнее: в этих двух чатах «Full
-   access», «Standard mode» и счётчики шагов — украшение DSH; работает Гермес в коробке со своими
-   правами и своим счётом.
-
-**Следствие.** `bridge.mjs` и его README (как проверить, как поменять сессии), служба
-`hermes-bridge.service`, drop-in у `dsh-web`, каталог `llm-deepseek` в профиле окна. Живая проверка:
-оба чата ответили на «кто ты» из своих сессий («Я Август… из этой локальной сессии» / «…в роли
-hermes-architect»), а после перезапуска службы — «на связи?» → «Да». Цена названа в окне: этот ответ
-оркестратора стоил 280 тысяч токенов его контекста.
+**Consequence.** `harness/ui/agent.py` is the bridge (one `docker exec` per message, parsing
+`stream-json`, refusal without a container); `chat.py` became the thread's record and the token count,
+the direct model call is removed. A live check on the box `docflow`: the answer came from its session in
+2.7 s ("deepseek-flash"), and to the question "what awaits the owner's decision" it itself found the
+proposal `rails-proposal-20261128T001131Z.json` in `/work/tabularium/forma/` — that is, it reads the
+box, not retells the page's hint.
 
 ---
 
-## ADR-066. У архитектора своя душа: профиль `aurelius` в коробке
+## ADR-063. The desk: the agent's contract becomes a task, and the verdict returns to the same place
 
-**Принято 2026-11-28.** Владелец поправил: на вопрос «кто ты» архитектор ответил «Я Август», а он
-«должен быть Аврелиус». Причина оказалась не в мосте и не в моей выдумке: в коробке **одна душа** —
-`cella/SOUL.md`, и начинается она словами «Ты — Август: оркестратор одной коробки». Обе сессии Гермеса
-читают один дом, поэтому вторая роль представляется первой. Отдельного «кто ты» у роли в Hermes нет;
-есть **именованный профиль** — свой дом со своим `SOUL.md`, памятью и сессиями, но с моделью и ключом
-запускающего профиля.
+**Accepted 2026-11-28.** ADR-062 connected the page to the real agent of the box and left a debt: the
+agent only reads. The owner said "let's continue", and this is the step he called the central idea:
+launching subagents and handing work between agents go by contract, not by prose.
 
-1. **Душа архитектора — файл в репозитории.** `harness/profiles/aurelius.md`: Аврелий держит рамку
-   (план, вехи, метрики, границы сделанного), код не пишет, задач не запускает, вердикт не его —
-   «работает» говорит код.
-2. **Коробка рождается с двумя душами.** `new_box` кладёт рядом с `SOUL.md` файл `persona/AURELIUS.md`;
-   владелец правит его там же, где и первую.
-3. **`up` заводит профиль один раз.** Если у профиля нет своего `SOUL.md`, `up` создаёт
-   `hermes profile create aurelius --description …` и пишет в него душу; правка владельца не
-   перетирается, память архитектора пересозданием контейнера не сбрасывается.
-4. **Одобрения — и ему тоже.** Профиль получает те же `approvals.single_query_mode` и
-   `unattended_mode = approve`, что и основной агент, и по той же причине (ADR-064): в `-q` нет
-   человека, который одобрит флагованное действие.
-5. **Кто где говорит.** Страница и её мост обращаются к роли так: оркестратор — запускающий профиль
-   (коробка, как была), архитектор — `--profile aurelius`. Мост окна DSH делает то же: модель
-   `hermes-architect` идёт в `hermes --profile aurelius chat -c pantheon-architect`, модель
-   `hermes-orchestrator` — в запускающий профиль.
-6. **Что это меняет для владельца.** У Аврелия **своя** память и свои сессии; история прежнего
-   «Архитектора» осталась у Августа, новый разговор начинается с чистого листа. Это два разных
-   помощника, а не два окна в одного.
+Two facts determine the construction. The project is mounted into the box **read-only**, because the
+only writer in the project is the Caesar gate, not the container. The harness lives on the host: it has
+docker, the gates and the records, and it is inaccessible to the agent inside the box. Therefore the
+agent's hands are not commands and not docker but a **task file**: the very five-point contract that a
+human writes.
 
-**Следствие.** `harness/profiles/aurelius.md`, засев `persona/AURELIUS.md` в `new_box`,
-`container._prepare_architect` (профиль, душа, одобрения), `_profile` в `harness/ui/agent.py`,
-профиль в таблице моста окна, тесты на всё это. Живая проверка: через мост «Кто ты одной фразой?» —
-«Я Аврелий — архитектор рамки…» и «Я Август — оркестратор коробки DocFlow…»; в окне те же две фразы
-пришли в свои чаты.
+1. **The desk is five places in the box.** `desk/inbox/` — "record a task", `desk/inbox/run/` —
+   "record and run", `desk/outbox/` — answers, `desk/taken/` and `desk/refused/` — what became of the
+   draft. The directory is mounted into the container as `/work/desk` for writing; the agent does not
+   see and cannot touch `mandata/` directly.
+2. **The draft is a task, without its own fields.** It is read by the same `augustus.read_task` as a
+   human's task: an unknown key, an invented `kind`, a missing scope — a refusal with the same words.
+   An accepted draft is copied to `mandata/<id>.toml` **byte for byte**: the agent's words reach the
+   gate without retelling. A taken id is a refusal, not an overwrite: the task is frozen at the record
+   (D18), an edit is a new task with `parent` and `why`.
+3. **A refusal is an answer, not silence.** The intake gate names what is missing (no contract, no
+   expectation, the contract itself says `missing`), and this goes into `outbox/<id>.json` next to the
+   draft in `refused/`. The agent reads the answer and writes the next contract; the `desk.refused`
+   event remains in the box's journal.
+4. **Running is the same act as the button.** `inbox/run/` asks for `task.run` — a new page action that
+   calls `augustus.dispatch_with_attempts` with the box's executor profile, reader and routes, exactly
+   like `pantheon dispatch`. One lane (ADR-060): a busy lane postpones the contract, not loses it. The
+   verdict comes to `desk/outbox/<id>.run.json` with `ok`, `sentence`, `lines`, `cents` — the same
+   place the agent wrote to.
+5. **The agent sees what it serves.** `harness/` and `docs/` are additionally mounted into the box
+   read-only: the sources of the gates and the doctrine. The repository is not mounted whole, but **the
+   model key is still inside the container**: it lies in `cella/.env` (mode 600, owner — the same uid as
+   the agent), and `cella/` is mounted into the container for writing, that is, the file is visible as
+   `/opt/data/.env` and the agent can read and rewrite it. Correction 2026-11-29: the earlier wording
+   "the key must not end up inside the container" is wrong — this ADR described the intent, not the
+   fact. The boundaries that really exist: the project and `tabularium/` are read-only, one may write to
+   `cella/` and `desk/`, the container has no kernel capabilities and no access to docker, secrets in
+   the diff are wrapped by the honesty gate (ADR-083). The key is not moved out of the files available
+   to the agent; the decision about this is ADR-084.
+6. **The skill explains the format once.** `cella/skills/pantheon/contracts/SKILL.md` describes the
+   desk, the contract format and the rules (do not take an id, do not invent `missing`, read the answer
+   in outbox). It is written at `up` if it is absent, and never overwritten: the skill is the agent's
+   property. Hermes sees it as `pantheon-contracts` (`hermes skills list`).
 
----
+**What the desk does not do.** It does not write plans and spec packages: they live in the project, and
+they need a separate gate, not an extension of this one. It bypasses no existing gate: intake, spec,
+rails, Caesar and the Trajan verdict work as they worked. It does not expand the task's scope and does
+not change the contract's words — it only moves them.
 
-## ADR-067. Аврелий читает и смотрит в интернете, но не пишет: замок вместо обещания
-
-**Принято 2026-11-28.** Владелец прислал аудит самого архитектора: «запрет сейчас — это текст в
-SOUL.md, а не механизм». Проверил своими руками, не на слово: `touch` пробного файла в
-`/opt/data/work/project` проходит (создал и убрал), у профиля `aurelius` включены `terminal`, `file` и
-`code_execution`, одобрения стоят в `approve`, `hooks/` пуст. Значит Аврелий был прав: границей была
-его вежливость.
-
-Две поправки к его докладу, чтобы не строить на неточности. Хуки у Гермеса не подхватываются из папки
-`hooks/`: они объявляются в `config.yaml` (`hooks: pre_tool_call` с `matcher` по имени инструмента и
-путём к скрипту), блок — это `{"decision": "block"}` на stdout или код выхода 2, а в безлюдном ходе
-нужен `hooks_auto_accept` (иначе согласие некому дать). И «одобрения в `ask`» — это не «видно, а не
-молчаливо», а полный запрет: в `-q` спрашивать некого.
-
-1. **Инструменты по роли.** `up` отключает у профиля `aurelius` то, что архитектору не нужно:
-   `terminal`, `code_execution`, `delegation`, `cronjob`, `image_gen`, `computer_use`. **Остаются**
-   файловое чтение, поиск, навыки, память, задачи и **веб с браузером**: владелец прямо сказал, что
-   при обсуждении архитектуры Аврелий должен мочь посмотреть в интернете.
-2. **Замок на запись — хук, а не надежда.** `harness/profiles/aurelius-guard.py` копируется в дом
-   профиля при каждом `up` (это код, а не текст владельца) и объявляется как `pre_tool_call` с
-   `matcher` по инструментам записи и оболочки. Пишет он только в свой дом; проект, срезы `work/` и
-   общий `/opt/data` для него — чтение.
-3. **Каждый отказ — строка в журнале.** `hooks/denied.jsonl` — это и есть метрика репетиции: ноль
-   строк при десяти попытках означает, что ворота не работают. Запись хука добавляется один раз, так
-   что собственные хуки владельца не затираются.
-4. **Чего замок не делает.** Он держит объявленные инструменты, а не любой будущий: если вернуть
-   отключённый набор, `matcher` придётся расширять. Физической границы (отдельный uid с read-only на
-   `work/`) пока нет — это деплой, и он назван долгом, а не сделанным.
-
-**Следствие.** `harness/profiles/aurelius-guard.py`, `container._lock_architect` (скрипт, хук,
-`hooks_auto_accept`, отключённые наборы), тест «замок, а не обещание» с проверкой, что веб и файлы не
-отключены. Живая репетиция: Аврелий дважды попробовал `write_file` по `work/project/app.py` — два
-отказа инструмента с путём, две строки в журнале, контрольная сумма файла до и после совпадает.
+**Consequence.** `harness/desk.py` (five places, `sweep`, `record`, skill installation), the command
+`pantheon desk <box>`, `task.run` in the page's actions, a watcher in the screen server (every 3 s, one
+lane) and a Contracts section in the right column. Live check: the box `docflow` re-created,
+`/work/desk`, `/work/harness`, `/work/docs` visible, `pantheon-contracts` enabled, the agent's contract
+reached `mandata/` and the verdict returned to `outbox/`.
 
 ---
 
-## ADR-068. Правила оркестрации живут в коробке, и каждая запись называет их хеш
+## ADR-064. The box's agent is allowed what it asks for: approvals removed for unattended sessions
 
-**Принято 2026-11-28.** Владелец показал ответ архитектора на «распиши, как ты починишь баг» и спросил:
-почему он не знает цепочку «разведчик находит причину → ремонтник правит по отчёту → отдельный
-валидатор», которую мы придумывали несколько часов. Проверил: цепочка **есть** — но в ADR-044, под
-другими именами (контракт → репродьюсер → ремонтник → валидатор), и в коде стоит только её часть.
-А в коробке о ней не было ни строчки: ни в `SOUL.md`, ни в скилле `pantheon-contracts`, ни в памяти.
-Знания агента — это файлы, которые он читает; путь, живущий в разговоре, для него не существует.
+**Accepted 2026-11-28.** The owner forwarded the agent's answer: "code execution is still blocked by
+single-query approvals". It was right, and it was not a trifle: the page talks to the agent through
+`hermes chat -q`, and in this mode the image by default **has no human who could approve a flagged
+action**, and Hermes answers "blocked" instead of executing. Thus `execute_code` — the agent's main
+tool — turned into the phrase "I am not allowed", although the owner asked for the opposite: a normal
+agent without invented ceilings (ADR-062).
 
-1. **Правила — файл в коробке.** `persona/RULES.md` (засев из `harness/profiles/rules.md`): путь
-   работы, роли, что считается отчётом, и отдельный раздел «чего в коде ещё нет». Владелец правит
-   его в коробке.
-2. **`up` кладёт их туда, где агент их читает.** `cella/AGENTS.md` — дом агента, а `AGENTS.md` Гермес
-   подставляет в каждый ход. Копия обновляется при каждом `up`: устаревшее зеркало — это правило,
-   которое коробка перестала соблюдать молча.
-3. **Хеш идёт в каждую запись.** `augustus.event` пишет `rules: <sha256>` в каждую строку `fasti/`, а
-   `status` печатает его рядом с `persona/RULES.md`. Если файла нет — ключа нет: запись молчит о
-   правилах, а не выдумывает их.
-4. **Файл сам говорит, где механизм, а где обещание.** Внутри прямо написано: ворота контракта, поле
-   `repro`, повторный вызов исполнителя, Caesar, Trajan и архив — стоят; репродьюсер и валидатор как
-   отдельные исполнители — пока обещание, и выдавать его за механизм запрещено.
+1. **`up` sets two Hermes keys**: `approvals.single_query_mode = approve` and
+   `approvals.unattended_mode = approve`. The first is for the page's bridge (`-q`), the second for
+   platform sessions (`api_server`), so that the same agent is not free at one entrance and locked at
+   another.
+2. **They are set on every `up`**, not only on a fresh box: a re-created container must not come back
+   quieter than the owner asked.
+3. **Why this is not a hole.** The approvals gate never guarded a secret: the model key lies in
+   `cella/.env`, which is mounted into the container for writing (`/opt/data/.env`) — correction
+   2026-11-29, the earlier "outside the container" was wrong; and the agent's rules about secrets are
+   its own (SOUL.md). The container has no access to docker, the project is mounted read-only, it can
+   write to `cella/` and `desk/`, and the project is changed only by Caesar (D5). Removing approvals
+   gives it what was already its own: its tools in its box.
+4. **Checked live on the box `docflow`**: before the fix `execute_code` answered with a refusal, after
+   it `print(6*7)` returned 42; after a full `pantheon up` (container re-creation) — again 42, the keys
+   in place in `cella/config.yaml`.
 
-**Следствие.** `harness/doctrine.py` (путь, хеш, зеркало), засев в `new_box`, зеркало в `_prepare`,
-хеш в событии, строка в `status`, тесты. Живая проверка: архитектор процитировал файл по пунктам
-(«Приём — контракт… Репродьюсер… Ремонтник… Валидатор… Вердикт — код») и назвал свой прошлый ответ
-импровизацией: «по п. „Запреты“ это ровно то, чего делать нельзя». То есть знание теперь лежит там,
-где его читают, а не в разговоре.
-
----
-
-## ADR-069. Путь — один из вариантов, и у ролей есть имена: Explorator, Artifex, Censor
-
-**Принято 2026-11-28.** Владелец поставил два условия к правилам из ADR-068. Первое: путь не должен
-стать жёсткой схемой — на разных задачах порядок разный, это **один из вариантов**, который агент
-выбирает сам, когда он нужен. Второе: у субагентов должны быть римские имена по смыслу роли, чтобы о них
-можно было говорить, а не «какой-то субагент».
-
-1. **В правилах появился раздел «Это путь, а не единственная схема».** Агент выбирает путь и называет
-   выбор одной фразой в начале работы: «иду полным путём» или «здесь причина уже видна, Explorator не
-   нужен». Пропущенный шаг — решение, а не забывчивость. Названы и другие порядки: причина → правка →
-   отдельная валидация; две правки подряд; проверка раньше контракта; старт с вопроса владельцу.
-2. **Неподвижно назван не порядок, а пять вещей:** контракт до работы, вердикт произносит код, результат
-   ложится в запись, обещание не выдаётся за механизм, область не расширяется молча. Это и есть граница
-   между гибкостью и развалом: порядок — его, эти пять — нет.
-3. **Имена — по смыслу роли.** **Explorator** — разведчик и репродьюсер: красная до правки проверка и
-   отчёт о причине с фактом. **Artifex** — ремонтник: правит по отчёту, внутри `paths`, цель не меняет.
-   **Censor** — валидатор: судит диф против отчёта; имя римское и означает учёт и замечание, а не запрет
-   читать. Прежние слова (разведчик, ремонтник, валидатор) остаются рядом с именами, чтобы связь с
-   ADR-044 не потерялась.
-4. **Имя — это и способ звать шаг.** «Отдаю Explorator'у», «жду Censor'а» — так шаг называется в
-   разговоре и в записи, а не «субагент №2».
-
-**Следствие.** `harness/profiles/rules.md` (раздел о выборе пути, имена в пунктах и в разделе «чего в
-коде ещё нет»), тест на имена и на «путь, а не единственная схема»; хеш правил в каждой записи меняется
-вместе с файлом. Живая проверка: архитектор назвал все три имени, подтвердил, что схема не жёсткая и
-выбор за ним, перечислил неподвижное — и сам добавил поправку, что Explorator и Censor как отдельные
-исполнители пока не построены.
+**Consequence.** `container.APPROVALS` and their installation in `_prepare`; the `up` test checks both
+calls and that seeding the home is still one-time. `docs/13-ui.md` — unchanged: this is not the screen,
+this is the agent's rights.
 
 ---
 
-## ADR-070. Кто чей шаг: роль называется в ответе, а не подменяется собой
+## ADR-065. The window shows Hermes: the `hermes-*` layer between DSH and the box agent
 
-**Принято 2026-11-28.** Владелец кинул баг в чат архитектора и получил порядок из пяти шагов, где «я
-копирую, я воспроизвожу, я пишу repro» — то есть Explorator и Censor были присвоены себе, а имена так и
-не прозвучали. Правила при этом у него в контексте: два хода назад он сам цитировал их по пунктам.
-Значит дело не в незнании, а в том, что в правилах не было сказано, **кто чей шаг** и что при описании
-порядка роль положено называть.
+**Accepted 2026-11-28.** The owner said directly: two sessions in the `docflow` folder on the screen
+should be Hermes "running on the same model, as if with the same key", not DSH's own agent. DSH has no
+"external agent" setting, and the first thing I looked for was a plugin. No plugin was needed: the
+`llm-deepseek` provider has `baseURL` and `models` fields, the profile picks them up on the fly, and
+local plugins were already in the profile earlier. That is, the application has an honest door — the
+model's address.
 
-1. **Разделение названо прямо.** Триаж, рамка, контракт и разговор с владельцем — свои. Воспроизведение,
-   красная проверка и отчёт о причине — Explorator. Правка — Artifex. Суд над диффом — Censor. Вердикт —
-   Trajan. Заказать любой из этих шагов можно, подменить собой — нет.
-2. **Роль называется в ответе.** Описывая порядок (в том числе на вопрос «как ты починишь баг»), агент
-   называет роль у каждого шага; если шаг его — говорит «это моё, не отдаю». Ответ, в котором все шаги
-   свои, назван неправдой о том, как устроена коробка.
-3. **Это запрет, а не стиль.** «Я воспроизвожу», «я пишу красный тест», «я сужу дифф» — их работа, и
-   присвоение её запрещено тем же разделом, что и импровизация поверх контракта.
+1. **The bridge is a layer pretending to be a model.** `/home/ubuntu/hermes-bridge/bridge.mjs` listens
+   on `127.0.0.1:8788` and speaks the Anthropic Messages language DSH expects.
+2. **The models `hermes-orchestrator` and `hermes-architect` are answered not by a model but by the
+   box.** The bridge takes the text of the last human message and gives it to `hermes chat -Q --format
+   stream-json -c pantheon-orchestrator|pantheon-architect --create-if-missing -q` in the box
+   `pantheon-docflow-augustus-1`; the agent's answer is returned as the model's answer. One
+   conversation — one Hermes session, with its own memory and skills.
+3. **Everything else passes through.** Any other model (including my own chat) goes byte for byte to
+   the public DeepSeek with the same headers: the bridge does not read or store the key.
+4. **In the window this is a setting, not code.** In `~/.dsh/profiles/web/cordis.patch.yml`,
+   `llm-deepseek` has the bridge's `baseURL` and a catalog of four models; the change was picked up
+   without a restart — the window did not blink. Only the bridge needs a restart.
+5. **The bridge is the single point for all the window's models**, so it is a service, not a process:
+   `hermes-bridge.service` with `Restart=always`, enabled at boot, waits for `docker.service`;
+   `dsh-web.service` got a drop-in `Wants=/After=hermes-bridge.service`. If the window says the model is
+   not answering — `systemctl status hermes-bridge` first.
+6. **What this does not do.** It does not touch Pantheon: not a line in `harness/`, not a single gate —
+   the bridge lives outside the repository and does not pretend to be a contour. And it does not make
+   the window more honest: in these two chats "Full access", "Standard mode" and the step counters are
+   DSH decoration; Hermes works in the box with its own rights and its own bill.
 
-**Следствие.** Правка `harness/profiles/rules.md` (раздел «Кто чей шаг» и два запрета), зеркало в дом
-агента, новый хеш правил в каждой записи. Живая проверка: на тот же вопрос «кидаю баг: сумма в сделке без
-НДС» архитектор ответил «иду полным путём (Explorator → Artifex → Censor)», назвал шаг 4 — Explorator
-(красная проверка и отчёт о причине), шаг 5 — Artifex (правка по отчёту), шаг 6 — Censor (суд над
-диффом), и оставил за собой только контракт и вопрос владельцу о `expected`.
-
----
-
-## ADR-071. У хотфикса есть потолок: иначе это не хотфикс, а другая работа
-
-**Принято 2026-11-28.** Август ответил владельцу точно про полосу `hotfix`: узкий контракт с точными
-файлами (гейт отказывал шаблону дословно), маршрут без контура архитектуры. И добавил лишнее —
-«маленький бюджет, без чтений», — чего в коде не было: бюджет такой, какой написан в контракте.
-
-1. **Потолок теперь механизм.** `HOTFIX_CEILING`: 5 ¢, 300 с, 60 000 символов чтения. Превышение —
-   отказ гейта с объяснением: «это багфикс или фича, а не хотфикс, и ей нужен свой контракт».
-2. **Потолок проверяется до оплаты** — в том же `refusal`, где уже стоят шаблоны и маршруты, то есть до
-   любых контуров и до модели.
-3. **Потолок — предел, а не цель.** Хотфикс может стоить меньше; требование лишь в том, чтобы он не
-   заявлял бюджет, которым живёт другая полоса.
-
-**Следствие.** `HOTFIX_CEILING` и `_hotfix_ceiling_breach` в `harness/augustus.py`, два теста: контракт
-с 50 ¢ отвергается словами «not a hotfix», контракт с 3 ¢ и 120 с проходит без этого отказа. Правила
-коробки называют потолок, чтобы его не приходилось узнавать отказом.
+**Consequence.** `bridge.mjs` and its README (how to check, how to change sessions), the
+`hermes-bridge.service` service, the `dsh-web` drop-in, the `llm-deepseek` catalog in the window's
+profile. Live check: both chats answered "who are you" from their sessions ("I am Augustus… from this
+local session" / "…in the role of hermes-architect"), and after the service restart — "are you there?"
+→ "Yes". The price is named in the window: this orchestrator answer cost 280 thousand tokens of its
+context.
 
 ---
 
-## ADR-072. Explorator и Censor — свои дома: роли есть, конвейера нет
+## ADR-066. The architect has his own soul: the `aurelius` profile in the box
 
-**Принято 2026-11-28.** Владелец сказал: «настроить надо ему цензора и эксплоратора правильно». До
-этого они были только именами в правилах, а работа лежала внутри одной попытки исполнителя.
+**Accepted 2026-11-28.** The owner corrected: to "who are you" the architect answered "I am Augustus",
+while he "should be Aurelius". The cause turned out to be neither the bridge nor my invention: the box
+has **one soul** — `cella/SOUL.md`, and it begins with the words "You are Augustus: the orchestrator of
+one box". Both Hermes sessions read one home, so the second role introduces itself as the first. Hermes
+has no separate "who are you" for a role; there is a **named profile** — its own home with its own
+`SOUL.md`, memory and sessions, but with the model and key of the launching profile.
 
-1. **У каждой роли свой дом.** В коробке три именованных профиля: `aurelius`, `explorator`, `censor`;
-   у каждого своя душа (`persona/AURELIUS.md`, `EXPLORATOR.md`, `CENSOR.md` — засев в новую коробку,
-   правка в коробке), своя память и свои сессии.
-2. **Права — по роли, механизмом.** Explorator воспроизводит, значит **может запускать команды**: его хук
-   вызывается с `--allow-shell`, но запись вне своего дома ему закрыта. Censor и Aurelius оболочки не
-   имеют вовсе (`terminal` и `code_execution` отключены) и пишут только в свой дом. Все трое лишены
-   делегирования, крона, картинок и `computer_use`; каждый отказ ложится в `hooks/denied.jsonl` своего
-   дома.
-3. **Зовутся командой, а не магией.** В правилах записан точный вызов: `hermes --profile explorator chat
-   -Q --format stream-json -c explorator-<id> --create-if-missing -q "<контракт>"`, то же для `censor`;
-   имя сессии привязано к задаче, чтобы отчёт и суд оставались при одной работе.
-4. **Честная граница названа.** Роли и их права — механизм; то, что харнесс **сам** их не зовёт, —
-   обвязка агента. Конвейер ворот (контракт, `repro`, повторный вызов, Caesar, Trajan, архив) работает
-   без них, и выдавать обвязку за конвейер запрещено правилами.
+1. **The architect's soul is a file in the repository.** `harness/profiles/aurelius.md`: Aurelius holds
+   the frame (plan, milestones, metrics, boundaries of what is done), does not write code, does not
+   launch tasks, the verdict is not his — code says "works".
+2. **The box is born with two souls.** `new_box` places `persona/AURELIUS.md` next to `SOUL.md`; the
+   owner edits it in the same place as the first.
+3. **`up` creates the profile once.** If the profile has no `SOUL.md` of its own, `up` creates
+   `hermes profile create aurelius --description …` and writes the soul into it; the owner's edit is
+   not overwritten, the architect's memory is not reset by re-creating the container.
+4. **Approvals — for him too.** The profile gets the same `approvals.single_query_mode` and
+   `unattended_mode = approve` as the main agent, and for the same reason (ADR-064): in `-q` there is no
+   human who will approve a flagged action.
+5. **Who speaks where.** The page and its bridge address the role like this: the orchestrator — the
+   launching profile (the box as it was), the architect — `--profile aurelius`. The DSH window's bridge
+   does the same: the model `hermes-architect` goes to
+   `hermes --profile aurelius chat -c pantheon-architect`, the model `hermes-orchestrator` — to the
+   launching profile.
+6. **What this changes for the owner.** Aurelius has **his own** memory and his own sessions; the
+   history of the former "Architect" stayed with Augustus, the new conversation starts from a clean
+   slate. These are two different assistants, not two windows into one.
 
-**Следствие.** `container.ROLES` и `_prepare_role` (профиль, душа, хук, одобрения, наборы инструментов),
-`GUARD_FLAG` в `aurelius-guard.py`, засев двух душ в `new_box`, раздел правил «Как позвать Explorator'а и
-Censor'а», тест «у каждой роли свой дом и свои права». Живая проверка: `hermes profile list` показывает
-три профиля, и на «кто ты» Explorator отвечает «разведчик и репродьюсер… а чиню и сужу — не я», Censor —
-«читаю диф и отчёт… править и запускать не могу».
-
----
-
-## ADR-073. Контекст роли: пустой старт, бриф, заметки, отчёт
-
-**Принято 2026-11-28.** Владелец сказал прямо: у каждой роли копится свой контекст, и это ударит по
-экономии; граница «задача» непонятна — шаг это, десять шагов или сто пятьдесят. И описал, как работал с
-Клодом: оркестратор запускает субагентов с пустым контекстом, даёт свой промпт, а те накапливают не
-диалог, а короткие инструкции для своей работы.
-
-1. **Граница — задача, а не шаг.** Один контракт — одна цепочка, сколько бы шагов в ней ни было. Заметки и
-   отчёты ключуются id задачи, и по вердикту папку задачи можно убирать.
-2. **Каждый вызов — новая сессия.** `explorator-<задача>-1`, `-2`, `-3`; `--continue` не используется.
-   Номер сессии растёт, контекст — нет: истории прошлых вызовов у роли нет.
-3. **Вход — бриф оркестратора, с потолком.** Контракт, точные пути, прошлый отчёт, путь к заметкам;
-   `BRIEF_LIMIT` (4 000 символов). Всё, что длиннее, едет путём к файлу: роль читает сама, и большой
-   контекст не оплачивается дважды.
-4. **Заметки — единственная память между вызовами.** `work/<задача>/notes.md` в доме роли, не больше
-   `NOTES_LIMIT` (2 000 символов): что проверил, что нашёл, что осталось. Транскрипт не переигрывается.
-5. **Выход — отчёт по полям, с потолком.** Блок ```` ```report ````, `REPORT_LIMIT` (1 500 символов); полный
-   ответ и токены лежат рядом с задачей, оркестратор их не перечитывает.
-6. **Это команда, а не договорённость.** `pantheon role ask <box> --role <роль> --task <id> [--text|--file]
-   [--previous] [--paths]` строит бриф, зовёт роль, разбирает отчёт, кладёт файлы и печатает счёт.
-
-**Следствие.** `harness/roles.py`, команда `pantheon role ask`, раздел правил «Как позвать Explorator'а и
-Censor'а», тесты на потолки, нумерацию сессий и разбор отчёта. Живая проверка: `role ask docflow --role
-explorator --task t-probe-context` — бриф 674 символа, сессия `explorator-t-probe-context-1`, заметки
-записаны в его дом (645 байт), отчёт вернулся по полям; токены: 57 254 входа, из них 45 568 прочитано из
-кеша. То есть пол вызова — системный промпт коробки, а не история: повторные вызовы дешевле, но не
-бесплатны, и это первый честный замер цены шага.
+**Consequence.** `harness/profiles/aurelius.md`, seeding `persona/AURELIUS.md` in `new_box`,
+`container._prepare_architect` (profile, soul, approvals), `_profile` in `harness/ui/agent.py`, the
+profile in the window bridge's table, tests for all this. Live check: through the bridge "Who are you in
+one phrase?" — "I am Aurelius — the architect of the frame…" and "I am Augustus — the orchestrator of
+the DocFlow box…"; in the window the same two phrases came to their own chats.
 
 ---
 
-## ADR-074. Гермес сжимает себя сам, но передача обязана лежать в файле
+## ADR-067. Aurelius reads and looks on the internet, but does not write: a lock instead of a promise
 
-**Принято 2026-11-28.** Владелец работает так: когда занято около трети окна — сжимает контекст, и перед
-этим просит передачу. У Гермеса это уже есть: блок `compression` в его конфиге — порог от окна, резюме
-середины дешёвой моделью, защищённые первые и последние ходы, `target_ratio` хвоста. То есть писать своё
-сжатие не нужно; нужно настроить его и добавить дисциплину.
+**Accepted 2026-11-28.** The owner sent an audit of the architect himself: "the ban now is text in
+SOUL.md, not a mechanism". I checked with my own hands, not on his word: `touch` of a probe file in
+`/opt/data/work/project` passes (created and removed), the `aurelius` profile has `terminal`, `file` and
+`code_execution` enabled, approvals are at `approve`, `hooks/` is empty. So Aurelius was right: the
+boundary was his politeness.
 
-1. **Порог — треть, а не половина.** `compression.threshold = 0.30` вместо 0.50.
-2. **Абсолютный потолок важнее отношения.** Треть миллионного окна — это триста тысяч токенов на каждом
-   ходу, поэтому `compression.threshold_tokens = 150000`: сжатие срабатывает по меньшему из двух. На
-   маленьком окне (меньше 512K) Hermes сам поднимает порог до 0.75 — тогда работает потолок, а не доля.
-3. **Хвост после сжатия — тоньше.** `compression.target_ratio = 0.15` вместо 0.20: ход после сжатия
-   должен стоить меньше, чем до него.
-4. **Передача — файл, а не память.** В правилах коробки: когда разговор длинный, обнови свой `handoff.md`
-   в своём доме (что сделано, чем проверено, что осталось, где записи), а после сжатия прочитай его
-   первым. Пересказывать историю в ответе не надо — она в файле.
-5. **Честная граница.** Заставить агента написать передачу перед сжатием нельзя: у Hermes нет хука
-   `pre_compress` в списке доступных событий. Поэтому передача — дисциплина плюс правила, а не механизм;
-   если понадобится механизм, это memory-provider с контрактом контрольной точки и
-   `compression.checkpoint_required = true`.
+Two corrections to his report, so as not to build on inaccuracy. Hermes hooks are not picked up from the
+`hooks/` folder: they are declared in `config.yaml` (`hooks: pre_tool_call` with a `matcher` by tool name
+and a path to the script), a block is `{"decision": "block"}` on stdout or exit code 2, and an
+unattended turn needs `hooks_auto_accept` (otherwise there is no one to give consent). And "approvals in
+`ask`" is not "visible but not silent" but a full ban: in `-q` there is no one to ask.
 
-**Следствие.** `container.COMPRESSION` (три ключа ставятся при каждом `up`), раздел правил «Долгий
-разговор: передача до сжатия», тест на установку ключей; в живой коробке `config get` подтверждает
-150 000 и 0.15. Сжатие экономит только тогда, когда состояние лежит в файлах: иначе резюме теряет
-середину разговора и работа повторяется заново.
+1. **Tools by role.** `up` disables in the `aurelius` profile what the architect does not need:
+   `terminal`, `code_execution`, `delegation`, `cronjob`, `image_gen`, `computer_use`. **Remaining:**
+   file reading, search, skills, memory, tasks and **the web with a browser**: the owner said directly
+   that when discussing architecture Aurelius must be able to look on the internet.
+2. **The write lock is a hook, not a hope.** `harness/profiles/aurelius-guard.py` is copied into the
+   profile's home on every `up` (it is code, not the owner's text) and declared as `pre_tool_call` with
+   a `matcher` over the write and shell tools. It writes only into its own home; the project, the
+   `work/` slices and the shared `/opt/data` are reading for it.
+3. **Every refusal is a line in the journal.** `hooks/denied.jsonl` is exactly the rehearsal metric:
+   zero lines at ten attempts means the gates do not work. The hook record is added once, so the
+   owner's own hooks are not overwritten.
+4. **What the lock does not do.** It holds the declared tools, not any future one: if a disabled set is
+   returned, the `matcher` will have to be extended. There is no physical boundary yet (a separate uid
+   with read-only on `work/`) — that is deployment, and it is named a debt, not done.
 
----
-
-## ADR-075. Коннектор — отдельный вид: `connectors/<поверхность>`, а не часть коробки
-
-**Принято 2026-11-28.** Владелец уточнил: мост окна DSH — это один из видов коннекторов, и его место в
-продукте, но отдельной папкой, потому что «для Клода, например, по-другому будет это работать».
-
-1. **Папка на поверхность.** `connectors/<поверхность>/`: код, шаблон службы и README о том, как эту
-   поверхность подключить. Первый — `connectors/dsh_hermes`. Claude Code будет вторым, со своим протоколом
-   и своей папкой, а не вариантом этого.
-2. **Коннектор не отвечает от модели.** Имя модели в окне — это адрес сессии Гермеса в коробке; ответ,
-   токены и счёт — его.
-3. **Сквозной прокси по умолчанию.** Всё, что коннектор не объявил своим, уходит провайдеру как есть, вместе
-   с заголовками; ключ коннектор не читает и не хранит.
-4. **Тот же язык, что у продукта.** Мост переписан с Node на стандартную библиотеку Python и стал
-   `python3 -m harness connector dsh <коробка> --port 8788`: он импортируется, тестируется и проверяется
-   тем же `pytest`, что и остальное, а не живёт отдельной поделкой на машине.
-5. **Служба — из репозитория.** Шаблон `connectors/dsh_hermes/hermes-bridge.service` лежит рядом с кодом;
-   на машине он установлен как `/etc/systemd/system/hermes-bridge.service`.
-
-**Следствие.** `connectors/README.md` (контракт коннектора), `connectors/dsh_hermes/bridge.py` (маршрут по
-имени модели, разбор последней фразы человека, поток событий Anthropic Messages, сквозной прокси, один
-`docker exec` в коробку), `tests/test_connector_dsh.py` — десять тестов без сети и контейнера, команда
-`pantheon connector dsh`. Живая проверка после переезда: сквозной путь отвечает 401 от настоящего API, а
-`hermes-architect` вернул «Да.» из сессии Аврелия, причём служба в журнале показывает настоящий
-`docker exec … --profile aurelius chat -c pantheon-architect`. Найдено и исправлено по ходу: окно зовёт
-провайдера по префиксу `/anthropic/v1/messages`, и первая версия коннектора отправляла этот путь наверх —
-теперь своим считается путь, оканчивающийся на `/v1/messages`.
+**Consequence.** `harness/profiles/aurelius-guard.py`, `container._lock_architect` (script, hook,
+`hooks_auto_accept`, disabled sets), the test "a lock, not a promise" with a check that the web and
+files are not disabled. Live rehearsal: Aurelius twice tried `write_file` on `work/project/app.py` — two
+tool refusals with a path, two lines in the journal, the file's checksum before and after matches.
 
 ---
 
-## ADR-076. Две поломки коннектора: чем звать и чем дышать
+## ADR-068. Orchestration rules live in the box, and every record names their hash
 
-**Принято 2026-11-28.** Первый же живой запуск коннектора дал две поломки, обе мои, обе исправлены и
-закрыты тестами.
+**Accepted 2026-11-28.** The owner showed the architect's answer to "describe how you will fix a bug"
+and asked: why does he not know the chain "explorer finds the cause → repairman edits by the report → a
+separate validator", which we invented over several hours. I checked: the chain **exists** — but in
+ADR-044, under other names (contract → reproducer → repairman → validator), and only part of it is in
+the code. And in the box there was not a line about it: neither in `SOUL.md`, nor in the
+`pantheon-contracts` skill, nor in memory. An agent's knowledge is the files it reads; a path living in
+a conversation does not exist for it.
 
-1. **404 на `hermes-*`.** Окно зовёт провайдера по адресу `…/anthropic/v1/messages`, а коннектор объявил
-   своей ровно `/v1/messages` и всё остальное отправлял наверх, где модели `hermes-architect` нет. Правило
-   теперь обратное: своей считается любая дорожка, которая **оканчивается** на `/v1/messages`, поэтому и
-   `baseURL: http://127.0.0.1:8788`, и `…:8788/anthropic` ведут к агенту. В конфиге окна стоит адрес без
-   префикса — так виднее, что происходит.
-2. **`stream ended before message_stop` на моделях `deepseek-*`.** Сквозной прокси пересылал наверх
-   `accept-encoding`, провайдер отвечал gzip, а обратно уходили сжатые байты с выброшенным
-   `content-encoding` — парсер окна читал их как текст и решал, что поток оборван. Правило: наверх не
-   уходит `accept-encoding` (нет просьбы — нет сжатия), назад не уходят `content-encoding`,
-   `transfer-encoding` и `connection`, а тело всегда отдаётся с явным `content-length`.
-3. **Это правила, а не память.** `forward_headers()` и `reply_headers()` в
-   `connectors/dsh_hermes/bridge.py` — две функции с двумя запретами; тест проверяет, что `gzip` не
-   просится и что сжатие не может быть объявлено поверх несжатого тела.
-4. **Пауза — часть поведения.** `hermes-*` ждёт всю сессию Гермеса: 6–15 секунд до первого слова это
-   норма, и README говорит это прямо, чтобы паузу не приняли за зависание.
+1. **The rules are a file in the box.** `persona/RULES.md` (seeded from `harness/profiles/rules.md`):
+   the path of work, the roles, what counts as a report, and a separate section "what is not in the
+   code yet". The owner edits it in the box.
+2. **`up` puts them where the agent reads them.** `cella/AGENTS.md` is the agent's home, and Hermes
+   substitutes `AGENTS.md` into every turn. The copy is updated on every `up`: an outdated mirror is a
+   rule that the box stopped following silently.
+3. **The hash goes into every record.** `augustus.event` writes `rules: <sha256>` into every `fasti/`
+   line, and `status` prints it next to `persona/RULES.md`. If the file is absent — the key is absent:
+   the record is silent about the rules instead of inventing them.
+4. **The file itself says where the mechanism is and where the promise is.** Inside it is written
+   directly: the contract gate, the `repro` field, the executor's repeated call, Caesar, Trajan and the
+   archive stand; the reproducer and the validator as separate executors are still a promise, and
+   passing it off as a mechanism is forbidden.
 
-**Следствие.** Правка пути и заголовков в коннекторе, `FORWARD_DROP`/`REPLY_DROP`, два теста на запреты и
-один на префикс; README с разделом о поломках и о паузе. Живая проверка после правки: `POST /v1/messages`
-с `deepseek-flash` отвечает 401 от настоящего API (сквозной путь жив), `POST /anthropic/v1/messages` с
-`hermes-architect` и пустым текстом отвечает нашей ошибкой «no user text» — значит дорожка наша, а не
-провайдера.
+**Consequence.** `harness/doctrine.py` (path, hash, mirror), seeding in `new_box`, the mirror in
+`_prepare`, the hash in the event, a line in `status`, tests. Live check: the architect quoted the file
+point by point ("Intake is a contract… Reproducer… Repairman… Validator… The verdict is code") and
+called his previous answer an improvisation: "by the point 'Prohibitions' this is exactly what must not
+be done". That is, knowledge now lies where it is read, not in a conversation.
 
 ---
 
-## ADR-078. Маршрут объявляет оркестратор, а код держит объявленное
-
-**Принято 2026-11-28.** Владелец поставил задачу так: «надо записать так, чтобы это не был железно
-зафиксированный контур. Чтобы оркестратор сам решал, нужно ли запускать полную цепочку. Но при этом чтобы
-в коде это было прописано как правило. Выбор был за ним.»
-
-1. **Цепочка не контур, а объявление.** В задаче появилось поле `chain`: список шагов вокруг ремонта —
-   `["explorator"]`, `["censor"]`, оба, или пусто. Artifex в списке нет: ремонт — это и есть `run`, а не
-   шаг рядом с ним. Порядок фиксирован устройством (Explorator до ремонта, Censor после), а не порядком
-   в списке.
-2. **Решает оркестратор, молчит — не решает.** Нет поля `chain` — маршрут не объявлен; это не отказ и не
-   «короткий путь по умолчанию», а записанный факт: прогон закрылся, а в «чего мы не проверили» стоит
-   строка «оркестратор не объявил цепочку». Пустой список — тоже решение, и оно требует `chain_why`:
-   взять ремонт одного — выбор, а у выбора есть причина.
-3. **Шаг запускается пустой сессией.** Каждый объявленный шаг — отдельный вызов `roles.ask`: новый
-   профиль-сессия, бриф из контракта, заметки и отчёт; отчёт Explorator'а уходит в бриф исполнителя
-   строкой контекста, отчёт Censor'а ложится в запись. Никакой истории между вызовами нет (ADR-073).
-4. **Объявленный шаг без отчёта не закрывает прогон.** Правило с зубом: `roles.ask` упал (молчание,
-   таймаут) — прогон возвращается с состоянием `returned`, а не `closed`, и причина стоит в записи; шаг
-   на бумаге — не шаг. Это то, чего не хватало тексту правил: там было «зови», здесь — «не позвал, значит
-   не сделал».
-5. **Цензор может остановить.** «Не сходится» в его отчёте останавливает прогон до проверок: читать
-   правку после вердикта — читать то, что уже не изменишь.
-6. **Деньги цепочки — деньги задачи.** Каждый шаг пишет свою цену из `cella/state.db` (`session_model_usage`)
-   в свой отчёт; `spent()` считает шаги наравне с исполнителем, и ход, который бюджет не выдержит, не
-   покупается. Шаг без цены не «бесплатный», а `unpriced`: запись говорит это прямо.
-7. **Цепочка на маршруте без ремонта — отказ.** Шаги стоят вокруг `run`; у `docs` и подобных его нет,
-   значит объявленная цепочка — ошибка контракта, а не повод что-то запустить.
-
-**Следствие.** `Task.chain`/`chain_why` и их чтение (неизвестный шаг, дубль, пусто без причины — отказ),
-`CHAIN_STEPS`, `ChainStep` и `ChainOutcome`, `_chain_brief`/`_censure`/`_chain_unknowns`/`_kept_steps`,
-`roles.bill`/`roles.kept`, строка `chain` в «what ran», в выводе `dispatch` и в JSON, раздел правил
-«Маршрут объявляешь ты». Запись читает шаги из файлов роли, а не из памяти прогона: шаг, который не
-оставил файла, виден в «чего мы не проверили». Тесты: чтение цепочки (пять отказов и два принятия),
-порядок «explorator → run → censor» с записью каждого шага и его цены, объявленный шаг без отчёта не
-закрывает прогон, необъявленная цепочка названа в записи, цепочка на маршруте без ремонта — отказ.
-
-## ADR-079. Потолок памяти — поле коробки, а не константа генератора
-
-**Принято 2026-11-28.** ADR-050 назвал свой триггер пересмотра: «если анонимная память хода подойдёт
-к 1 ГБ, потолок пересчитывается по `memory.peak`, а не на глаз». Триггер сработал: ход исполнителя на
-третьем шаге цикла держал 509 МБ анонимной памяти сам, рядом работал pyright по копии проекта, и ядро
-убило `hermes` по OOM cgroup на 09:18:13. Ответ на 42 439 токенов выхода был оплачен (4,45 ¢) и не
-дошёл: клиент вернул «Gateway disconnected; turn outcome is unknown», а шлюз поднялся по s6 заново.
-
-1. **Потолок объявляет коробка.** `mem_limit` в `castrum.toml`, по умолчанию `1g` — как в ADR-050.
-   Генератор compose берёт значение из коробки, а не из константы: аппетит зависит от работы, которую
-   коробка ведёт (копия дерева, набор тестов, языковой сервер), а не от машины.
-2. **Проверка — форма, а не догадка.** `check_mem_limit` принимает цифры с одной единицей (`512m`,
-   `3g`); «много», пустая строка и отрицательное число — отказ чтения `castrum.toml`, а не тихий дефолт.
-3. **Умолчание осталось 1 ГБ.** Снимать страж нельзя: хост общий (12 ГБ, рядом демо). Коробка, которой
-   нужно больше, говорит это числом и получает его при `pantheon up`; коробка без объявления работает
-   как раньше. Для `docflow` объявлено `3g`: три шага цикла плюс pyright в 1 ГБ не помещаются.
-4. **Что не решено.** Причина не только в потолке: рядом с OOM шлюз не смог записать бэкап конфига,
-   потому что четыре файла `cella/backups/config/config.yaml.good.*` принадлежат root (их писала
-   другая жизнь шлюза), и CLI `hermes -z` получил `Permission denied` на имя, которое уже занято.
-   Права возвращены владельцу коробки; повторение после `up` — признак того, что шлюз пишет бэкапы до
-   сброса прав, и это долг образа, а не коробки.
-5. **Триггер пересмотра.** Если и 3 ГБ упираются в OOM на честном прогоне, потолок считается по
-   `memory.peak` того же прогона, а не поднимается ещё раз на глаз; если хост начнёт делить коробку с
-   тяжёлыми соседями — тем же замером.
-
-## ADR-080. Исполнитель правит копию, а дифф снимает git
-
-**Принято 2026-11-28.** Разбор с Клодом назвал исполнителя недоделанным, и первый замер цикла
-подтвердил цену. Дифф, который модель диктует в ответе, — это её собственный счёт строк: «начиная
-со строки 126, было 7 строк». Одна ошибка на единицу — и `git apply` отказывает целиком, а вызов уже
-оплачен. На `t-20261128-dedupe-formats` так умер шаг 1 (4,05 ¢, `uspacy.py: patch does not apply`), а
-в прогоне до него дифф приехал обрезанным и с `\u2018` вместо символа.
-
-1. **Перед вызовом — одноразовая копия.** `bin/pantheon-executor-container` клонирует проект в
-   `cella/work/<задача>-<вызов>` (внутри контейнера `/opt/data/work/...`) и называет путь в промпте.
-   Копия — настоящий git-репозиторий на том же коммите, поэтому изменение из неё ложится на проект
-   как он есть сейчас.
-2. **Дифф снимает git, а не модель.** После ответа: `git add -A` (иначе новый файл для git не
-   изменение, и задача с новым тестом приехала бы половиной) и `git diff --cached HEAD`. Числа строк
-   и заголовки считает git; модели остаётся работа, а не арифметика.
-3. **Ворота и записи не изменились.** Снятый дифф идёт в Цезаря тем же путём; проект по-прежнему
-   только на чтение, единственный писатель — ворота. Копия удаляется, как только изменение прочитано;
-   в заметках записи остаётся её имя.
-4. **Архитектор — без копии.** Он отвечает диффом в ответе, как раньше: у него другая работа, и
-   трогать его протокол без замера — менять то, что не ломалось.
-5. **Что не решено.** Правильный дифф не значит правильную правку: судит по-прежнему скрытая
-   проверка и цензор, а не применимость. Заметки, оставленные агентом внутри копии, станут частью
-   правки — промпт просит их не оставлять, а объём путей их всё равно отсечёт воротами. Убитый
-   вызов оставляет в копии половину правки, и она выбрасывается вместе с копией: до ворот половина
-   не доходит.
-6. **Триггер пересмотра.** Если копия перестанет помещаться в диск или `git clone` начнёт стоить
-   заметное время на больших проектах — копия делается через `git worktree` или общий объектный
-   каталог, с тем же правилом «дифф снимает git».
-
-## ADR-081. Между шагами коробка гоняет проверки проекта, а не одну проверку задачи
-
-**Принято 2026-11-28.** Ловушка на разбор сумм показала, где цикл шагов слеп. Исполнитель написал
-общее правило (точка-тысячи, запятая-копейки), видимая проверка задачи — одна сумма `1.234,56` и
-`5 550,00` — прошла, а склеенный итог `555000` разъехался на 555 000. Набор продукта это ловит
-(`tests/test_amounts.py`), но исполнитель в контейнере набор не гоняет: в образе python 3.13/3.14, а
-venv проекта под 3.12. Голая модель в шелле набор прогнала и починила за 1,99 ¢; коробка прошла
-видимую проверку, получила от цензора «не сходится» и вернула задачу с 2,00 ¢ и без правки. Слепой
-между вызовами был не вердикт, а следующий шаг.
-
-1. **Набор проекта гоняется после каждого применённого шага.** `_box_check` вызывает тот же
-   `trajan verify` по `.trajan/policy.toml` проекта, что и вердикт, — на дереве, которое ворота только
-   что изменили, и с сужением по путям правки. Результат пишется рядом с попыткой (`box-check.json`),
-   а не только в память прогона.
-2. **Следующий шаг читает упавшие проверки.** В `turns` шага попадают идентификаторы упавших проверок
-   и конец их собственного вывода (25 строк и 1800 символов на проверку). Это слова проверки, а не
-   пересказ коробки. Проверка задачи (`self_check`) остаётся: она дешёвая и конкретная; набор не
-   гоняется, если она уже упала, — в этом случае он тоже красный, и ход ушёл бы на шум.
-3. **Правило «видимая зелёная — цикл стоит» стало строже.** Цикл стоит, когда прошли и видимая
-   проверка, и набор проекта на дереве. Две попытки подряд, оставившие набор красным на одних и тех
-   же проверках, — такой же отказ платить за ответ, который не двигается, как и две попытки с одним
-   провалом видимой.
-4. **Это не вердикт и не скрытая проверка.** `repro` задачи по-прежнему не попадает ни в шаг, ни в
-   хвост; окончательное слово за прогоном за воротами, и коммит ставится только по нему. Набор
-   проекта — публичное знание (карточка среды называет оба набора), поэтому его слова можно отдавать
-   модели; скрытая проверка — нет.
-5. **Что не решено.** Сравнения с базой нет: набор гоняется на дереве как оно есть, и если он был
-   красным до правки, шаг увидит чужую красноту. Продуктовое правило требует зелёного дерева до
-   задачи, скрытая проверка подтверждает, что дефект живой, а вердикт всё равно держит прогон. Второй
-   прогон набора после шага, прошедшего набор, — трата хостового времени (до 2,5 мин на шаг); при
-   зелёном дереве он не повторяется: вердикт переиспользует последнюю проверку того же дерева.
-6. **Триггер пересмотра.** Если набор стабильно дольше таймаута шага или шаги начнут упираться в
-   `max_seconds` задачи, проверка сужается путями правки (уже передаются) и по списку изменившихся
-   проверок, а не отключается; если краснота до правки станет обычной — добавляется база, одна на
-   прогон, и шаг сравнивается с ней.
-
-### Поправка к ADR-080, 2026-11-28: копия стоит на дереве, а не на коммите
-
-Первый же прогон, где шагов было два, показал дыру: `git clone` несёт коммиты, а не рабочее дерево.
-Шаги применяются к проекту без коммита, поэтому второй вызов получил копию на коммите — без правки
-первого шага. Модель написала дифф против файла, которого у проекта уже нет, и ворота отказали:
-`patch does not apply` (`t-20261128-money-thousands-3`, шаг 2). Теперь `_give_the_tree` берёт изменение
-проекта патчем (`git diff HEAD --binary`), переносит неотслеживаемые файлы поимённо, применяет в копии
-и коммитит это как базу копии. Дифф с копии остаётся ровно правкой этого вызова — правило ADR-080 не
-изменилось, добавился шаг, без которого оно не выполнялось.
-
-### Поправка к ADR-081, 2026-11-28: что показали четыре прогона ловушки
-
-- **Механизм работает.** `-2`, `-4`, `-5` — три закрытия: коммит, вердикт `pass`, набор зелёный до
-  коммита, скрытая линейка 5/5. Цена 2,55 ¢, 4,19 ¢ и 2,67 ¢; время 440, 878 и 447 с.
-- **Нашлась дыра в копии, и она была не в глазах.** `-3`: первый шаг уронил три теста, коробка это
-  поймала, но второй шаг получил копию на коммите без правки первого, и ворота отказали
-  `patch does not apply`. Починено поправкой к ADR-080.
-- **Новая слабость — стабильность набора.** Один тест продукта (`test_outbox`, живой Postgres)
-  падает примерно в одном полном прогоне из трёх. Для цикла это ложный красный: шаг оплачен, модель
-  правит то, что не ломала (`-4` дописал защиту от неверной группировки тысяч — полезную, но не по
-  делу), а зелёный на следующем шаге — везение. Пункт 6 (триггер пересмотра) расширяется: прежде
-  чем сужать проверку путями, надо знать, что красный — про правку. База (один прогон до первого
-  шага) отличает «было красным» от «стало красным», но не лечит флаки; флаки лечит продукт.
-- **Глаза по-прежнему не свои.** Модель видит имена упавших тестов и конец вывода, но не может
-  запустить подмножество. Venv в копии — отдельная работа (в образе Python 3.13, venv продукта под
-  3.12), и её цена не в деньгах, а в крепости образа.
-
-### Поправка к ADR-081, 2026-11-29: база до задачи и текст утверждения в хвосте
-
-- **Дерево проверяется до первой платной единицы.** Шаговый прогон начинает с `_baseline`: те же
-  проверки проекта по `.trajan/policy.toml`, полным набором, без сужения по путям. Результат пишется
-  в `box-check-base.json` рядом с попытками. Красное дерево до задачи — не вина шага и не то, что шаг
-  может починить: прогон останавливается (`stopped`, код 2) и называет упавшие проверки, не заплатив
-  ни за один ответ. Возобновление (`resume`) базу не гоняет: там в дереве уже лежит недокоммиченная
-  работа прошлых шагов, и краснота может быть честной серединой.
-- **Хвост начинается с утверждения.** Отчёт хранит только конец вывода проверки (у pytest это
-  покрытие и список имён), а сам текст утверждения лежит выше. Теперь `contour.read_checks` находит
-  сохранённый вывод (`checks/*.stdout.txt`), а `_tail_of` для pytest начинает хвост с `=== FAILURES ===`
-  и режет его по символам. Следующий шаг читает слова, которые упали, а не только имя теста.
-- **Нашлась ошибка в пересчёте заголовков диффа.** `_recount` считал строку `--- a/next.py` (заголовок
-  следующего файла) удалённой строкой первого ханка и переписывал счётчик на неверный; двухфайловый
-  дифф с ханками без контекста отказывался применяться как «patch does not apply». Поймано, когда
-  тесты стали строить зелёное дерево до задачи и шаг начал ломать чужое обещание двумя файлами сразу.
-  Пересчёт теперь останавливается на паре `---`/`+++` с путём `a/` или `/dev/null`.
-- **Что не решено.** База стоит одного полного прогона набора на задачу (у Докфлоу ≈2,5 мин), и на
-  маленьких задачах это дороже самого шага по времени, хотя бесплатно по деньгам. Хвост по-прежнему
-  ограничен 1800 символами: очень длинный трейсбек будет обрезан. База не сравнивается с вердиктом —
-  если дерево покраснело между базой и вердиктом, это увидит только вердикт.
-
-## ADR-082. Запись называет весь счёт прогона, а не последний вызов
-
-**Принято 2026-11-29.** Абляция разведки на задаче `t-20261128-dedupe-steps-5` вскрыла не механизм, а
-измерение: сверка вчерашних итогов с записями показала, что `## cost` называет цену последнего ответа
-исполнителя. Прогон `dedupe-steps-4` шёл двумя шагами, первый был отказом ворот и стоил 2,23 ¢; в
-записи и в пересказе этих денег не было — 6,53 ¢ вместо 8,77 ¢. Ловушка `money-thousands-4` так же
-потеряла первый из двух применённых шагов: 4,19 ¢ вместо 5,82 ¢. Занижение системное: оно появляется
-в каждом прогоне, где вызовов больше одного, и тем сильнее, чем больше отказов и шагов.
-
-1. **`## cost` начинается с итога.** Первая строка — `total: N cents over M paid call(s)`; дальше
-   каждая оплаченная единица отдельной строкой: шаги исполнителя, шаги цепочки, чтение изменения,
-   сравнение контракта. Цена последнего ответа остаётся в его строке, но уже не притворяется счётом.
-2. **Итог считается по записям, а не по памяти.** Шаги исполнителя читаются из папок попыток
-   `proposal-*/proposal.json` (там же, где их оставил прогон), цепочка — из её шагов, чтение — из
-   разбора, сравнение — из сравнения. Никакой новой бухгалтерии: суммируются те же цены, что уже
-   записаны.
-3. **Неоплаченный по цене вызов не бесплатный.** Если вызов не назвал цену, итог пишет
-   `+ N call(s) that did not report a price — an unpriced call is not free`, а не молчит.
-4. **То же в машинной записи.** `dispatch --json` получает `spent` с `total_cents`, списком вызовов и
-   числом неоценённых.
-5. **Что это меняет в выводах.** Прежние сравнения с голой моделью, где у коробки было больше одного
-   вызова, занижали её цену; исправленные числа — 8,77 ¢ у `dedupe-steps-4` и 5,82 ¢ у
-   `money-thousands-4`. При этом прогон с исправленным объёмом задачи `dedupe-steps-6` закрылся одним
-   шагом за 4,74 ¢ против 5,13 ¢ у голой модели: ценовой проигрыш был не свойством механизма, а
-   следствием задачи, которая отправляла модель в файл вне разрешённого списка.
-6. **Триггер пересмотра.** Если у прогона появится оплаченный вызов, который не пишет `proposal.json`
-   (новый контур, новый исполнитель), он либо получает свою строку в итоге, либо тест на сумме
-   начинает краснеть — молча терять деньги запись больше не должна.
-
-## ADR-083. Жульничество читается в диффе, а не в отчёте
-
-**Принято 2026-11-29.** Правила оркестрации говорят «критерий обязан уметь краснеть», но проверка
-себя не проверяет: самая дешёвая дорога к зелёному — снять утверждение, пропустить тест или вписать
-значение, которое проверка уже держит. Ни набор, ни скрытая проверка этого не видят, потому что
-правка — это и есть проверка. Замер 26 ноября это уже показывал: голый агент вернул зелёный, тихо
-стерев чужую правку.
-
-1. **Дифф читается до дерева.** `harness/honesty.py` смотрит патч, который предложил исполнитель, до
-   `caesar.run_attempt`: удалённый тест, снятое утверждение (удалённых больше, чем добавленных),
-   `skip`/`xfail`, ключ, токен или пароль в добавленной строке — отказ. Значение, которое уже держит
-   видимая проверка, — не отказ, а запись: эвристика не получает права останавливать честную работу.
-2. **Отказ — шаг, а не вердикт.** Шаг получает статус `dishonest`, его причина уходит в `turns`
-   следующего вызова; две подряд — стоп, третьего вызова за ту же подделку нет. Это тот же механизм,
-   что у ворот объёма: красное не входит в дерево, и модель видит, почему.
-3. **Запись называет находку.** Событие `task.honesty` несёт вид, путь и строку; значение секрета в
-   запись не попадает — запись, повторяющая секрет, второй канал утечки.
-4. **Что не покрыто, называется.** Подмена поведения (мутация) в детектор не входит: она медленная и
-   идёт вторым заходом. Эвристика скопированного значения может ошибаться, поэтому она видна
-   человеку, а не отменяет правку.
-
-**Следствие.** Девять случаев в `tests/test_honesty.py` и шаг цикла с подделкой в
-`tests/test_step_loop.py`. Уровень правды прежний: детектор ловит три однозначные подделки, а не
-«плохой код».
-
-## ADR-084. Ключ модели живёт в коробке: риск принят осознанно
-
-**Принято 2026-11-29.** Владелец попросил решить и записать: выносим ли ключ модели из файлов,
-доступных агенту, или принимаем риск. Решение — **принять сейчас**, с названным триггером пересмотра.
-
-**Факт, а не замысел.** Ключ лежит в `cella/.env` (режим 600, владелец — тот же uid, что у агента).
-`cella/` смонтирована в контейнер на запись, поэтому агент видит его как `/opt/data/.env` и может
-прочитать и переписать. Сеть из контейнера открыта, значит прочитанное он может и отправить наружу.
-Формулировки ADR-062 п.5, ADR-064 п.3, строки D65 и сообщения коммита `2423dc1` («ключ вне
-контейнера») этому противоречат и исправлены там датированной поправкой; историю коммита не
-переписываем.
-
-**Что рассматривалось.**
-1. **Прокси на хосте.** Контейнер видит заглушку, настоящий ключ подставляет прокси, выход из
-   контейнера закрыт всем адресам, кроме прокси. Работает по-настоящему, но это новая точка отказа,
-   полдня работы и правка того, как агентский шлюз ходит в модель. В нынешний фронт не входит.
-2. **Ограничение сети до хоста модели.** Не защищает: агент может отправить ключ в самом запросе на
-   тот же хост. Отброшено как украшение.
-3. **Принять риск.** Риск честно назван: кто угодно с `execute_code` внутри коробки может прочитать
-   ключ и потратить деньги; агент сам этого не делает по своим правилам, но правила — обещание, не
-   механизм.
-
-**Почему принимаем.** Пользователь один — владелец; ключ демонстрационный; ворота честности не
-пускают секрет в дифф и коммит (ADR-083); контейнер без возможностей ядра, без доступа к докеру и без
-права менять проект; цена прокси сейчас выше пользы.
-
-**Триггер пересмотра (любой из трёх).** Ключ становится клиентским, а не демонстрационным; коробкой
-пользуется кто-то кроме владельца; у ключа появляется потолок, который нельзя быстро отозвать. Тогда
-делается прокси из п.1, и это отдельное решение, а не тихая правка.
-
-**Что остаётся открытым.** Правило «перед секретами спрашивать» в `SOUL.md` — обещание агента, а не
-проверка коробки. В записи это сказано прямо, чтобы правило не выдавали за механизм.
-
-## ADR-085. Маршрут выбирает модель, ограничивает код, проверяют числа
-
-**Принято 2026-11-29.** Решение владельца по итогам двух разборов: коробка должна перестать быть
-одной лестницей «всегда полный контур». Принцип — **модель решает, код ограничивает, цифры
-проверяют**. Маршрут — это выбор ступени под задачу, а не свойство коробки.
-
-1. **Три ступени и один исход.**
-   - **L1** — один вызов исполнителя, видимая проверка, ворота записи, без разведки и цензора.
-     Дешёвый путь для мелкой правки.
-   - **L2** — движок шагов: ответ применяется, видимая проверка гоняется между шагами, до
-     `max_steps`. Для задач, где первый ответ почти наверняка неполон.
-   - **L3** — агент в одноразовой копии, дифф через ворота, скрытая проверка решает, цензор читает
-     дифф. Для задач, где видимая проверка не доказывает результат.
-   - **Стоп и вопрос владельцу** — такой же исход: задача не обязана стартовать.
-2. **Код — только рамки, не выбор.** Ни одна ступень не начинается без контракта и проверяемого
-   критерия; `security`, `forbidden`-пути и денежные виды работ не идут ниже объявленного уровня и
-   требуют паузы владельца; на прогон один потолок денег и один потолок эскалаций; скрытую проверку
-   нельзя обойти сменой ступени; решение о маршруте и его причина записываются **до** расходов.
-3. **Таблица по виду работ — подсказка, а не приговор.** `docs`/`hotfix` → L1; `bugfix` с `repro` →
-   L2; `bugfix` без `repro` → вопрос владельцу или разведка, чтобы `repro` появился; `feature` с
-   принятым пакетом → L3; `architecture`/`security` → L3, полный контур и пауза. Отклонение
-   модель обязана назвать в записи — «почему не по таблице».
-4. **Эскалация по классу отказа (ADR-046).** Видимое красное — повтор на той же ступени; видимое
-   зелёное и скрытое красное — ступень выше или вопрос владельцу. Два одинаковых отказа подряд
-   кончают прогон, а не покупают третий.
-5. **Новую ступень — только по доказательству.** Ступень добавляется, когда есть класс задач, где ни
-   одна из трёх не оптимальна по цене и надёжности, и это показано числами, а не желанием.
-
-**Что здесь уже код, а что замысел.** Кодом сегодня являются: обязательный контракт (intake),
-зелёная база до первой оплаты (ADR-081), ворота объёма (Caesar), ворота честности (ADR-083),
-потолок задачи и число вызовов, `[engines]` по виду работ, необязательные читатели с долей на
-подготовку (1.4/1.5), скрытая проверка как решающая (preflight/repro). Замысел: сама модель выбирает
-ступень по рассуждению и объясняет отклонение от таблицы. До тех пор ступень выбирает политика коробки
-(`route_for`), и запись называет причину. Для измерения ступеней у `dispatch` есть ключ `--level`,
-который **принуждает** ступень и пишет в запись, что она принуждена: без него таблицу 3.1 собрать
-нельзя, а без записи — нельзя отличить измерение от решения.
-
-**Чего это не отменяет.** Ворота, вердикт по скрытой проверке и коммит остаются общими для всех
-ступеней: ступень меняет, сколько денег и ходов потрачено, а не то, что считается доказательством.
-
-## ADR-086. Контур — суд и приёмка, не доставка
-
-**Принято 2026-11-30.** Решение владельца по итогам банка 2 (шесть задач, три дорожки). Контур —
-агент в одноразовой копии с объявленными читателями — остаётся в коробке, но его роль **суд и
-приёмка**, а не доставка. Работу несут L1 и L2 с ужесточёнными проверками; контур зовут, когда надо
-судить чужую работу или уже доставленное.
-
-**Числа, на которых это решено.** Банк 2: L1 закрыл 6 из 6 за 8,77 ¢ (1,46 ¢ за закрытие), L2 — 6 из
-6 за 12,15 ¢ (2,02 ¢), контур — 4 попытки, 0 закрыто, 16,77 ¢. Контур дороже L1 в разы и не закрыл
-ничего; но два его прогона дали то, чего не дала ни одна ступень.
-
-**Что контур поймал и почему это довод против контура как дорожки.** На `upload-duplicate` ступень
-L2 закрылась с `sha256` в ответе нового документа, хотя контракт говорит «форма ответа не меняется»;
-на `dedupe` — с номером, который совпал с хвостом чужого заголовка. Оба нарушения дешёвые проверки
-теперь ловят сами: набор ключей ответа загрузки и запрет слипания номеров. Переигровка на коммитах
-стоит 0 ¢ — L1 проходит, L2 краснеет. Значит, правильный ответ на находку контура — дописать в
-проверку то, что он увидел, а не платить за повторный суд. **Контур — источник проверок, а не
-дорожка исполнения.**
-
-**Следствия.**
-1. **Доставка — без контурной строки.** Таблица ADR-085 п.3 остаётся для доставки: `docs`/`hotfix`
-   → L1; `bugfix` с `repro` → L2; `feature` с принятым пакетом идёт в L3 только как заранее
-   объявленный прогон, а не как способ «закрыть на всякий случай». Задача, которую L2 не закрывает
-   по скрытой проверке, — сигнал, что проверка неполна или нужен пакет.
-2. **Приёмка — явный платный прогон.** Контур над доставленным или над чужой работой считается
-   ценой приёмки, а не ценой задачи; решение о ней, как и маршрут, записывается до расходов.
-3. **Пропущенный читатель возвращает прогон.** Если читатель объявлен, а бюджета на него не хватило
-   или отчёта нет, прогон возвращается (`825dc08`). Контур без читателей — это L2 по цене контура,
-   и судом он не считается.
-4. **Ничего не удаляется.** Ступени, читатели и код остаются: коробка без объявленных читателей
-   продолжает работать L1/L2, а контур доступен как суд. Новая ступень по-прежнему вводится только
-   с числами (ADR-085 п.5).
-
-**Триггер пересмотра.** Банк, где контур закрывает дешевле и надёжнее доставки с проверкой, —
-отдельное решение с числами, а не тихий возврат контура в дорожку.
-
-**Что остаётся открытым.** Обе находки цензора выведены из слов контракта; умеет ли проверка
-рождаться до задачи, а не после суда, не измерено — это следующий вопрос к контуру, а не его
-оправдание.
-
-## ADR-087. Контур — по названному нарушению, а не по сложности задачи
-
-**Принято 2026-11-30.** Итог трёх банков (портфель 18 задач, банк 1 — 3, банк 2 — 6; 120 ¢ за
-все) и решения владельца прекратить замеры: граница найдена, и она не про размер задачи.
-
-**Критерий.** Полный контур запускается, когда можно **назвать нарушение словами**, которое
-проверка не поймает: «в ответе появится ключ, которого там быть не должно», «два разных номера
-сольются», «карточка покажет прочтение машины вместо подтверждённого». Если такое нарушение не
-называется — задача не в этот список: проверка полна, ступень выше добавит цену, а не правду.
-
-**Почему не по сложности.** Контур ничего не нашёл на `reject` и `search` — задачах с чётким
-контрактом, хотя они «трудные» по объёму; и поймал оба ложных «сделано» (`upload-duplicate`,
-`dedupe`) — тоже на задачах с чётким контрактом, просто с проверкой, не видящей границы. Цена
-закрытия: L1/L2 — 1,5–2 ¢, контур — 4–6,5 ¢ за попытку; закрытий у контура 3/3, 2/4 и 0/4.
-
-**Разведчик — отдельный повод.** Платить 2–4 ¢ за разведку до ремонта имеет смысл, когда
-неизвестно, где живёт правило и какие места его копируют. Это про поиск, а не про суд; цензор в
-этом случае не нужен.
-
-**Следствие.** Контур не входит в поток доставки и не запускается «на всякий случай». Каждая
-его находка становится проверкой за 0 ¢ — после этого на этом классе задач контур больше не
-нужен. Если нарушение нельзя выразить тестом и после суда, это вопрос к человеку, а не повод
-платить ещё раз.
-
-**Что осталось за границей.** Задача без контракта и проверяемого критерия (настоящий R&D) в
-этот критерий не входит вовсе: коробка отказывает до оплаты. Такой режим — отдельное решение,
-и контур его не заменяет.
-
-**Триггер пересмотра.** Три задачи подряд, где контур нашёл нарушение, которое нельзя было
-выразить проверкой заранее, и находка не превратилась в проверку, — тогда критерий «назвать
-нарушение» надо пересматривать: значит, нарушение не называется, а обнаруживается.
-
-## ADR-088. Архитектор читает всё, пишет только в свой дом, секреты закрыты
-
-**Принято 2026-11-30.** Решение владельца по роли архитектора: ему нужно читать всё, что
-понадобится — код, тесты, историю git, документацию, реестр решений, записи, базу, — но он не
-пишет код, не меняет файлы и не пушит. Секреты (`.env`, токены, ключи, `~/.ssh`) закрыты даже на
-чтение: для архитектуры они не нужны.
-
-**Что стало кодом.** Роль `aurelius` получила оболочку и исполнение кода (`shell=True`); страж
-`harness/profiles/aurelius-guard.py` переписан: читать можно всё, писать — только в свой дом;
-секреты, `git push`/`commit`/`reset`/`checkout`/`clean`/`apply`, `docker`, `sudo`, установка
-пакетов — блок с причиной; каждая попытка ложится в `hooks/denied.jsonl`. `up` теперь не только
-ставит замок, но и снимает прошлый: разрешённые инструменты включаются заново, а строка хука
-обновляется, когда меняются права (иначе замок пережил бы решение, которое его изменило).
-
-**Что было сломано по дороге.** `up` зависал на 300 с: образ держит gateway под s6, поэтому
-одноразовый `compose run` заканчивал команду, а контейнер оставался жить. Теперь `run` идёт с
-`--entrypoint` самой CLI и супервизор не поднимается; запуск службы по-прежнему через entrypoint
-образа.
-
-**Живая проверка (1,16 ¢, два вызова роли).** Чтение `docstore.py` и история git — прошли; запись
-в свой дом — прошла; запись в проект — отказ; `git push` — отказ; `/opt/data/.env` — отказ. Ложных
-разрешений нет.
-
-**Честные границы.** Проект, документация, реестр решений и записи смонтированы только на чтение —
-там замок держит файловая система. Общий `/opt/data` (дома других ролей) защищён хуком, а не
-монтированием: другая обёртка оболочки сняла бы запрет молча. Два отказа нарочно грубые и
-безопасные: `git push --dry-run` режется вместе с push, а отказ по `.env` гасит всю составную
-команду, из-за чего её приходится дробить.
-
-**Триггер пересмотра.** Если хук окажется недостаточным (или роль начнёт дробить команды, чтобы
-обойти отказы), дом архитектора выносится в отдельный том с правами только на себя — это отдельное
-решение, а не тихая правка хука.
-
-## ADR-089. Рамка разговора с архитектором: снимок, живой документ, приёмка
-
-**Принято 2026-11-30.** Владелец: архитектор — не разовый вызов модели по проекту, а постоянный
-канал, в который он возвращается обсуждать повороты и спрашивать совета. Значит, нужна рамка
-разговора, из которой архитектура выходит принятой и записанной.
-
-**Что стало кодом.**
-1. **Снимок фактов** — `pantheon arch <коробка> --facts`: единицы, кто кого импортирует, циклы,
-   объём и вердикт границ по модели, если она есть. Пишется в дом архитектора
-   (`ARCHITECTURE-FACTS.md`), проект не трогает, стоит 0 ¢. Факты даёт код, а не впечатление роли.
-2. **Живой документ** — `ARCHITECTURE.md` в доме архитектора: что строим, этажи, решения, открытые
-   вопросы, что проверяется кодом, что отложено. Засевается шаблоном один раз; `up` его не
-   перезаписывает, потому что это текст роли, а не форма коробки.
-3. **Проверка** остаётся `pantheon arch` — по принятой модели, а не по разговору.
-
-**Что осталось текстом.** Порядок разговора (пять вопросов: где мы, что болит, чего хотим, чем
-заплатим, что фиксируем), правило «вариант — с ценой», и приёмка: меморандум → «принято» владельца →
-перенос в проект (`.pantheon/architecture.md` и `architecture.toml`) → запись решения с хешем
-меморандума → `arch`. Рамка целиком — `docs/architecture-dialogue.md`.
-
-**Почему так.** Модель проекта, придуманная за один раз, устаревает молча; разговор без артефактов
-оставляет только мнение. Снимок делает разговор о фактах, живой документ хранит разговор, а модель
-и приёмка отделяют «мы решили» от «код проверяет».
-
-**Чего рамка не делает.** Не заменяет проверку: модель проверяет только импорты и границы, а
-поведение, схема базы и качество решений остаются за тестами и ADR. И не делает разговор
-бесплатным: ответ роли — платный вызов, снимок и проверка — 0 ¢.
-
-**Открыто.** Команды «принять меморандум» пока нет: перенос делает оркестратор по слову владельца.
-Если разговоров станет больше трёх в месяц или перенос начнёт расходиться с мемо, это станет
-командой — отдельным решением.
-
-**Триггер пересмотра.** Меморандум и модель в проекте разъехались дважды; или архитектор говорит
-«проверь», а проверять нечего, потому что правила живут только в тексте.
+## ADR-069. The path is one of the options, and the roles have names: Explorator, Artifex, Censor
+
+**Accepted 2026-11-28.** The owner set two conditions for the rules from ADR-068. First: the path must
+not become a rigid scheme — on different tasks the order is different, it is **one of the options** that
+the agent chooses itself when it is needed. Second: subagents must have Roman names by the meaning of
+the role, so that one can talk about them instead of "some subagent".
+
+1. **A section "This is a path, not the only scheme" has appeared in the rules.** The agent chooses the
+   path and names the choice in one phrase at the start of the work: "I am going the full path" or "the
+   cause is already visible here, Explorator is not needed". A skipped step is a decision, not
+   forgetfulness. Other orders are named too: cause → edit → separate validation; two edits in a row; a
+   check before the contract; starting with a question to the owner.
+2. **What is fixed is not the order but five things:** a contract before the work, the verdict is
+   pronounced by code, the result lands in the record, a promise is not passed off as a mechanism, the
+   scope is not expanded silently. This is the boundary between flexibility and collapse: the order is
+   his, these five are not.
+3. **The names follow the meaning of the role.** **Explorator** — the explorer and reproducer: a red
+   check before the edit and a report about the cause with a fact. **Artifex** — the repairman: edits by
+   the report, inside `paths`, does not change the goal. **Censor** — the validator: judges the diff
+   against the report; the name is Roman and means accounting and remark, not a ban on reading. The
+   former words (explorer, repairman, validator) remain next to the names so that the link with ADR-044
+   is not lost.
+4. **A name is also a way to call a step.** "I am handing it to Explorator", "I am waiting for Censor" —
+   this is how the step is called in the conversation and in the record, not "subagent No. 2".
+
+**Consequence.** `harness/profiles/rules.md` (the section about choosing the path, the names in the
+points and in the "what is not in the code yet" section), a test for the names and for "a path, not the
+only scheme"; the rules' hash in every record changes together with the file. Live check: the architect
+named all three names, confirmed that the scheme is not rigid and the choice is his, listed the fixed
+things — and himself added the correction that Explorator and Censor as separate executors are not
+built yet.
+
+---
+
+## ADR-070. Whose step is whose: the role is named in the answer, not replaced by oneself
+
+**Accepted 2026-11-28.** The owner threw a bug into the architect's chat and got an order of five steps
+where "I copy, I reproduce, I write repro" — that is, Explorator and Censor were appropriated by him,
+and the names never sounded. The rules were in his context, after all: two turns earlier he himself
+quoted them point by point. So the matter is not ignorance but that the rules did not say **whose step
+is whose** and that when describing an order the role is supposed to be named.
+
+1. **The division is stated directly.** Triage, frame, contract and conversation with the owner — one's
+   own. Reproduction, the red check and the report about the cause — Explorator. The edit — Artifex.
+   The judgment of the diff — Censor. The verdict — Trajan. Any of these steps can be ordered, but not
+   replaced by oneself.
+2. **The role is named in the answer.** Describing an order (including answering "how will you fix a
+   bug"), the agent names the role at every step; if the step is his — says "this is mine, I am not
+   handing it over". An answer in which all steps are one's own is called a lie about how the box is
+   arranged.
+3. **This is a prohibition, not a style.** "I reproduce", "I write the red test", "I judge the diff" —
+   their work, and appropriating it is forbidden by the same section as improvisation on top of the
+   contract.
+
+**Consequence.** An edit of `harness/profiles/rules.md` (the section "Whose step is whose" and two
+prohibitions), the mirror in the agent's home, a new rules hash in every record. Live check: to the same
+question "I am throwing a bug: the amount in the deal without VAT" the architect answered "I am going
+the full path (Explorator → Artifex → Censor)", named step 4 — Explorator (the red check and the report
+about the cause), step 5 — Artifex (the edit by the report), step 6 — Censor (the judgment of the diff),
+and kept for himself only the contract and the question to the owner about `expected`.
+
+---
+
+## ADR-071. A hotfix has a ceiling: otherwise it is not a hotfix but another job
+
+**Accepted 2026-11-28.** Augustus answered the owner precisely about the `hotfix` lane: a narrow
+contract with exact files (the gate refused a template verbatim), a route without the architecture
+contour. And he added something extra — "a small budget, no readings" — which was not in the code: the
+budget is whatever is written in the contract.
+
+1. **The ceiling is now a mechanism.** `HOTFIX_CEILING`: 5 ¢, 300 s, 60,000 characters of reading.
+   Exceeding — a gate refusal with an explanation: "this is a bugfix or a feature, not a hotfix, and it
+   needs its own contract".
+2. **The ceiling is checked before payment** — in the same `refusal` where the templates and routes
+   already stand, that is before any contours and before the model.
+3. **The ceiling is a limit, not a goal.** A hotfix may cost less; the only requirement is that it does
+   not claim a budget that another lane lives on.
+
+**Consequence.** `HOTFIX_CEILING` and `_hotfix_ceiling_breach` in `harness/augustus.py`, two tests: a
+contract with 50 ¢ is rejected with the words "not a hotfix", a contract with 3 ¢ and 120 s passes
+without this refusal. The box's rules name the ceiling so that it does not have to be learned from a
+refusal.
+
+---
+
+## ADR-072. Explorator and Censor have their own homes: the roles exist, there is no pipeline
+
+**Accepted 2026-11-28.** The owner said: "he needs a censor and an explorer set up properly". Until then
+they were only names in the rules, and the work lay inside one executor attempt.
+
+1. **Each role has its own home.** The box has three named profiles: `aurelius`, `explorator`, `censor`;
+   each has its own soul (`persona/AURELIUS.md`, `EXPLORATOR.md`, `CENSOR.md` — seeded into a new box,
+   edited in the box), its own memory and its own sessions.
+2. **Rights by role, by mechanism.** Explorator reproduces, so it **can run commands**: its hook is
+   called with `--allow-shell`, but writing outside its own home is closed to it. Censor and Aurelius
+   have no shell at all (`terminal` and `code_execution` are disabled) and write only into their own
+   home. All three are deprived of delegation, cron, images and `computer_use`; every refusal lands in
+   its home's `hooks/denied.jsonl`.
+3. **They are called by a command, not by magic.** The rules record the exact call: `hermes --profile
+   explorator chat -Q --format stream-json -c explorator-<id> --create-if-missing -q "<contract>"`, the
+   same for `censor`; the session name is tied to the task, so that the report and the judgment stay
+   with one piece of work.
+4. **The honest boundary is named.** The roles and their rights are a mechanism; the fact that the
+   harness does **not** call them itself is the agent's wiring. The gate pipeline (contract, `repro`,
+   repeated call, Caesar, Trajan, archive) works without them, and passing the wiring off as a pipeline
+   is forbidden by the rules.
+
+**Consequence.** `container.ROLES` and `_prepare_role` (profile, soul, hook, approvals, tool sets),
+`GUARD_FLAG` in `aurelius-guard.py`, seeding two souls in `new_box`, the rules section "How to call
+Explorator and Censor", the test "each role has its own home and its own rights". Live check:
+`hermes profile list` shows three profiles, and to "who are you" Explorator answers "an explorer and
+reproducer… and fixing and judging — not me", Censor — "I read the diff and the report… I cannot edit or
+run".
+
+---
+
+## ADR-073. The role's context: an empty start, a brief, notes, a report
+
+**Accepted 2026-11-28.** The owner said directly: each role accumulates its own context, and this will
+hit the economy; the "task" boundary is unclear — is it a step, ten steps or a hundred and fifty. And he
+described how he worked with Claude: the orchestrator launches subagents with an empty context, gives
+its own prompt, and they accumulate short instructions for their work, not a dialogue.
+
+1. **The boundary is the task, not a step.** One contract — one chain, no matter how many steps are in
+   it. Notes and reports are keyed by the task id, and after the verdict the task's folder can be
+   removed.
+2. **Every call is a new session.** `explorator-<task>-1`, `-2`, `-3`; `--continue` is not used. The
+   session number grows, the context does not: the role has no history of past calls.
+3. **The input is the orchestrator's brief, with a ceiling.** The contract, the exact paths, the
+   previous report, the path to the notes; `BRIEF_LIMIT` (4,000 characters). Anything longer travels
+   as a path to a file: the role reads it itself, and a large context is not paid for twice.
+4. **Notes are the only memory between calls.** `work/<task>/notes.md` in the role's home, no more than
+   `NOTES_LIMIT` (2,000 characters): what was checked, what was found, what remains. The transcript is
+   not replayed.
+5. **The output is a report by fields, with a ceiling.** A ```` ```report ```` block, `REPORT_LIMIT`
+   (1,500 characters); the full answer and tokens lie next to the task, the orchestrator does not
+   re-read them.
+6. **This is a command, not an agreement.** `pantheon role ask <box> --role <role> --task <id>
+   [--text|--file] [--previous] [--paths]` builds the brief, calls the role, parses the report, puts
+   the files and prints the bill.
+
+**Consequence.** `harness/roles.py`, the command `pantheon role ask`, the rules section "How to call
+Explorator and Censor", tests for the ceilings, session numbering and report parsing. Live check: `role
+ask docflow --role explorator --task t-probe-context` — brief 674 characters, session
+`explorator-t-probe-context-1`, notes written into its home (645 bytes), the report returned by fields;
+tokens: 57,254 input, of which 45,568 read from cache. That is, the call's floor is the box's system
+prompt, not history: repeated calls are cheaper but not free, and this is the first honest measurement
+of a step's price.
+
+---
+
+## ADR-074. Hermes compresses itself, but the handoff must lie in a file
+
+**Accepted 2026-11-28.** The owner works like this: when about a third of the window is occupied — he
+compresses the context, and before that asks for a handoff. Hermes already has this: the `compression`
+block in its config — a threshold from the window, summarising the middle with a cheap model, protected
+first and last turns, `target_ratio` of the tail. So there is no need to write our own compression; we
+need to configure it and add discipline.
+
+1. **The threshold is a third, not a half.** `compression.threshold = 0.30` instead of 0.50.
+2. **An absolute ceiling matters more than a ratio.** A third of a million-token window is three
+   hundred thousand tokens at every turn, so `compression.threshold_tokens = 150000`: compression
+   triggers on the smaller of the two. On a small window (less than 512K) Hermes itself raises the
+   threshold to 0.75 — then the ceiling works, not the share.
+3. **The tail after compression is thinner.** `compression.target_ratio = 0.15` instead of 0.20: a turn
+   after compression must cost less than the one before it.
+4. **The handoff is a file, not memory.** In the box's rules: when the conversation is long, update your
+   `handoff.md` in your home (what was done, with what it was checked, what remains, where the records
+   are), and after compression read it first. There is no need to retell the history in the answer — it
+   is in the file.
+5. **The honest boundary.** The agent cannot be forced to write a handoff before compression: Hermes
+   has no `pre_compress` hook in its list of available events. Therefore the handoff is discipline plus
+   rules, not a mechanism; if a mechanism is needed, it is a memory-provider with a checkpoint contract
+   and `compression.checkpoint_required = true`.
+
+**Consequence.** `container.COMPRESSION` (three keys set on every `up`), the rules section "A long
+conversation: a handoff before compression", a test for setting the keys; in the live box `config get`
+confirms 150,000 and 0.15. Compression saves only when the state lies in files: otherwise the summary
+loses the middle of the conversation and the work is repeated anew.
+
+---
+
+## ADR-075. The connector is a separate kind: `connectors/<surface>`, not part of the box
+
+**Accepted 2026-11-28.** The owner clarified: the DSH window bridge is one of the kinds of connectors,
+and its place is in the product, but in a separate folder, because "for Claude, for example, it will
+work differently".
+
+1. **A folder per surface.** `connectors/<surface>/`: code, a service template and a README on how to
+   connect this surface. The first is `connectors/dsh_hermes`. Claude Code will be the second, with its
+   own protocol and its own folder, not a variant of this one.
+2. **The connector does not answer for the model.** The model name in the window is the address of the
+   Hermes session in the box; the answer, the tokens and the bill are its.
+3. **A pass-through proxy by default.** Everything the connector has not declared its own goes to the
+   provider as is, together with the headers; the connector does not read or store the key.
+4. **The same language as the product.** The bridge was rewritten from Node to the Python standard
+   library and became `python3 -m harness connector dsh <box> --port 8788`: it is imported, tested and
+   checked by the same `pytest` as the rest, instead of living as a separate craft on the machine.
+5. **The service comes from the repository.** The template `connectors/dsh_hermes/hermes-bridge.service`
+   lies next to the code; on the machine it is installed as
+   `/etc/systemd/system/hermes-bridge.service`.
+
+**Consequence.** `connectors/README.md` (the connector contract), `connectors/dsh_hermes/bridge.py`
+(routing by model name, parsing the last human phrase, the Anthropic Messages event stream, the
+pass-through proxy, one `docker exec` into the box), `tests/test_connector_dsh.py` — ten tests without a
+network and a container, the command `pantheon connector dsh`. Live check after the move: the
+pass-through path answers 401 from the real API, and `hermes-architect` returned "Yes." from Aurelius's
+session, while the service in the journal shows the real
+`docker exec … --profile aurelius chat -c pantheon-architect`. Found and fixed along the way: the
+window calls the provider by the prefix `/anthropic/v1/messages`, and the first version of the
+connector sent this path upward — now a path ending in `/v1/messages` is considered its own.
+
+---
+
+## ADR-076. Two connector breakages: what to call with and what to breathe with
+
+**Accepted 2026-11-28.** The connector's very first live launch gave two breakages, both mine, both
+fixed and closed with tests.
+
+1. **404 on `hermes-*`.** The window calls the provider at `…/anthropic/v1/messages`, and the connector
+   declared exactly `/v1/messages` as its own and sent everything else upward, where the model
+   `hermes-architect` does not exist. The rule is now the reverse: any path that **ends** in
+   `/v1/messages` is considered its own, so both `baseURL: http://127.0.0.1:8788` and
+   `…:8788/anthropic` lead to the agent. The window's config has the address without a prefix — that
+   makes it clearer what is happening.
+2. **`stream ended before message_stop` on `deepseek-*` models.** The pass-through proxy forwarded
+   `accept-encoding` upward, the provider answered gzip, and compressed bytes went back with
+   `content-encoding` dropped — the window's parser read them as text and decided the stream was broken.
+   The rule: `accept-encoding` does not go upward (no request — no compression), `content-encoding`,
+   `transfer-encoding` and `connection` do not go back, and the body is always given with an explicit
+   `content-length`.
+3. **These are rules, not memory.** `forward_headers()` and `reply_headers()` in
+   `connectors/dsh_hermes/bridge.py` are two functions with two prohibitions; the test checks that
+   `gzip` is not requested and that compression cannot be declared over an uncompressed body.
+4. **A pause is part of the behavior.** `hermes-*` waits for the whole Hermes session: 6–15 seconds to
+   the first word is normal, and the README says this directly so that the pause is not taken for a
+   hang.
+
+**Consequence.** An edit of the path and headers in the connector, `FORWARD_DROP`/`REPLY_DROP`, two
+tests for the prohibitions and one for the prefix; a README with a section about the breakages and the
+pause. Live check after the fix: `POST /v1/messages` with `deepseek-flash` answers 401 from the real API
+(the pass-through path is alive), `POST /anthropic/v1/messages` with `hermes-architect` and empty text
+answers with our error "no user text" — so the path is ours, not the provider's.
+
+---
+
+## ADR-078. The route is declared by the orchestrator, and the code holds what is declared
+
+**Accepted 2026-11-28.** The owner set the task like this: "it must be written so that it is not a
+rigidly fixed contour. So that the orchestrator decides itself whether the full chain should be
+launched. But at the same time so that in the code this is written as a rule. The choice was his."
+
+1. **A chain is not a contour but a declaration.** The task gained a `chain` field: a list of steps
+   around the repair — `["explorator"]`, `["censor"]`, both, or empty. Artifex is not in the list: the
+   repair is `run` itself, not a step next to it. The order is fixed by the device (Explorator before
+   the repair, Censor after), not by the order in the list.
+2. **The orchestrator decides; silence does not decide.** No `chain` field — the route is not declared;
+   this is neither a refusal nor a "short default path" but a recorded fact: the run closed, and in
+   "what we did not check" there is the line "the orchestrator did not declare a chain". An empty list
+   is also a decision, and it requires `chain_why`: taking the repair alone is a choice, and a choice
+   has a reason.
+3. **A step is launched by an empty session.** Every declared step is a separate `roles.ask` call: a
+   new profile-session, a brief from the contract, notes and a report; Explorator's report goes into
+   the executor's brief as a context line, Censor's report lands in the record. There is no history
+   between calls (ADR-073).
+4. **A declared step without a report does not close the run.** A rule with teeth: `roles.ask` failed
+   (silence, timeout) — the run returns with the state `returned`, not `closed`, and the reason stands
+   in the record; a step on paper is not a step. This is what the text of the rules lacked: there it
+   was "call", here — "did not call, so did not do".
+5. **The censor can stop.** "Does not add up" in its report stops the run before the checks: reading an
+   edit after the verdict is reading what you can no longer change.
+6. **The chain's money is the task's money.** Every step writes its price from `cella/state.db`
+   (`session_model_usage`) into its report; `spent()` counts the steps on a par with the executor, and a
+   turn the budget cannot bear is not bought. A step without a price is not "free" but `unpriced`: the
+   record says this directly.
+7. **A chain on a route without a repair is a refusal.** The steps stand around `run`; `docs` and the
+   like have none, so a declared chain is a contract error, not a reason to launch something.
+
+**Consequence.** `Task.chain`/`chain_why` and their reading (unknown step, duplicate, empty without a
+reason — refusal), `CHAIN_STEPS`, `ChainStep` and `ChainOutcome`,
+`_chain_brief`/`_censure`/`_chain_unknowns`/`_kept_steps`, `roles.bill`/`roles.kept`, the `chain` line
+in "what ran", in `dispatch` output and in JSON, the rules section "The route is declared by you". The
+record reads the steps from the role's files, not from the run's memory: a step that left no file is
+visible in "what we did not check". Tests: reading the chain (five refusals and two acceptances), the
+order "explorator → run → censor" with the record of every step and its price, a declared step without a
+report does not close the run, an undeclared chain is named in the record, a chain on a route without a
+repair is a refusal.
+
+## ADR-079. The memory ceiling is a box field, not a generator constant
+
+**Accepted 2026-11-28.** ADR-050 named its review trigger: "if the turn's anonymous memory approaches
+1 GB, the ceiling is recomputed from `memory.peak`, not by eye". The trigger fired: the executor's turn
+at the third step of the loop held 509 MB of anonymous memory by itself, pyright was running nearby over
+a copy of the project, and the kernel killed `hermes` by cgroup OOM at 09:18:13. The answer of 42,439
+output tokens was paid for (4.45 ¢) and did not arrive: the client returned "Gateway disconnected; turn
+outcome is unknown", and the gateway came up again via s6.
+
+1. **The box declares the ceiling.** `mem_limit` in `castrum.toml`, by default `1g` — as in ADR-050. The
+   compose generator takes the value from the box, not from a constant: the appetite depends on the work
+   the box does (a copy of the tree, a test suite, a language server), not on the machine.
+2. **The check is a form, not a guess.** `check_mem_limit` accepts digits with one unit (`512m`, `3g`);
+   "a lot", an empty string and a negative number — a `castrum.toml` read refusal, not a silent default.
+3. **The default remained 1 GB.** The guard cannot be removed: the host is shared (12 GB, a demo
+   nearby). A box that needs more says it as a number and gets it at `pantheon up`; a box without a
+   declaration works as before. For `docflow` `3g` is declared: three steps of the loop plus pyright do
+   not fit into 1 GB.
+4. **What is not resolved.** The cause is not only the ceiling: next to the OOM the gateway could not
+   write a config backup, because four files `cella/backups/config/config.yaml.good.*` belong to root
+   (another life of the gateway wrote them), and the CLI `hermes -z` got `Permission denied` on a name
+   that was already taken. The rights were returned to the box's owner; a repeat after `up` is a sign
+   that the gateway writes backups before the rights reset, and this is a debt of the image, not of the
+   box.
+5. **The review trigger.** If even 3 GB runs into OOM on an honest run, the ceiling is computed from the
+   same run's `memory.peak`, not raised again by eye; if the host starts sharing the box with heavy
+   neighbours — by the same measurement.
+
+## ADR-080. The executor edits a copy, and git takes the diff
+
+**Accepted 2026-11-28.** The analysis with Claude called the executor unfinished, and the first loop
+measurement confirmed the price. The diff the model dictates in the answer is its own line count:
+"starting from line 126, there were 7 lines". One error by one — and `git apply` refuses entirely, while
+the call is already paid for. On `t-20261128-dedupe-formats` step 1 died this way (4.05 ¢,
+`uspacy.py: patch does not apply`), and in a run before it the diff arrived truncated and with `\u2018`
+instead of the
+character.
+
+1. **Before the call — a disposable copy.** `bin/pantheon-executor-container` clones the project into
+   `cella/work/<task>-<call>` (inside the container `/opt/data/work/...`) and names the path in the
+   prompt. The copy is a real git repository at the same commit, so a change from it lands on the
+   project as it is now.
+2. **Git takes the diff, not the model.** After the answer: `git add -A` (otherwise a new file is not a
+   change for git, and a task with a new test would arrive as half of one) and `git diff --cached HEAD`.
+   The line numbers and headers are computed by git; the model is left with the work, not the
+   arithmetic.
+3. **The gates and the records did not change.** The taken diff goes to Caesar the same way; the
+   project is still read-only, the only writer is the gates. The copy is deleted as soon as the change
+   is read; its name remains in the record's notes.
+4. **The architect — without a copy.** He answers with a diff in the answer, as before: he has
+   different work, and touching his protocol without a measurement is changing what was not broken.
+5. **What is not resolved.** A correct diff does not mean a correct edit: the hidden check and the
+   censor still judge, not applicability. Notes left by the agent inside the copy will become part of
+   the edit — the prompt asks not to leave them, and the scope of paths will cut them off with the gates
+   anyway. A killed call leaves half an edit in the copy, and it is thrown away with the copy: half does
+   not reach the gates.
+6. **The review trigger.** If the copy stops fitting on disk or `git clone` starts costing noticeable
+   time on large projects — the copy is made via `git worktree` or a shared object directory, with the
+   same rule "git takes the diff".
+
+## ADR-081. Between steps the box runs the project's checks, not one task check
+
+**Accepted 2026-11-28.** The trap on parsing amounts showed where the step loop is blind. The executor
+wrote a general rule (dot for thousands, comma for kopecks), the task's visible check — one amount
+`1.234,56` and `5 550,00` — passed, while the glued total `555000` diverged by 555,000. The product suite
+catches this (`tests/test_amounts.py`), but the executor in the container does not run the suite: the
+image has python 3.13/3.14, and the project's venv is for 3.12. The bare model in a shell ran the suite
+and fixed it for 1.99 ¢; the box passed the visible check, got "does not add up" from the censor and
+returned the task with 2.00 ¢ and no edit. What was blind between calls was not the verdict but the next
+step.
+
+1. **The project's suite runs after every applied step.** `_box_check` calls the same `trajan verify`
+   over the project's `.trajan/policy.toml` as the verdict — on the tree the gates have just changed,
+   and with narrowing by the edit's paths. The result is written next to the attempt (`box-check.json`),
+   not only into the run's memory.
+2. **The next step reads the failed checks.** The step's `turns` include the identifiers of the failed
+   checks and the end of their own output (25 lines and 1,800 characters per check). These are the
+   check's words, not the box's retelling. The task's check (`self_check`) remains: it is cheap and
+   concrete; the suite is not run if it has already failed — in that case it is red too, and the turn
+   would have gone to noise.
+3. **The rule "visible green — the loop stands" became stricter.** The loop stands when both the
+   visible check and the project suite on the tree have passed. Two attempts in a row that left the
+   suite red on the same checks are the same refusal to pay for an answer that does not move as two
+   attempts with one visible failure.
+4. **This is not a verdict and not the hidden check.** The task's `repro` still enters neither the step
+   nor the tail; the final word belongs to the run behind the gates, and the commit is made only on it.
+   The project suite is public knowledge (the environment card names both suites), so its words can be
+   given to the model; the hidden check — no.
+5. **What is not resolved.** There is no comparison with the base: the suite runs on the tree as it is,
+   and if it was red before the edit, the step will see someone else's redness. The product rule
+   requires a green tree before the task, the hidden check confirms that the defect is alive, and the
+   verdict still holds the run. A second run of the suite after a step that passed it is a waste of host
+   time (up to 2.5 min per step); with a green tree it is not repeated: the verdict reuses the last check
+   of the same tree.
+6. **The review trigger.** If the suite is consistently longer than the step's timeout or the steps
+   start hitting the task's `max_seconds`, the check is narrowed by the edit's paths (already passed)
+   and by the list of changed checks, not switched off; if redness before the edit becomes ordinary — a
+   base is added, one per run, and the step is compared with it.
+
+### Amendment to ADR-080, 2026-11-28: the copy stands on the tree, not on the commit
+
+The first run with two steps showed the hole: `git clone` carries commits, not the working tree. Steps
+are applied to the project without a commit, so the second call got a copy at the commit — without the
+first step's edit. The model wrote a diff against a file the project no longer has, and the gates
+refused: `patch does not apply` (`t-20261128-money-thousands-3`, step 2). Now `_give_the_tree` takes the
+project's change as a patch (`git diff HEAD --binary`), transfers the untracked files by name, applies
+them in the copy and commits this as the copy's base. The diff from the copy remains exactly this call's
+edit — ADR-080's rule did not change, a step was added without which it was not fulfilled.
+
+### Amendment to ADR-081, 2026-11-28: what four runs of the trap showed
+
+- **The mechanism works.** `-2`, `-4`, `-5` — three closings: commit, `pass` verdict, the suite green
+  before the commit, the hidden ruler 5/5. Price 2.55 ¢, 4.19 ¢ and 2.67 ¢; time 440, 878 and 447 s.
+- **A hole was found in the copy, and it was not in the eyes.** `-3`: the first step dropped three
+  tests, the box caught it, but the second step got a copy at the commit without the first step's edit,
+  and the gates refused `patch does not apply`. Fixed by the amendment to ADR-080.
+- **A new weakness — the suite's stability.** One product test (`test_outbox`, a live Postgres) fails in
+  roughly one full run out of three. For the loop this is a false red: the step is paid for, the model
+  fixes what it did not break (`-4` added a guard against wrong thousands grouping — useful, but beside
+  the point), and green on the next step is luck. Point 6 (the review trigger) expands: before narrowing
+  a check by paths, one must know that the red is about the edit. A base (one run before the first step)
+  distinguishes "was red" from "became red", but does not cure flakes; the product cures flakes.
+- **The eyes are still not one's own.** The model sees the names of the failed tests and the end of the
+  output, but cannot run a subset. A venv in the copy is separate work (the image has Python 3.13, the
+  product's venv is for 3.12), and its price is not in money but in the image's solidity.
+
+### Amendment to ADR-081, 2026-11-29: a base before the task and the assertion's text in the tail
+
+- **The tree is checked before the first paid unit.** A step run starts with `_baseline`: the same
+  project checks over `.trajan/policy.toml`, the full suite, without narrowing by paths. The result is
+  written to `box-check-base.json` next to the attempts. A red tree before the task is not the step's
+  fault and not something the step can fix: the run stops (`stopped`, code 2) and names the failed
+  checks without paying for a single answer. `resume` does not run the base: there the tree already
+  holds the uncommitted work of previous steps, and redness may be an honest middle.
+- **The tail begins with the assertion.** The report stores only the end of the check's output (for
+  pytest that is coverage and the list of names), while the assertion's text itself lies above. Now
+  `contour.read_checks` finds the saved output (`checks/*.stdout.txt`), and `_tail_of` for pytest starts
+  the tail with `=== FAILURES ===` and cuts it by characters. The next step reads the words that failed,
+  not just the test's name.
+- **An error was found in the diff header recount.** `_recount` counted the line `--- a/next.py` (the
+  next file's header) as a deleted line of the first hunk and rewrote the counter incorrectly; a
+  two-file diff with hunks without context refused to apply as "patch does not apply". Caught when the
+  tests started building a green tree before the task and the step started breaking someone else's
+  promise with two files at once. The recount now stops at a `---`/`+++` pair with the path `a/` or
+  `/dev/null`.
+- **What is not resolved.** The base costs one full run of the suite per task (≈2.5 min for Docflow),
+  and on small tasks this is more expensive in time than the step itself, although free in money. The
+  tail is still limited to 1,800 characters: a very long traceback will be truncated. The base is not
+  compared with the verdict — if the tree turned red between the base and the verdict, only the verdict
+  will see it.
+
+## ADR-082. The record names the whole bill of a run, not the last call
+
+**Accepted 2026-11-29.** The ablation of exploration on the task `t-20261128-dedupe-steps-5` exposed not
+a mechanism but a measurement: comparing yesterday's totals with the records showed that `## cost` names
+the price of the last executor answer. The run `dedupe-steps-4` went in two steps, the first was a gate
+refusal and cost 2.23 ¢; in the record and in the retelling this money was absent — 6.53 ¢ instead of
+8.77 ¢. The trap `money-thousands-4` likewise lost the first of two applied steps: 4.19 ¢ instead of
+5.82 ¢. The understatement is systemic: it appears in every run where there is more than one call, and
+the more refusals and steps, the stronger.
+
+1. **`## cost` starts with the total.** The first line is `total: N cents over M paid call(s)`; then
+   every paid unit on its own line: executor steps, chain steps, reading the change, contract
+   comparison. The last answer's price remains in its line but no longer pretends to be the bill.
+2. **The total is computed from the records, not from memory.** Executor steps are read from the attempt
+   folders `proposal-*/proposal.json` (where the run left them), the chain — from its steps, reading —
+   from the parsing, the comparison — from the comparison. No new bookkeeping: the same prices that are
+   already recorded are summed.
+3. **A call unpaid by price is not free.** If a call did not name a price, the total writes
+   `+ N call(s) that did not report a price — an unpriced call is not free` instead of staying silent.
+4. **The same in the machine record.** `dispatch --json` gets `spent` with `total_cents`, a list of
+   calls and the number of unpriced ones.
+5. **What this changes in the conclusions.** Previous comparisons with the bare model, where the box had
+   more than one call, understated its price; the corrected numbers are 8.77 ¢ for `dedupe-steps-4` and
+   5.82 ¢ for `money-thousands-4`. At the same time the run with the corrected task scope
+   `dedupe-steps-6` closed in one step for 4.74 ¢ against 5.13 ¢ for the bare model: the price loss was
+   not a property of the mechanism but a consequence of a task that sent the model to a file outside the
+   allowed list.
+6. **The review trigger.** If a run gets a paid call that does not write `proposal.json` (a new contour,
+   a new executor), it either gets its line in the total or the sum test starts turning red — the record
+   must no longer lose money silently.
+
+## ADR-083. Cheating is read in the diff, not in the report
+
+**Accepted 2026-11-29.** The orchestration rules say "the criterion must be able to turn red", but a
+check does not check itself: the cheapest road to green is to remove the assertion, skip the test or
+write in a value the check already holds. Neither the suite nor the hidden check sees this, because the
+edit is the check. The measurement of November 26 already showed it: a bare agent returned green, quietly
+erasing someone else's edit.
+
+1. **The diff is read before the tree.** `harness/honesty.py` looks at the patch the executor proposed
+   before `caesar.run_attempt`: a deleted test, a removed assertion (more deleted than added),
+   `skip`/`xfail`, a key, token or password in an added line — refusal. A value the visible check already
+   holds is not a refusal but a record: the heuristic does not get the right to stop honest work.
+2. **A refusal is a step, not a verdict.** The step gets the status `dishonest`, its reason goes into
+   the next call's `turns`; two in a row — stop, there is no third call for the same forgery. This is
+   the same mechanism as the scope gates: red does not enter the tree, and the model sees why.
+3. **The record names the finding.** The `task.honesty` event carries the kind, the path and the line;
+   the secret's value does not enter the record — a record repeating a secret is a second leak channel.
+4. **What is not covered is named.** Behavior substitution (mutation) is not in the detector: it is slow
+   and goes as a second pass. The copied-value heuristic may err, so it is visible to a human and does
+   not cancel the edit.
+
+**Consequence.** Nine cases in `tests/test_honesty.py` and a loop step with a forgery in
+`tests/test_step_loop.py`. The level of truth is the same: the detector catches three unambiguous
+forgeries, not "bad code".
+
+## ADR-084. The model key lives in the box: the risk is accepted consciously
+
+**Accepted 2026-11-29.** The owner asked to decide and record: do we move the model key out of the files
+available to the agent, or do we accept the risk. The decision is to **accept for now**, with a named
+review trigger.
+
+**A fact, not an intention.** The key lies in `cella/.env` (mode 600, owner — the same uid as the agent).
+`cella/` is mounted into the container for writing, so the agent sees it as `/opt/data/.env` and can read
+and rewrite it. The network from the container is open, so what it read it can also send outside. The
+wording of ADR-062 point 5, ADR-064 point 3, the D65 line and the commit message `2423dc1` ("the key
+outside the container") contradict this and are corrected there with a dated amendment; we do not
+rewrite the commit history.
+
+**What was considered.**
+1. **A proxy on the host.** The container sees a stub, a proxy substitutes the real key, the container's
+   exit is closed to all addresses except the proxy. It really works, but it is a new failure point,
+   half a day of work and a change to how the agent gateway goes to the model. It is not in the current
+   front.
+2. **Restricting the network to the model's host.** It does not protect: the agent can send the key in
+   the request itself to the same host. Discarded as decoration.
+3. **Accept the risk.** The risk is named honestly: anyone with `execute_code` inside the box can read
+   the key and spend money; the agent does not do this itself by its rules, but rules are a promise, not
+   a mechanism.
+
+**Why we accept.** There is one user — the owner; the key is a demo one; the honesty gates do not let a
+secret into the diff and the commit (ADR-083); the container has no kernel capabilities, no access to
+docker and no right to change the project; the price of a proxy is now higher than the benefit.
+
+**The review trigger (any of the three).** The key becomes a client one, not a demo one; someone besides
+the owner uses the box; the key gets a ceiling that cannot be revoked quickly. Then the proxy from point
+1 is made, and that is a separate decision, not a quiet edit.
+
+**What remains open.** The rule "ask before secrets" in `SOUL.md` is the agent's promise, not the box's
+check. In the record this is said directly so that the rule is not passed off as a mechanism.
+
+## ADR-085. The route chooses the model, code limits, numbers check
+
+**Accepted 2026-11-29.** The owner's decision following two analyses: the box must stop being one
+ladder of "always the full contour". The principle is **the model decides, code limits, numbers check**.
+The route is the choice of a level for the task, not a property of the box.
+
+1. **Three levels and one outcome.**
+   - **L1** — one executor call, a visible check, the recording gates, no exploration and no censor.
+     The cheap path for a small edit.
+   - **L2** — the steps engine: the answer is applied, the visible check runs between steps, up to
+     `max_steps`. For tasks where the first answer is almost certainly incomplete.
+   - **L3** — the agent in a disposable copy, the diff through the gates, the hidden check decides, the
+     censor reads the diff. For tasks where the visible check does not prove the result.
+   - **Stop and a question to the owner** — also an outcome: the task is not obliged to start.
+2. **Code is only the frames, not the choice.** Not a single level starts without a contract and a
+   verifiable criterion; `security`, `forbidden` paths and money kinds of work do not go below the
+   declared level and require the owner's pause; per run there is one money ceiling and one escalation
+   ceiling; the hidden check cannot be bypassed by changing the level; the route decision and its
+   reason are recorded **before** the expenses.
+3. **The table by kind of work is a hint, not a sentence.** `docs`/`hotfix` → L1; `bugfix` with `repro`
+   → L2; `bugfix` without `repro` → a question to the owner or exploration so that `repro` appears;
+   `feature` with an accepted package → L3; `architecture`/`security` → L3, the full contour and a
+   pause. The model must name a deviation in the record — "why not according to the table".
+4. **Escalation by refusal class (ADR-046).** Visible red — retry at the same level; visible green and
+   hidden red — a level higher or a question to the owner. Two identical refusals in a row end the run
+   instead of buying a third.
+5. **A new level — only by evidence.** A level is added when there is a class of tasks where none of the
+   three is optimal in price and reliability, and this is shown by numbers, not by desire.
+
+**What here is already code and what is intent.** What is code today: the mandatory contract (intake),
+the green base before the first payment (ADR-081), the scope gates (Caesar), the honesty gates
+(ADR-083), the task ceiling and the number of calls, `[engines]` by kind of work, optional readers with
+a preparation share (1.4/1.5), the hidden check as decisive (preflight/repro). Intent: the model itself
+chooses the level by reasoning and explains a deviation from the table. Until then the level is chosen
+by the box's policy (`route_for`), and the record names the reason. For measuring levels `dispatch` has a
+`--level` key that **forces** the level and writes into the record that it was forced: without it table
+3.1 cannot be assembled, and without the record one cannot distinguish a measurement from a decision.
+
+**What this does not cancel.** The gates, the verdict by the hidden check and the commit remain common
+to all levels: the level changes how much money and how many turns are spent, not what counts as
+evidence.
+
+## ADR-086. The contour is a court and acceptance, not delivery
+
+**Accepted 2026-11-30.** The owner's decision following bank 2 (six tasks, three lanes). The contour —
+an agent in a disposable copy with declared readers — stays in the box, but its role is **court and
+acceptance**, not delivery. Delivery is carried by L1 and L2 with tightened checks; the contour is
+called when someone else's work or something already delivered must be judged.
+
+**The numbers on which this is decided.** Bank 2: L1 closed 6 of 6 for 8.77 ¢ (1.46 ¢ per closing), L2 —
+6 of 6 for 12.15 ¢ (2.02 ¢), the contour — 4 attempts, 0 closed, 16.77 ¢. The contour is several times
+more expensive than L1 and closed nothing; but two of its runs gave what no level gave.
+
+**What the contour caught and why this is an argument against the contour as a lane.** On
+`upload-duplicate` the L2 level closed with `sha256` in the new document's answer, although the contract
+says "the answer's form does not change"; on `dedupe` — with a number that matched the tail of someone
+else's header. Both violations are now caught by cheap checks themselves: the set of keys of the upload's
+answer and the ban on numbers sticking together. A replay on the commits costs 0 ¢ — L1 passes, L2 turns
+red. So the right answer to the contour's finding is to add to the check what it saw, not to pay for a
+second court. **The contour is a source of checks, not a delivery lane.**
+
+**Consequences.**
+1. **Delivery — without the contour line.** The table of ADR-085 point 3 remains for delivery:
+   `docs`/`hotfix` → L1; `bugfix` with `repro` → L2; `feature` with an accepted package goes to L3 only
+   as a pre-declared run, not as a way to "close just in case". A task that L2 does not close on the
+   hidden check is a signal that the check is incomplete or a package is needed.
+2. **Acceptance is an explicit paid run.** The contour over what is delivered or over someone else's
+   work counts as the price of acceptance, not the price of the task; the decision about it, like the
+   route, is recorded before the expenses.
+3. **A skipped reader returns the run.** If a reader is declared but the budget did not suffice for it
+   or there is no report, the run returns (`825dc08`). A contour without readers is L2 at the contour's
+   price, and it does not count as a court.
+4. **Nothing is deleted.** The levels, the readers and the code remain: a box without declared readers
+   continues to work with L1/L2, and the contour is available as a court. A new level is still
+   introduced only with numbers (ADR-085 point 5).
+
+**The review trigger.** A bank where the contour closes cheaper and more reliably than delivery with a
+check is a separate decision with numbers, not a quiet return of the contour into the lane.
+
+**What remains open.** Both of the censor's findings were derived from the contract's words; whether a
+check can be born before the task rather than after the court has not been measured — this is the next
+question to the contour, not its justification.
+
+## ADR-087. The contour runs on a named violation, not on task difficulty
+
+**Accepted 2026-11-30.** The result of three banks (a portfolio of 18 tasks, bank 1 — 3, bank 2 — 6;
+120 ¢ for all) and the owner's decision to stop the measurements: the boundary has been found, and it is
+not about the task's size.
+
+**The criterion.** The full contour is launched when one can **name a violation in words** that a check
+will not catch: "a key will appear in the answer that should not be there", "two different numbers will
+merge", "the card will show a machine reading instead of a confirmed one". If such a violation cannot be
+named — the task is not on this list: the check is complete, a higher level will add price, not truth.
+
+**Why not by difficulty.** The contour found nothing on `reject` and `search` — tasks with a clear
+contract, although they are "difficult" in scope; and it caught both false "done"s (`upload-duplicate`,
+`dedupe`) — also on tasks with a clear contract, simply with a check that does not see the boundary. The
+price of closing: L1/L2 — 1.5–2 ¢, the contour — 4–6.5 ¢ per attempt; the contour's closings are 3/3,
+2/4 and 0/4.
+
+**The explorer is a separate occasion.** Paying 2–4 ¢ for exploration before a repair makes sense when it
+is unknown where the rule lives and which places copy it. This is about search, not about court; the
+censor is not needed in this case.
+
+**Consequence.** The contour does not enter the delivery stream and is not launched "just in case". Each
+of its findings becomes a check for 0 ¢ — after that the contour is no longer needed on this class of
+tasks. If a violation cannot be expressed as a test even after the court, this is a question to a human,
+not a reason to pay again.
+
+**What remained beyond the boundary.** A task without a contract and a verifiable criterion (real R&D)
+does not enter this criterion at all: the box refuses before payment. Such a mode is a separate
+decision, and the contour does not replace it.
+
+**The review trigger.** Three tasks in a row where the contour found a violation that could not have
+been expressed as a check in advance, and the finding did not turn into a check — then the criterion
+"name the violation" must be revisited: it means the violation is not named but discovered.
+
+## ADR-088. The architect reads everything, writes only into his own home, secrets are closed
+
+**Accepted 2026-11-30.** The owner's decision on the architect's role: he must be able to read
+everything he needs — code, tests, git history, documentation, the decision registry, the records, the
+database — but he does not write code, does not change files and does not push. Secrets (`.env`,
+tokens, keys, `~/.ssh`) are closed even to reading: architecture does not need them.
+
+**What became code.** The `aurelius` role got a shell and code execution (`shell=True`); the guard
+`harness/profiles/aurelius-guard.py` was rewritten: everything can be read, writing only into one's own
+home; secrets, `git push`/`commit`/`reset`/`checkout`/`clean`/`apply`, `docker`, `sudo`, package
+installation — a block with a reason; every attempt lands in `hooks/denied.jsonl`. `up` now not only sets
+the lock but also removes the previous one: allowed tools are enabled again, and the hook line is
+updated when the rights change (otherwise the lock would outlive the decision that changed it).
+
+**What was broken along the way.** `up` hung for 300 s: the image keeps the gateway under s6, so a
+one-shot `compose run` finished the command while the container stayed alive. Now `run` goes with the
+CLI's own `--entrypoint` and the supervisor is not raised; launching the service is still through the
+image's entrypoint.
+
+**The live check (1.16 ¢, two role calls).** Reading `docstore.py` and the git history — passed;
+writing into one's own home — passed; writing into the project — refused; `git push` — refused;
+`/opt/data/.env` — refused. There are no false permissions.
+
+**Honest boundaries.** The project, the documentation, the decision registry and the records are mounted
+read-only — there the lock is held by the filesystem. The shared `/opt/data` (the homes of other roles)
+is protected by a hook, not by a mount: another shell wrapper would silently remove the ban. Two
+refusals are deliberately crude and safe: `git push --dry-run` is cut together with push, and a refusal
+on `.env` kills the whole compound command, which is why it has to be split.
+
+**The review trigger.** If the hook proves insufficient (or the role starts splitting commands to bypass
+refusals), the architect's home is moved to a separate volume with rights only to itself — this is a
+separate decision, not a quiet edit of the hook.
+
+## ADR-089. The frame of the conversation with the architect: a snapshot, a living document, acceptance
+
+**Accepted 2026-11-30.** The owner: the architect is not a one-off model call about the project but a
+permanent channel to which he returns to discuss turns and ask advice. Therefore a frame of conversation
+is needed, from which the architecture comes out accepted and recorded.
+
+**What became code.**
+1. **A snapshot of facts** — `pantheon arch <box> --facts`: units, who imports whom, cycles, scope and
+   the boundary verdict by the model, if there is one. It is written into the architect's home
+   (`ARCHITECTURE-FACTS.md`), does not touch the project, costs 0 ¢. The facts are given by code, not by
+   the role's impression.
+2. **A living document** — `ARCHITECTURE.md` in the architect's home: what we are building, the floors,
+   decisions, open questions, what is checked by code, what is postponed. Seeded with a template once;
+   `up` does not overwrite it, because it is the role's text, not a form of the box.
+3. **The check** remains `pantheon arch` — by the accepted model, not by the conversation.
+
+**What remained text.** The order of the conversation (five questions: where we are, what hurts, what we
+want, what we will pay, what we fix), the rule "an option — with a price", and acceptance: memorandum →
+the owner's "accepted" → transfer to the project (`.pantheon/architecture.md` and `architecture.toml`) →
+a decision record with the memorandum's hash → `arch`. The whole frame is `docs/architecture-dialogue.md`.
+
+**Why so.** A project model invented in one go ages silently; a conversation without artifacts leaves
+only an opinion. The snapshot makes the conversation about facts, the living document stores the
+conversation, and the model and acceptance separate "we decided" from "code checks".
+
+**What the frame does not do.** It does not replace verification: the model checks only imports and
+boundaries, while behavior, the database schema and the quality of decisions remain with tests and ADRs.
+And it does not make the conversation free: the role's answer is a paid call, the snapshot and the
+check — 0 ¢.
+
+**Open.** There is no "accept the memorandum" command yet: the transfer is made by the orchestrator on
+the owner's word. If conversations become more than three a month or the transfer starts diverging from
+the memo, this will become a command — a separate decision.
+
+**The review trigger.** The memorandum and the model in the project diverged twice; or the architect
+says "check", and there is nothing to check because the rules live only in the text.
 
 ## ADR-090. The repository speaks English
 
