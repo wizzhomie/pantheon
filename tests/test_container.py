@@ -202,7 +202,7 @@ def test_the_box_carries_its_agent_profile(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     soul = box.root / "persona" / "SOUL.md"
     assert soul.is_file()
-    assert "Август" in soul.read_text()
+    assert "Augustus" in soul.read_text()
     architect = box.root / "persona" / "AURELIUS.md"
     assert architect.is_file()
     assert "Aurelius" in architect.read_text()
