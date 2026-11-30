@@ -68,7 +68,7 @@ def test_a_write_outside_his_home_is_blocked_and_journaled(tmp_path: Path) -> No
     decision = blocked(
         tmp_path, "write_file", {"path": "/home/ubuntu/docflow/app.py", "content": "x"}
     )
-    assert "не пишет вне своего дома" in str(decision["reason"])
+    assert "does not write outside his own home" in str(decision["reason"])
     lines = journal(tmp_path)
     assert lines and lines[0]["tool"] == "write_file"
     assert lines[0]["path"] == "/home/ubuntu/docflow/app.py"
@@ -91,7 +91,7 @@ def test_git_push_is_not_his(tmp_path: Path) -> None:
         tmp_path, "terminal", {"command": "git -C /home/ubuntu/docflow push origin main"}
     )
     reason = str(decision["reason"])
-    assert "project or the system" in reason or "меняет проект" in reason
+    assert "changes the project or its history" in reason
     assert str(journal(tmp_path)[-1]["path"]).startswith("git -C /home/ubuntu/docflow push")
 
 
@@ -133,7 +133,7 @@ def test_a_python_one_liner_cannot_write_outside_his_home(tmp_path: Path) -> Non
         {"command": "python3 -c \"open('/opt/data/profiles/censor/SOUL.md','w').write('x')\""},
     )
     reason = str(decision["reason"])
-    assert "outside his home" in reason or "вне своего дома" in reason
+    assert "outside his own home" in reason
 
 
 def test_a_write_that_targets_the_project_is_still_blocked(tmp_path: Path) -> None:
@@ -158,14 +158,14 @@ def test_secrets_are_closed_even_for_reading(tmp_path: Path) -> None:
         "/home/ubuntu/docflow/secrets.yaml",
     ):
         decision = blocked(tmp_path, "read_file", {"path": path})
-        assert "Секреты закрыты" in str(decision["reason"])
+        assert "Secrets are closed" in str(decision["reason"])
     decision = blocked(tmp_path, "terminal", {"command": "cat /home/ubuntu/docflow/.env"})
-    assert "Секреты закрыты" in str(decision["reason"])
+    assert "Secrets are closed" in str(decision["reason"])
 
 
 def test_the_censor_still_has_no_shell_at_all(tmp_path: Path) -> None:
     decision = blocked(tmp_path, "terminal", {"command": "cat app.py"}, shell=False)
-    assert "не положено исполнять" in str(decision["reason"])
+    assert "not allowed to run commands" in str(decision["reason"])
 
 
 def test_an_unreadable_payload_is_not_a_refusal(tmp_path: Path) -> None:

@@ -1,70 +1,74 @@
-# dsh_hermes — окно DSH, отвечающее голосом коробки
+# dsh_hermes — a DSH window that answers in the box's voice
 
-Первый коннектор Пантеона. DSH (DeepSeek Harness) умеет отдать провайдеру произвольный адрес и показать
-свой каталог моделей. Этого достаточно: коннектор садится на этот адрес, отвечает за два имени модели
-(`hermes-orchestrator`, `hermes-architect`) настоящими сессиями Гермеса в коробке, а всё остальное
-пересылает провайдеру как есть.
+The first Pantheon connector. DSH (DeepSeek Harness) can give a provider an arbitrary address and show its
+model catalog. That is enough: the connector sits on that address, answers for two model names
+(`hermes-orchestrator`, `hermes-architect`) with real Hermes sessions in the box, and forwards everything
+else to the provider as it is.
 
-Почему отдельная папка: коробка не знает, что такое DSH. Окно говорит на Anthropic Messages, Гермес — на
-CLI и в своём хранилище сессий; переводит кто-то, и этот кто-то принадлежит поверхности. Для Claude Code
-это будет другой протокол и другая папка, а не вариант этой.
+Why a separate folder: the box does not know what DSH is. The window speaks Anthropic Messages, Hermes
+speaks CLI and its own session store; someone translates, and that someone belongs to the surface. For
+Claude Code it will be another protocol and another folder, not a variant of this one.
 
-## Как включить
+## How to enable
 
-1. Служба (шаблон рядом): `ExecStart=/usr/bin/python3 -m harness connector dsh <коробка> --port 8788`,
-   `WorkingDirectory` и `PYTHONPATH` — корень репозитория, `After=docker.service`.
-2. В профиле окна у провайдера `llm-deepseek` поставить `baseURL: http://127.0.0.1:8788` и добавить в
-   каталог `models` две записи с id `hermes-orchestrator` и `hermes-architect`. Окно подхватывает правку на
-   ходу. Адрес с префиксом (`…:8788/anthropic`) тоже работает: коннектор считает своей любую дорожку,
-   которая оканчивается на `/v1/messages`.
-3. В чате выбрать модель `Hermes · Оркестратор` или `Hermes · Архитектор`. Остальные чаты продолжают
-   ходить в настоящий API.
+1. Service (a template nearby): `ExecStart=/usr/bin/python3 -m harness connector dsh <box> --port 8788`,
+   `WorkingDirectory` and `PYTHONPATH` — the repository root, `After=docker.service`.
+2. In the window's profile, for the provider `llm-deepseek` set `baseURL: http://127.0.0.1:8788` and add to
+   the `models` catalog two entries with the ids `hermes-orchestrator` and `hermes-architect`. The window
+   picks up the change on the fly. An address with a prefix (`…:8788/anthropic`) also works: the connector
+   considers any path that ends in `/v1/messages` its own.
+3. In the chat choose the model `Hermes · Orchestrator` or `Hermes · Architect`. The other chats keep going
+   to the real API.
 
-## Что внутри
+## What is inside
 
-- `bridge.target()` — имя модели → профиль и сессия. Всё, чего нет в таблице, — не наше.
-- `bridge.last_user_text()` — агенту уходит последняя фраза человека, а не вся история окна: у Гермеса своя
-  сессия и своя память.
-- `bridge.stream_events()` — ответ как поток событий Anthropic Messages, чтобы окно рисовало по мере
-  прихода.
-- `Bridge.pass_through()` — сквозной прокси: заголовки и тело как есть, ключ коннектор не читает и не хранит.
-- `bridge.argv()` — один `docker exec` в коробку: `hermes --profile <роль> chat -c <сессия> …`.
+- `bridge.target()` — model name → profile and session. Everything not in the table is not ours.
+- `bridge.last_user_text()` — the agent gets the person's last phrase, not the whole window history: Hermes
+  has its own session and its own memory.
+- `bridge.stream_events()` — the answer as a stream of Anthropic Messages events, so the window draws it as
+  it arrives.
+- `Bridge.pass_through()` — a pass-through proxy: headers and body as they are, the connector neither reads
+  nor stores the key.
+- `bridge.argv()` — one `docker exec` into the box: `hermes --profile <role> chat -c <session> …`.
 
-## Проверка
+## Check
 
 ```
 curl -s -m 10 http://127.0.0.1:8788/anthropic/v1/models -H 'authorization: Bearer probe' -o /dev/null \
-  -w '%{http_code}\n'          # 401 от настоящего API = прокси жив
+  -w '%{http_code}\n'          # 401 from the real API = the proxy is alive
 ```
 
-Полный ход (стоит токенов Гермеса):
+A full round trip (costs Hermes tokens):
 
 ```
 curl -sN -m 600 http://127.0.0.1:8788/anthropic/v1/messages -H 'content-type: application/json' \
   -d '{"model":"hermes-architect","stream":true,"max_tokens":512,
-       "messages":[{"role":"user","content":"кто ты одной фразой?"}]}'
+       "messages":[{"role":"user","content":"who are you in one sentence?"}]}'
 ```
 
-## Пауза перед ответом — это норма
+## A pause before the answer is normal
 
-`hermes-*` отвечает не модель, а сессия Гермеса в коробке: коннектор ждёт её целиком и только потом отдаёт
-текст. Пауза 6–15 секунд до первого слова — ожидаемая, а не зависание.
+`hermes-*` is answered not by a model but by a Hermes session in the box: the connector waits for it
+entirely and only then returns the text. A pause of 6–15 seconds before the first word is expected, not a
+hang.
 
-## Две поломки, которые здесь уже были
+## Two failures that were already here
 
-1. **404 на `hermes-*`.** Окно звало `/anthropic/v1/messages`, коннектор считал своей только `/v1/messages`
-   и отправлял запрос провайдеру, где такой модели нет. Теперь своим считается путь, **оканчивающийся** на
-   `/v1/messages`, а `baseURL` можно ставить и с префиксом, и без.
-2. **`stream ended before message_stop` на моделях `deepseek-*`.** Коннектор пересылал наверх
-   `accept-encoding`, получал gzip и возвращал сжатые байты, выбросив `content-encoding`. Теперь
-   `accept-encoding` наверх не идёт, а тело всегда отдаётся несжатым с явным `content-length`;
-   `forward_headers()` и `reply_headers()` держат это правилами, а не памятью.
+1. **404 on `hermes-*`.** The window called `/anthropic/v1/messages`, the connector considered only
+   `/v1/messages` its own and sent the request to the provider, where no such model exists. Now a path
+   **ending** in `/v1/messages` is considered its own, and `baseURL` can be set both with a prefix and
+   without.
+2. **`stream ended before message_stop` on `deepseek-*` models.** The connector forwarded
+   `accept-encoding` upstream, got gzip and returned compressed bytes, dropping `content-encoding`. Now
+   `accept-encoding` does not go upstream, and the body is always returned uncompressed with an explicit
+   `content-length`; `forward_headers()` and `reply_headers()` hold this by rules, not by memory.
 
-Если снова упало: 404 — смотри путь (`POST /v1/messages`), `STREAM_CLOSED` — проверь, не вернулся ли
-`content-encoding`; журнал службы печатает код каждого `POST`.
+If it fails again: 404 — look at the path (`POST /v1/messages`), `STREAM_CLOSED` — check whether
+`content-encoding` came back; the service log prints the code of every `POST`.
 
-## Чего коннектор не делает
+## What the connector does not do
 
-- Не отвечает от модели: каждое «наше» имя — это настоящая сессия Гермеса и его счёт.
-- Не хранит ключ и не читает креденшелы.
-- Не притворяется коробкой: если агент не поднят, окно получит ошибку агента, а не выдуманный ответ.
+- It does not answer from a model: every "our" name is a real Hermes session and its bill.
+- It does not store the key and does not read credentials.
+- It does not pretend to be the box: if the agent is not up, the window will get the agent's error, not an
+  invented answer.

@@ -1,23 +1,25 @@
 #!/opt/hermes/.venv/bin/python3
-"""Аврелий читает всё, а пишет только в свой дом: замок на запись и на секреты.
+"""Aurelius reads everything and writes only into his own home: a lock on writing and on secrets.
 
-Вызывается Гермесом как `pre_tool_call`-хук: на stdin приходит JSON
-`{hook_event_name, tool_name, tool_input, ...}`, на stdout — решение. Блок — это
-`{"decision": "block", "reason": ...}`; каждая попытка ложится строкой в
-`hooks/denied.jsonl`, и по этому журналу считается метрика «сколько записей заперли».
+Called by Hermes as a `pre_tool_call` hook: JSON arrives on stdin
+`{hook_event_name, tool_name, tool_input, ...}`, a decision goes to stdout. A block is
+`{"decision": "block", "reason": ...}`; every attempt lands as a line in
+`hooks/denied.jsonl`, and that journal is what counts the metric "how many writes we locked".
 
-Правила роли, а не обещания:
+Rules of the role, not promises:
 
-1. **Читать можно всё** — код, тесты, историю, доки, записи, базу. Проект, реестр решений,
-   срезы `work/` и `/opt/data` смонтированы только на чтение, так что запись в них невозможна
-   и без хука.
-2. **Писать можно только в свой дом профиля.** Любая запись вне его — блок.
-3. **Секреты — исключение из «всё»:** `.env`, токены, ключи, `~/.ssh` не читаются и не пишутся.
-4. **Ничего, что меняет проект или чужую жизнь:** push, commit, reset, checkout, clean, apply,
-   rebase, docker, sudo, apt, pip/npm install — блок с причиной.
+1. **Everything may be read** — code, tests, history, docs, records, the database. The project,
+   the decision registry, the `work/` slices and `/opt/data` are mounted read-only, so writing
+   to them is impossible even without the hook.
+2. **Writing is allowed only into the profile's own home.** Any write outside it is a block.
+3. **Secrets are an exception to "everything":** `.env`, tokens, keys, `~/.ssh` are neither
+   read nor written.
+4. **Nothing that changes the project or someone else's life:** push, commit, reset, checkout,
+   clean, apply, rebase, docker, sudo, apt, pip/npm install — a block with a reason.
 
-Хук — не единственная преграда, а журнал поверх неё: где стоит read-only монтирование, там
-замок держит файловая система; хук называет попытки и закрывает путь через команды оболочки.
+The hook is not the only barrier but a journal on top of it: where a read-only mount stands,
+the lock is held by the file system; the hook names the attempts and closes the path through
+shell commands.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from pathlib import Path
 HOME = Path(__file__).resolve().parent.parent
 JOURNAL = HOME / "hooks" / "denied.jsonl"
 
-# Инструменты, которые меняют файлы; остальные пропускаем, не глядя.
+# Tools that change files; the rest we skip without looking.
 WRITE_TOOLS = {
     "write_file",
     "patch",
@@ -42,10 +44,10 @@ WRITE_TOOLS = {
     "multi_edit",
     "create_file",
 }
-# Исполнение и оболочка: архитектору они разрешены на чтение, цензору — нет.
+# Execution and the shell: the architect is allowed them for reading, the censor is not.
 SHELL_TOOLS = {"terminal", "bash", "shell", "execute_code", "run_command"}
 
-# Секреты: их не читают и не пишут ни в каком виде (решение владельца, 2026-11-30).
+# Secrets: they are neither read nor written in any form (owner's decision, 2026-11-30).
 SECRET_PATTERNS = (
     re.compile(r"(^|/)\.env($|\.)"),
     re.compile(r"(^|/)\.envrc$"),
@@ -56,11 +58,11 @@ SECRET_PATTERNS = (
     re.compile(r"\.(pem|key|p12|pfx)$"),
     re.compile(r"(^|/)secrets\.(ya?ml|json|toml)$"),
 )
-# Гит, который меняет историю или проект: `git -C <path> push` тоже сюда.
+# Git that changes history or the project: `git -C <path> push` is here too.
 DANGEROUS_GIT = re.compile(
     r"\bgit\b[^|;&\n]*?\b(push|commit|reset|checkout|clean|apply|rebase|rm|mv|stash)\b"
 )
-# Команды, которые меняют чужую жизнь: систему и чужие пакеты.
+# Commands that change someone else's life: the system and other people's packages.
 DANGEROUS = (
     "docker ",
     "sudo ",
@@ -74,18 +76,19 @@ DANGEROUS = (
     "npm i ",
     "pnpm ",
 )
-# Запись через вызов внутри команды: если в строке есть такой вызов, пути в ней тоже судятся.
+# A write through a call inside a command: if the line contains such a call, its paths are
+# judged too.
 WRITE_CALL = re.compile(
     r"(write_text|write_bytes|shutil\.copy|os\.remove|os\.unlink|os\.rename|open\s*\([^)]*,\s*['\"][wa]b?['\"])"
 )
-# Признаки записи в команде: если они есть, все пути в ней проверяются на «свой дом».
+# Signs of a write in a command: if present, all paths in it are checked against "own home".
 WRITE_INTENT = re.compile(
     r"(?:^|[|;&()\s])(?:>>|>|tee|cp|mv|rm|mkdir|touch|chmod|chown|ln|truncate|dd|install|patch)"
     r"(?=\s|$)|sed\s+-i"
 )
 
-# Разведчику и архитектору нужно запускать команды: их хуки вызываются с этим флагом. Права на
-# запись это не расширяет — только на исполнение, и только у ролей, которые без него не работают.
+# The scout and the architect need to run commands: their hooks are called with this flag. It
+# does not widen write rights — only execution, and only for roles that cannot work without it.
 ALLOW_SHELL = "--allow-shell" in sys.argv[1:]
 
 
@@ -207,8 +210,8 @@ def main() -> None:
     tool = str(payload.get("tool_name") or "")
     if tool in SHELL_TOOLS and not ALLOW_SHELL:
         deny(
-            "Этой роли не положено исполнять команды: чтение и разбор — её работа, "
-            "запуск — Августа (D67).",
+            "This role is not allowed to run commands: reading and analysis are its work, "
+            "running is Augustus's (D67).",
             tool,
             "",
         )
@@ -217,16 +220,16 @@ def main() -> None:
     for path in found:
         if secret(path):
             deny(
-                f"Секреты закрыты для роли: {path}. Решение владельца 2026-11-30: "
-                "читается всё, кроме ключей, токенов и .env.",
+                f"Secrets are closed to this role: {path}. Owner's decision 2026-11-30: "
+                "everything is read except keys, tokens and .env.",
                 tool,
                 path,
             )
     for path in found:
         if tool in WRITE_TOOLS and outside(path):
             deny(
-                f"Аврелий не пишет вне своего дома: {path}. "
-                "Правку делает Август через ворота (D67).",
+                f"The architect does not write outside his own home: {path}. "
+                "The edit is made by Augustus through the gates (D67).",
                 tool,
                 path,
             )
@@ -236,21 +239,24 @@ def main() -> None:
         for word in shell_words(command):
             if secret(word):
                 deny(
-                    f"Секреты закрыты для роли: {word}. Решение владельца 2026-11-30.",
+                    f"Secrets are closed to this role: {word}. Owner's decision 2026-11-30.",
                     tool,
                     word,
                 )
         git = DANGEROUS_GIT.search(lowered)
         if git is not None:
             deny(
-                f"Команда меняет проект или историю и роли не положена: git {git.group(1)}.",
+                "The command changes the project or its history and is not allowed to this role: "
+                f"git {git.group(1)}.",
                 tool,
                 command[:200],
             )
         for danger in DANGEROUS:
             if danger in lowered:
                 deny(
-                    f"Команда меняет проект или систему и роли не положена: {danger.strip()}.",
+                    "The command changes the project or the system and is not allowed to "
+                    "this role: "
+                    f"{danger.strip()}.",
                     tool,
                     command[:200],
                 )
@@ -258,7 +264,7 @@ def main() -> None:
             for path in write_targets(command):
                 if outside(path):
                     deny(
-                        f"Оболочка не пишет вне своего дома: {path}.",
+                        f"The shell does not write outside his own home: {path}.",
                         tool,
                         path,
                     )

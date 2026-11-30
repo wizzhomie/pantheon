@@ -205,7 +205,7 @@ def test_the_box_carries_its_agent_profile(tmp_path: Path) -> None:
     assert "Август" in soul.read_text()
     architect = box.root / "persona" / "AURELIUS.md"
     assert architect.is_file()
-    assert "Аврелий" in architect.read_text()
+    assert "Aurelius" in architect.read_text()
 
 
 def test_up_seeds_the_agent_home_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -245,7 +245,7 @@ def test_up_gives_the_architect_his_own_home_once(
     container.up(box, IMAGE)
     soul = box.root / "cella" / "profiles" / "aurelius" / "SOUL.md"
     assert soul.is_file()
-    assert "Аврелий" in soul.read_text()
+    assert "Aurelius" in soul.read_text()
     log = (tmp_path / "docker.log").read_text(encoding="utf-8")
     assert "profile create aurelius" in log
     # The architect's home gets the same approvals as the box's own agent (ADR-064, ADR-066).
@@ -296,8 +296,8 @@ def test_the_architect_has_a_lock_not_a_promise(
     home = box.root / "cella" / "profiles" / "aurelius"
     guard = home / "hooks" / "guard-write.py"
     assert guard.is_file()
-    assert "не пишет вне своего дома" in guard.read_text()
-    assert "Секреты закрыты" in guard.read_text()
+    assert "does not write outside his own home" in guard.read_text()
+    assert "Secrets are closed" in guard.read_text()
     config = home / "config.yaml"
     text = config.read_text(encoding="utf-8")
     assert "pre_tool_call" in text and "guard-write.py" in text
@@ -325,7 +325,7 @@ def test_the_architect_gets_a_living_document_that_up_does_not_overwrite(
     container.up(box, IMAGE)
     living = box.root / "cella" / "profiles" / "aurelius" / "ARCHITECTURE.md"
     assert living.is_file()
-    assert "живой документ" in living.read_text(encoding="utf-8").lower()
+    assert "living document" in living.read_text(encoding="utf-8").lower()
     # His document, not the box's: a template that rewrote itself would erase his text every up.
     living.write_text("# разговор\n\n- 2026-11-30 — этажи приняты\n", encoding="utf-8")
     container.up(box, IMAGE)

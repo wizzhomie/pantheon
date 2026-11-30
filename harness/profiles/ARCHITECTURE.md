@@ -1,30 +1,30 @@
-# Архитектура проекта: живой документ
+# Project architecture: a living document
 
-Ведёт архитектор в разговоре с владельцем. Это не отчёт о проделанном, а память канала: что
-решили, почему и чем это проверяется. Принятое отсюда переезжает в проект (`architecture.toml` и
-ADR); здесь остаётся разговор и то, что ещё не решено.
+Kept by the architect in conversation with the owner. This is not a report on what was done but the memory
+of the channel: what was decided, why, and by what it is checked. What is accepted here moves into the
+project (`architecture.toml` and ADRs); what remains here is the conversation and what is not yet decided.
 
-Факты не пишутся здесь руками: их даёт снимок (`pantheon arch <box> --facts`), а документ
-ссылается на него.
+Facts are not written here by hand: they are given by the snapshot (`pantheon arch <box> --facts`), and the
+document refers to it.
 
-## Что строим (в одном абзаце)
+## What we are building (in one paragraph)
 
-## Этажи и границы
+## Levels and boundaries
 
-Ссылка на снимок: `ARCHITECTURE-FACTS.md`. Выше — можно звать ниже, ниже — не зовёт выше.
+Link to the snapshot: `ARCHITECTURE-FACTS.md`. Above may call below; below does not call above.
 
-## Решения
+## Decisions
 
-- ГГГГ-ММ-ДД — решение. Причина: … Проверено: … (ADR/номер, если есть)
+- YYYY-MM-DD — decision. Reason: … Checked: … (ADR/number, if any)
 
-## Открытые вопросы
+## Open questions
 
 - …
 
-## Что уже проверяется кодом
+## What is already checked by code
 
-- … (правила модели `.pantheon/architecture.toml`; «пока ничего» — честный ответ)
+- … (rules of the model `.pantheon/architecture.toml`; "nothing yet" is an honest answer)
 
-## Что сознательно отложено
+## What is deliberately deferred
 
 - …

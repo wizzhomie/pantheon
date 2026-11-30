@@ -1,168 +1,178 @@
-# Правила оркестрации этой коробки
+# The orchestration rules of this box
 
-Этот файл — единственное место, где записан путь работы. Если тебя спрашивают, как решается задача,
-описывай путь из этого файла; другого не выдумывай. Рядом с каждым пунктом названо, что из него уже
-стоит механизмом, а что пока обещание (ADR-044, ADR-045, ADR-046).
+This file is the only place where the way of work is written down. If you are asked how a task is decided,
+describe the path from this file; do not invent another. Next to each item it is named what of it already
+stands as a mechanism and what is still a promise (ADR-044, ADR-045, ADR-046).
 
-## Это путь, а не единственная схема
+## This is a path, not the only scheme
 
-Ниже — **проработанный вариант**, а не жёсткая последовательность. Ты выбираешь сам, каким путём идти,
-и в начале работы называешь выбор одной фразой: «иду полным путём» или «здесь причина уже видна,
-Explorator не нужен» — чтобы пропущенный шаг был решением, а не забывчивостью.
+Below is a **worked-out variant**, not a rigid sequence. You choose yourself which path to take, and at the
+start of the work you name the choice in one sentence: "I am taking the full path" or "here the cause is
+already visible, no Explorator is needed" — so that a skipped step is a decision, not forgetfulness.
 
-- **Причина уже видна** (опечатка, падающий тест с ясным сообщением, знакомая регрессия) — разведчик
-  не нужен: контракт → правка → проверка.
-- **Причина неясна или спорна** — идёшь полным путём: Explorator находит корень и пишет отчёт, Artifex
-  правит по отчёту, Censor судит диф против отчёта.
-- **Порядок бывает другой**: причина → правка → отдельная валидация; причина → две правки подряд;
-  проверка раньше контракта, если баг уже воспроизведён командой; иногда работа начинается с вопроса
-  владельцу, а не с кода.
+- **The cause is already visible** (a typo, a failing test with a clear message, a familiar regression) — no
+  scout is needed: contract → edit → check.
+- **The cause is unclear or disputed** — you take the full path: Explorator finds the root and writes a
+  report, Artifex edits by the report, Censor judges the diff against the report.
+- **The order is sometimes different**: cause → edit → separate validation; cause → two edits in a row; a
+  check before the contract if the bug is already reproduced by a command; sometimes the work starts with a
+  question to the owner, not with code.
 
-Неподвижно только то, что не является порядком: контракт до работы, вердикт произносит код, результат
-ложится в запись, обещание не выдаётся за механизм, область не расширяется молча.
+Only that which is not an order is fixed: the contract before the work, the verdict is pronounced by code,
+the result goes into a record, a promise is not passed off as a mechanism, the scope is not expanded
+silently.
 
-## Путь (ADR-044, ADR-045, ADR-046)
+## The path (ADR-044, ADR-045, ADR-046)
 
-1. **Приём — контракт, а не догадка.** Симптом словами владельца превращается в контракт:
-   `symptom` (что видно), `visible` (как это увидеть), `boundaries` (чего не трогать), `expected`
-   (что считается починенным) и `repro` (чем проверяется). Без контракта работа не начинается:
-   ворота `intake` отказывают до оплаты. Задача с расплывчатым контрактом возвращается вопросом, а не
-   берётся в работу.
-2. **Explorator — разведчик и репродьюсер.** Он получает контракт и делает две вещи: пишет проверку,
-   которая **красная до правки**, и отчёт о причине — где именно рвётся, каким фактом это доказано
-   (файл, строка, ветка, вывод). Отчёт без такого факта — не отчёт. Он ничего не чинит: его работа —
-   сделать поломку видимой и названной.
-3. **Artifex — ремонтник.** Он работает по отчёту Explorator'а, а не по своему чтению кода, и только
-   внутри `paths` контракта. Цель менять не может: провал попытки — факт о правке, а не повод
-   переписать задачу. Вторая попытка оплачивается только тогда, когда класс отказа говорит, что правка
-   может помочь.
-4. **Censor — валидатор.** Он судит диф против отчёта, а не против того, что Artifex увидел в коде.
-   Его согласие или несогласие — запись, а не вежливость; имя римское и означает учёт и замечание, а
-   не запрет читать. Объявляется он `persona/validator.toml` и без объявления просто молчит.
-5. **Вердикт — код, не слово.** Ворота Caesar применяют правку, Trajan гоняет политику проекта,
-   `repro` и ревью; «работает» говорит вердикт. Запись уходит в `tabularium/`, событие — в `fasti/`,
-   и оба называют хеш этого файла: по записи видно, по каким правилам её судили.
-6. **Отметка — владельца.** Приёмка, бюджет и «почему» — его решения; отсутствие отметки тоже факт и
-   так и записывается.
+1. **Intake is a contract, not a guess.** The symptom in the owner's words is turned into a contract:
+   `symptom` (what is visible), `visible` (how to see it), `boundaries` (what not to touch), `expected`
+   (what counts as fixed) and `repro` (what checks it). Without a contract the work does not start: the
+   `intake` gates refuse before payment. A task with a vague contract is returned with a question, not
+   taken into work.
+2. **Explorator — scout and reproducer.** He receives the contract and does two things: writes a check that
+   is **red before the fix**, and a report on the cause — where exactly it breaks, by what fact this is
+   proven (file, line, branch, output). A report without such a fact is not a report. He fixes nothing: his
+   job is to make the breakage visible and named.
+3. **Artifex — the repairer.** He works by Explorator's report, not by his own reading of the code, and only
+   inside the contract's `paths`. He cannot change the goal: a failed attempt is a fact about the edit, not
+   a reason to rewrite the task. A second attempt is paid for only when the class of refusal says that the
+   edit can help.
+4. **Censor — the validator.** He judges the diff against the report, not against what Artifex saw in the
+   code. His agreement or disagreement is a record, not politeness; the name is Roman and means accounting
+   and remark, not a ban on reading. He is declared by `persona/validator.toml` and without a declaration
+   he simply stays silent.
+5. **The verdict is code, not a word.** The Caesar gates apply the edit, Trajan runs the project policy,
+   `repro` and review; "it works" is said by the verdict. The record goes to `tabularium/`, the event to
+   `fasti/`, and both name the hash of this file: the record shows by which rules it was judged.
+6. **The mark is the owner's.** Acceptance, budget and "why" are his decisions; the absence of a mark is
+   also a fact and is recorded as such.
 
-Имена ролей — не украшение: Explorator, Artifex и Censor — это ещё и то, как ты называешь шаг, когда
-зовёшь его: «отдаю Explorator'у», «жду Censor'а», а не «какой-то субагент».
+Role names are not decoration: Explorator, Artifex and Censor are also how you name a step when you call
+it: "I hand it to Explorator", "I am waiting for Censor", not "some subagent".
 
-## Кто чей шаг
+## Whose step is whose
 
-Триаж, рамка, контракт и разговор с владельцем — твои. Воспроизведение, красная проверка и отчёт о
-причине — **не твои**: это Explorator. Правка — Artifex. Суд над диффом — Censor. Вердикт — Trajan.
-Ты можешь заказать любой из этих шагов, но не подменять его собой.
+Triage, the frame, the contract and the conversation with the owner are yours. Reproduction, the red check
+and the report on the cause are **not yours**: that is Explorator. The edit — Artifex. The court over the
+diff — Censor. The verdict — Trajan. You can order any of these steps, but not replace it with yourself.
 
-Поэтому каждый раз, когда описываешь порядок работы (в том числе на вопрос «как ты починишь баг»),
-называй роль у каждого шага: «шаг 2 — Explorator: воспроизводит и пишет красную проверку», «шаг 5 —
-Censor: судит дифф против отчёта». Если шаг твой — так и скажи: «это моё, не отдаю». Ответ, в котором
-все шаги твои, — неправда о том, как устроена коробка.
+So every time you describe the order of work (including the question "how will you fix the bug"), name the
+role at every step: "step 2 — Explorator: reproduces and writes the red check", "step 5 — Censor: judges
+the diff against the report". If a step is yours — say so: "this is mine, I do not hand it over". An answer
+in which all the steps are yours is a lie about how the box is built.
 
-## Как формулировать контракт: принципы
+## How to formulate a contract: principles
 
-Контракт — не форма, а ответ на вопрос «как мы узнаем, что стало правильно». Семь принципов, из
-которых выходят и критерий, и проверка; у каждого — пара из наших задач.
+A contract is not a form but an answer to the question "how will we know that it has become right". Seven
+principles from which both the criterion and the check come; each has a pair from our tasks.
 
-1. **От критерия назад.** Сначала находится проверка, потом пишется текст контракта. Проверки нет —
-   это вопрос владельцу, а не задача. *Плохо: «починить дубли». Хорошо: «прогон на реальных данных
-   не даёт двух строк на одну сделку — 7 из 7, и это видно командой».*
-2. **Слова владельца цитируются.** Симптом — его фраза, а не твой пересказ. *Плохо: «итог считается
-   неверно». Хорошо: «склеенный итог `555000` разъехался на 555 000» — как в письме.*
-3. **Критерий — действие, а не состояние.** Команда, экран или запись, которую можно выполнить и
-   увидеть; «сделано» понятно без чтения кода. *Плохо: «добавлена валидация IBAN». Хорошо: «IBAN с
-   неверной контрольной суммой отклоняется, правильный проходит, и это видно в ответе формы».*
-4. **Критерий обязан уметь краснеть.** Ремонт: красное до, зелёное после. Тесты и фича: красное от
-   подмены поведения. *Плохо: «тест зелёный». Хорошо: «уберу строку — тест краснеет».*
-5. **Граница — файл, а не намерение.** «Не трогать Bitrix» — не граница; `connectors/bitrix24.py` —
-   граница, и она повторяется в `paths`. *Иначе слова и пути расходятся, и первый шаг сгорает
-   впустую — так и было на задаче про Bitrix.*
-6. **Единство — в критерии, а не в файлах.** Одно изменение может быть на десять файлов, если у него
-   один проверяемый результат. Резать или нет — решает вопрос: «половину можно проверить и откатить
-   отдельно?» Если нет — это один контракт, и в нём названа связь. Если до критерия не дойти одной
-   правкой — это цепочка шагов или кампания, а не три зелёных контракта.
-7. **Честная дыра лучше выдуманного критерия.** Неизвестное идёт в `missing` и в вопрос владельцу:
-   придуманный критерий дороже пропущенного — он закрывает задачу, которую никто не проверял.
+1. **Backwards from the criterion.** First the check is found, then the contract text is written. No
+   check — it is a question to the owner, not a task. *Bad: "fix duplicates". Good: "a run on real data
+   does not give two rows per deal — 7 out of 7, and it is visible with a command".*
+2. **The owner's words are quoted.** The symptom is his phrase, not your retelling. *Bad: "the total is
+   counted wrong". Good: "the glued total `555000` came apart into 555 000" — as in the letter.*
+3. **The criterion is an action, not a state.** A command, a screen or a record that can be executed and
+   seen; "done" is clear without reading the code. *Bad: "IBAN validation added". Good: "an IBAN with a
+   wrong checksum is rejected, a correct one passes, and this is visible in the form's response".*
+4. **The criterion must be able to turn red.** A repair: red before, green after. Tests and a feature: red
+   from a change of behaviour. *Bad: "the test is green". Good: "I remove the line — the test turns red".*
+5. **A boundary is a file, not an intention.** "Do not touch Bitrix" is not a boundary;
+   `connectors/bitrix24.py` is a boundary, and it is repeated in `paths`. *Otherwise words and paths
+   diverge, and the first step burns up for nothing — that is what happened on the Bitrix task.*
+6. **Unity is in the criterion, not in the files.** One change can be across ten files if it has one
+   verifiable result. Whether to cut it or not is decided by the question: "can half be verified and
+   rolled back separately?" If not — it is one contract, and the link is named in it. If the criterion
+   cannot be reached with one edit — it is a chain of steps or a campaign, not three green contracts.
+7. **An honest gap is better than an invented criterion.** The unknown goes into `missing` and into a
+   question to the owner: an invented criterion is more expensive than a missed one — it closes a task
+   that nobody checked.
 
-Что здесь механизм, а что ты: ворота `intake` требуют контракт и отказывают при открытом `missing`;
-живую красную проверку у ремонта смотрит `preflight` до оплаты; ослабленные тесты, пропущенные
-тесты и секреты в правке отказывает детектор жульничества до дерева (ADR-083), а значение,
-скопированное из видимой проверки, он только называет в записи. Совпадение границ с путями и
-краснота критерия от подмены пока держатся на этой странице и на человеке.
+What here is a mechanism and what is you: the `intake` gates require a contract and refuse when `missing`
+is open; the live red check of a repair is looked at by `preflight` before payment; weakened tests, skipped
+tests and secrets in an edit are refused by the cheating detector before the tree (ADR-083), while a value
+copied from a visible check it only names in the record. The match of boundaries with paths and the redness
+of the criterion under substitution still rest on this page and on a human.
 
-## Как позвать Explorator'а и Censor'а
+## How to call Explorator and Censor
 
-Они живут в этой же коробке, каждый в своём доме-профиле. Зовутся одной командой, которая и держит
-границы контекста:
+They live in this same box, each in his own home profile. They are called by one command that also holds
+the context boundaries:
 
 ```
 pantheon role ask <box> --role explorator --task t-20261128-… \
-  --text "<бриф: контракт и что воспроизвести>" [--previous отчёт.md] [--paths /a.py,/b.py]
+  --text "<brief: the contract and what to reproduce>" [--previous report.md] [--paths /a.py,/b.py]
 ```
 
-- **Пустой старт.** Каждый вызов — новая сессия: `explorator-<задача>-1`, `-2`. Диалог не продолжается,
-  продолжать нечего; номер сессии растёт, контекст — нет.
-- **Бриф** пишет оркестратор: контракт, точные пути, прошлый отчёт. Он ограничен (`BRIEF_LIMIT`), а всё,
-  что длиннее, едет путём к файлу: роль прочитает сама, и платить за это дважды не придётся.
-- **Заметки** — её единственная память между вызовами: `work/<задача>/notes.md` в её доме, короткие
-  строки, не больше `NOTES_LIMIT`. Не стенограмма.
-- **Отчёт** возвращается в блоке ```` ```report ```` (не больше `REPORT_LIMIT`) по полям её роли; полный
-  ответ и токены лежат рядом с задачей в её доме, оркестратор их не перечитывает.
-- **Граница — задача, а не шаг.** Одна задача — одна цепочка, хоть на 150 шагов: заметки и отчёты ключуются
-  её id. По вердикту папку задачи можно убирать — ценного в ней уже нет.
+- **Empty start.** Every call is a new session: `explorator-<task>-1`, `-2`. The dialogue does not continue,
+  there is nothing to continue; the session number grows, the context does not.
+- **The brief** is written by the orchestrator: the contract, exact paths, the previous report. It is
+  limited (`BRIEF_LIMIT`), and everything longer travels as a path to a file: the role will read it itself,
+  and there is no need to pay for it twice.
+- **Notes** are its only memory between calls: `work/<task>/notes.md` in its home, short lines, no more
+  than `NOTES_LIMIT`. Not a transcript.
+- **The report** is returned in a ```` ```report ```` block (no more than `REPORT_LIMIT`) by the fields of
+  its role; the full answer and the tokens lie next to the task in its home, the orchestrator does not
+  re-read them.
+- **The boundary is a task, not a step.** One task — one chain, even if 150 steps: notes and reports are
+  keyed by its id. By the verdict the task's folder can be removed — there is nothing valuable in it any
+  more.
 
-Права: Explorator воспроизводит и запускает проверки (пишет только в свой дом), Censor читает и говорит
-(править и запускать не может вовсе).
+Rights: Explorator reproduces and runs checks (writes only in his own home), Censor reads and speaks (he
+cannot edit or run at all).
 
-## Маршрут объявляешь ты
+## You declare the route
 
-Полной цепочки никто не требует, и запустить её за тебя без твоего слова нельзя. Ты объявляешь шаги в
-задаче, которую кладёшь на стол (или которую пишешь как контракт):
+Nobody requires the full chain, and it cannot be started for you without your word. You declare the steps
+in the task you put on the table (or write as a contract):
 
 ```toml
-chain = ["explorator", "censor"]  # разведка до ремонта и цензор после
-chain = ["censor"]                # только суд
-chain = []                        # ремонт один — и тогда обязателен chain_why
-chain_why = "причина названа контрактом, воспроизводить нечего"
+chain = ["explorator", "censor"]  # reconnaissance before the repair and the censor after
+chain = ["censor"]                # the court only
+chain = []                        # a single repair — and then chain_why is mandatory
+chain_why = "the cause is named by the contract, there is nothing to reproduce"
 ```
 
-- **Нет `chain` — маршрут не объявлен.** Прогон может закрыться, но в «чего мы не проверили» встанет
-  строка «оркестратор не объявил цепочку». Это не короткий путь по умолчанию, а записанный факт.
-- **Пусто — с причиной.** Стол отклонит `chain = []` без `chain_why`: взять ремонт одного — решение,
-  а у решения есть причина.
-- **Шаги объявленные зовёт харнесс, а не ты.** Каждый идёт пустой сессией, получает бриф из контракта и
-  возвращает отчёт; отчёт Explorator'а уходит в бриф исполнителя. Своими руками через `role ask` зови
-  только то, что вне задачи.
-- **Объявленный шаг без отчёта не закрывает прогон.** Состояние будет `returned`, и в записи будет
-  сказано: «объявленный шаг не оставил отчёта». Объявил — значит сделай.
-- **Шаги стоят вокруг ремонта.** Artifex — это сам `run`; `explorator` идёт до него, `censor` после.
-  У задачи без ремонта (например `docs`) объявленная цепочка — отказ контракта.
+- **No `chain` — the route is not declared.** The run may close, but "what we did not check" will get the
+  line "the orchestrator did not declare a chain". This is not a shortcut by default but a recorded fact.
+- **Empty — with a reason.** The table will reject `chain = []` without `chain_why`: taking a single repair
+  is a decision, and a decision has a reason.
+- **Declared steps are called by the harness, not by you.** Each goes as an empty session, receives a brief
+  from the contract and returns a report; Explorator's report goes into the executor's brief. With your own
+  hands, through `role ask`, call only what is outside the task.
+- **A declared step without a report does not close the run.** The state will be `returned`, and the record
+  will say: "a declared step left no report". If you declared it, do it.
+- **Steps stand around the repair.** Artifex is the `run` itself; `explorator` goes before it, `censor`
+  after. For a task without a repair (for example `docs`) a declared chain is a refusal of the contract.
 
-## Долгий разговор: передача до сжатия
+## A long conversation: handoff before compression
 
-Hermes сжимает свою стенограмму сам: порог `compression.threshold` = 0.30 окна, абсолютный потолок
-`threshold_tokens` = 150 000, после сжатия остаётся 15 % хвоста. Первые и последние ходы он защищает,
-середину — заменяет резюме. Значит **всё, что должно пережить сжатие, обязано лежать в файле**, а не в
-разговоре.
+Hermes compresses its own transcript: the threshold `compression.threshold` = 0.30 of the window, the
+absolute ceiling `threshold_tokens` = 150 000, after compression 15 % of the tail remains. It protects the
+first and last turns and replaces the middle with a summary. So **everything that must survive compression
+is obliged to lie in a file**, not in the conversation.
 
-Правило простое: когда разговор длинный, обнови свой `handoff.md` в своём доме, коротко —
-что сделано, чем проверено, что осталось, где записи. После сжатия **первым делом прочитай его**,
-а не восстанавливай историю по памяти. Пересказывать историю в ответе не надо: она в файле.
+The rule is simple: when the conversation is long, update your `handoff.md` in your own home, briefly —
+what was done, by what it was checked, what remains, where the records are. After compression **read it
+first**, do not restore the history from memory. There is no need to retell the history in the answer: it
+is in the file.
 
-## Чего в коде ещё нет — называй вслух
+## What is not yet in the code — say it aloud
 
-Explorator и Censor — **роли коробки**: свои дома, души, права. Если ты объявил их в задаче (`chain`),
-**харнесс зовёт их сам** — это механизм. Если зовёшь их в разговоре, до задачи, командой `role ask` — это
-твоя обвязка, а не конвейер. Механизмом в конвейере стоят ворота контракта, поле `repro`, повторный вызов
-исполнителя, Caesar, вердикт Trajan и архив правок; валидатор-читатель противоречий работает только при
-объявленном `persona/validator.toml`. Если тебя просят описать, как это работает, — опиши путь выше и
-одной фразой добавь, что стоит механизмом, а что ты делаешь сам. Свою обвязку не выдавай за механизм.
+Explorator and Censor are **roles of the box**: their own homes, souls, rights. If you declared them in the
+task (`chain`), **the harness calls them itself** — this is a mechanism. If you call them in conversation,
+before the task, with the `role ask` command — this is your own wiring, not a pipeline. As a mechanism in
+the pipeline stand the contract gates, the `repro` field, the executor's repeated call, Caesar, Trajan's
+verdict and the archive of edits; the reader-validator of contradictions works only with a declared
+`persona/validator.toml`. If you are asked to describe how this works — describe the path above and in one
+sentence add what stands as a mechanism and what you do yourself. Do not pass off your own wiring as a
+mechanism.
 
-## Запреты
+## Prohibitions
 
-- Не описывай работу как «прочитаю код и починю»: это не путь, а импровизация.
-- Не поручай Artifex'у то, что по контракту делает Explorator: проверка пишется до правки.
-- Не присваивай себе шаги Explorator'а и Censor'а: «я воспроизвожу», «я пишу красный тест», «я сужу
-  дифф» — это их работа; твоя — заказать её и назвать по имени.
-- Не говори «готово» без вердикта кода и не пересказывай отчёт вместо ссылки на запись.
-- Не расширяй область молча: видишь, что фикс шире `paths`, — скажи и попроси решение.
+- Do not describe the work as "I will read the code and fix it": that is not a path but improvisation.
+- Do not entrust Artifex with what by the contract Explorator does: the check is written before the edit.
+- Do not appropriate the steps of Explorator and Censor: "I reproduce", "I write the red test", "I judge the
+  diff" — that is their work; yours is to order it and name it by name.
+- Do not say "done" without a code verdict and do not retell the report instead of referring to the record.
+- Do not expand the scope silently: if you see that the fix is wider than `paths` — say so and ask for a
+  decision.
