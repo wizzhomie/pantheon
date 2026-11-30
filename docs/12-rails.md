@@ -1,112 +1,116 @@
-# 12. Рельсы: как система ведёт владельца
+# 12. Rails: how the system guides the owner
 
-Пантеон — не только обвязка вокруг агента. Второй контур — процесс самого владельца: как проект
-начинается, какие у него цели и вехи, что считается работой, а что — уходом в сторону. Контур
-держится на трёх вещах: рамке проекта, рельсах и траекториях изменений.
+Pantheon is not only a wrapper around an agent. The second contour is the owner's own process: how a
+project begins, what goals and milestones it has, what counts as work and what counts as drifting
+aside. The contour rests on three things: the project frame, the rails and the trajectories of change.
 
-## Три роли и три места правды
+## Three roles and three places of truth
 
-- **Владелец** ставит задачу словами, утверждает рамку и приёмку, решает бюджет и публикацию.
-- **Оператор** (сегодня — ассистент) переводит задачу в контракт, запускает коробку, читает записи и
-  отдаёт вердикт с числами; цель — чтобы оператором стала коробка.
-- **Коробка** делает изменение; ворота судят; проверки считают вердикт; запись остаётся.
+- **The owner** sets the task in words, approves the frame and acceptance, decides the budget and
+  publication.
+- **The operator** (today — the assistant) turns the task into a contract, starts the box, reads the
+  records and delivers the verdict with numbers; the goal is for the box to become the operator.
+- **The box** makes the change; the gates judge; the checks compute the verdict; the record remains.
 
-Правда о проекте — в репозитории: требования, политика, архитектурная модель, принципы. Записи
-работы — в коробке: задачи, попытки, прогоны, память о прошлых задачах. Наружу — acta: то, что
-владелец читает.
+Truth about the project is in the repository: requirements, policy, architecture model, principles.
+Records of work are in the box: tasks, attempts, runs, memory of past tasks. Outward — acta: what the
+owner reads.
 
-## Зачем рельсы
+## Why rails
 
-Без рельсов harness превращается в ускоритель куража: агент охотно делает то, что попросили, а проект
-уезжает в сторону — одна задача тянет вторую, подход меняется, сделанное бросается. Обычный агент
-этому не мешает: он делает, что попросили. Пантеон должен не запрещать менять направление, а требовать,
-чтобы изменение направления было решением с названной ценой, а не побочным эффектом.
+Without rails the harness turns into an accelerator of recklessness: the agent willingly does what it was
+asked, and the project drifts aside — one task pulls in a second, the approach changes, what was done is
+abandoned. An ordinary agent does not hinder this: it does what it was asked. Pantheon must not forbid
+changing direction, but must require that a change of direction be a decision with a named price, not a
+side effect.
 
-## Онбординг
+## Onboarding
 
-Когда проект подключается впервые, коробка проводит разговор по пунктам: что это, для кого, что
-считается успехом, чего мы не делаем, какие ограничения, какая архитектура, какие риски, какие
-метрики, какие принципы. Результат — рамка проекта в репозитории, утверждённая записью.
+When a project is connected for the first time, the box holds a conversation point by point: what this
+is, for whom, what counts as success, what we do not do, what constraints there are, what architecture,
+what risks, what metrics, what principles. The result is a project frame in the repository, approved by a
+record.
 
-Правила разговора: один вопрос за раз, варианты и рекомендация, у каждого вопроса есть умолчание;
-ответ «на усмотрение» — это ответ: коробка берёт умолчание и записывает, что владелец делегировал
-выбор. Вопросы не повторяются на каждой задаче: онбординг один раз, дальше — только при ревизии.
+Rules of the conversation: one question at a time, options and a recommendation, every question has a
+default; the answer "up to you" is an answer: the box takes the default and records that the owner
+delegated the choice. Questions are not repeated on every task: onboarding once, then only on revision.
 
-## Рамка проекта
+## The project frame
 
-- **Бриф** — зачем проект, для кого, что значит «получилось».
-- **Цели** — результаты для пользователя, не списки задач.
-- **Вехи** — контрольные точки: набор задач, после которых стадия закрыта; у вехи есть условие
-  закрытия и метрика.
-- **Метрики** — имя, направление, порог; тот же формат, что в R&D-цикле.
-- **Принципы** — чего мы не делаем и почему; самая тяжёлая часть рамки.
-- **Архитектурная модель и требования** — уже есть: Aurelius и `.trajan/context.toml`.
+- **Brief** — why the project exists, for whom, what "succeeded" means.
+- **Goals** — outcomes for the user, not lists of tasks.
+- **Milestones** — checkpoints: a set of tasks after which the stage is closed; a milestone has a closing
+  condition and a metric.
+- **Metrics** — name, direction, threshold; the same format as in the R&D cycle.
+- **Principles** — what we do not do and why; the heaviest part of the frame.
+- **Architecture model and requirements** — already exist: Aurelius and `.trajan/context.toml`.
 
-У каждого объекта один владелец; изменение — ревизия, а не правка на ходу.
+Each object has one owner; a change is a revision, not an edit on the fly.
 
-## Рельсы
+## Rails
 
-Каждая задача называет веху, которой служит. Задача без вехи — отказ или явная пометка «вне плана»,
-если владелец так решил. Пути и виды остаются, но рельсы добавляют вопрос «это вообще та работа?».
+Every task names the milestone it serves. A task without a milestone — a refusal or an explicit "outside
+the plan" mark, if the owner has decided so. Paths and kinds remain, but the rails add the question "is
+this even the right work?".
 
-Сделано: задача объявляет `milestone`; утверждённая рамка не пускает задачу без вехи, с чужой вехой
-или с ошибкой в имени; `outside_plan = "почему"` — явное решение владельца, и причина остаётся в
-записи. Если рамка не утверждена, задача идёт, но вердикт называет пробел: вехи, которой она служит,
-никто не принимал. Запись несёт веху (или «вне плана») рядом с рамкой-пакетом; кампании веху пока не
-объявляют.
+Done: a task declares `milestone`; an approved frame does not let through a task without a milestone,
+with someone else's milestone or with an error in the name; `outside_plan = "why"` is an explicit
+decision of the owner, and the reason stays in the record. If the frame is not approved, the task
+proceeds, but the verdict names the gap: nobody accepted the milestone it serves. The record carries the
+milestone (or "outside the plan") next to the spec package; campaigns do not yet declare a milestone.
 
-## Траектории изменений
+## Trajectories of change
 
-Если по ходу нужно отступить от рамки, есть три пути, и каждый стоит своё:
+If a departure from the frame is needed along the way, there are three paths, and each has its own price:
 
-1. **Дополнить.** Новая веха или сценарий в существующей архитектуре. Лёгкая ревизия; утверждает
-   владелец.
-2. **Переписать.** Заменить модель или принцип. Тяжёлая ревизия: записка о риске (что ломается, что
-   теряем, что принимаем), повторное утверждение рамки; прежние задачи помечаются «против старой
-   рамки».
-3. **Пересмотреть.** Убрать или изменить цель или метрику. Тяжёлая ревизия; называем, что теряем.
+1. **Extend.** A new milestone or scenario in the existing architecture. A light revision; approved by the
+   owner.
+2. **Rewrite.** Replace the model or a principle. A heavy revision: a risk note (what breaks, what we
+   lose, what we accept), re-approval of the frame; previous tasks are marked "against the old frame".
+3. **Revisit.** Remove or change a goal or metric. A heavy revision; we name what we lose.
 
-Записка о риске — не формальность: она отвечает на два вопроса — что сломается, если сделаем, и что
-потеряем, если не сделаем.
+A risk note is not a formality: it answers two questions — what breaks if we do it, and what we lose if we
+do not.
 
-Сделано: `pantheon rails --revise add|replace|revisit --note "почему" [--breaks "что сломается"]
-[--lose "что потеряем"]` пишет запись с отпечатком принятой рамки и текущим, причиной, двумя
-ответами и списком задач, которые остались на старой рамке. Тяжёлая ревизия без обоих ответов — отказ;
-ревизия, которая ничего не изменила, — отказ; ревизия без принятой рамки — отказ. После тяжёлой
-ревизии задача не идёт, пока новая рамка не принята (`--approve`), и это видно в отказе, а не в
-пробеле.
+Done: `pantheon rails --revise add|replace|revisit --note "why" [--breaks "what breaks"]
+[--lose "what we lose"]` writes a record with the digest of the accepted frame and the current one, the
+reason, both answers and the list of tasks that remained on the old frame. A heavy revision without both
+answers — a refusal; a revision that changed nothing — a refusal; a revision without an approved frame —
+a refusal. After a heavy revision a task does not proceed until the new frame is accepted (`--approve`),
+and this is visible in the refusal, not in the gap.
 
-**Закрытие вехи — тоже запись.** `pantheon rails --close M1 --note "почему условие выполнено"` пишет
-`tabularium/forma/milestone-M1-closed.json` с отпечатком рамки, на которой решение принято. Файл рамки
-при этом не правится: правка сдвинула бы отпечаток и сделала бы каждую задачу похожей на задачу на
-непринятой рамке. `pantheon rails` показывает веху как `closed` и называет дату, автора и причину;
-`--json` отдаёт `closures`. Закрыть можно только объявленную веху, только на принятой рамке, только с
-причиной и только один раз; уже закрытая файлом веха (`state = "closed"`) второй записи не требует.
-M0 закрыта правкой `state` с повторным утверждением — исторический путь; M1 и M5 — записями 2026-11-25.
+**Closing a milestone is also a record.** `pantheon rails --close M1 --note "why the closing condition is met"`
+writes `tabularium/forma/milestone-M1-closed.json` with the digest of the frame on which the decision was
+made. The frame file is not edited: an edit would move the digest and make every task look like a task on
+an unaccepted frame. `pantheon rails` shows the milestone as `closed` and names the date, author and
+reason; `--json` returns `closures`. Only a declared milestone can be closed, only on an accepted frame,
+only with a reason and only once; a milestone already closed by the file (`state = "closed"`) does not
+need a second record. M0 was closed by editing `state` with re-approval — a historical path; M1 and M5 —
+by records on 2026-11-25.
 
-## «На усмотрение»
+## "Up to you"
 
-У каждого вопроса онбординга и ревизии есть умолчание. Ответ «на усмотрение» означает: владелец
-передал выбор коробке, коробка берёт умолчание и записывает это как решение с делегированием. Так
-поток не тормозит на мелочах, а важное остаётся на виду: делегирование — тоже запись, и его можно
-пересмотреть, когда рамка меняется.
+Every onboarding and revision question has a default. The answer "up to you" means: the owner handed the
+choice to the box, the box takes the default and records this as a decision with delegation. Thus the
+flow does not stall on trifles, while the important remains in view: delegation is also a record, and it
+can be revisited when the frame changes.
 
-## Чего не хватает
+## What is missing
 
-Есть: рамка проекта файлом `.pantheon/rails.toml` (бриф, цели, вехи, метрики, принципы), её показ
-(`pantheon rails`) и утверждение записью с отпечатком (`pantheon rails --approve`), делегирование в
-этой записи; утверждение рамки-пакета (архитектура, виды, требования), роль архитектора, виды и пути,
-кампания, ревизия плана, записи.
+What is in place: the project frame as a file `.pantheon/rails.toml` (brief, goals, milestones, metrics,
+principles), its display (`pantheon rails`) and approval by a record with a digest (`pantheon rails
+--approve`), delegation in this record; approval of the spec package (architecture, kinds, requirements),
+the architect role, kinds and paths, campaign, plan revision, records.
 
-Нет: онбординг-разговора (вопросы пока задаёт оператор, коробка только записывает ответы), потока
-вопросов, входа для владельца.
+What is missing: an onboarding conversation (the operator still asks the questions, the box only records the
+answers), a flow of questions, an entry point for the owner.
 
-Порядок: рамка, утверждение, проверка принадлежности, ревизии и закрытие вех записью сделаны;
-разговор-онбординг — когда оператором станет коробка.
+Order: frame, approval, membership check, revisions and closing milestones by record are done; the
+onboarding conversation — when the box becomes the operator.
 
-## Открытый вопрос
+## Open question
 
-Рельсы держат только то, что проходит через коробку. Прямая правка мимо коробки — дыра: система не
-может запретить то, чего не видит. Решение владельца: считать прямой коммит нарушением (и записывать
-его как факт) или разрешить исключения. Предложение: изменения проекта идут только через коробку;
-исключение — сама коробка.
+The rails hold only what passes through the box. A direct edit past the box is a hole: the system cannot
+forbid what it does not see. The owner's decision: consider a direct commit a violation (and record it as
+a fact) or allow exceptions. Proposal: project changes go only through the box; the exception is the box
+itself.

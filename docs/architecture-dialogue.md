@@ -1,86 +1,90 @@
-# Разговор об архитектуре: рамка
+# The architecture conversation: the frame
 
-Это рамка для разговора с архитектором — не документ об архитектуре конкретного проекта.
-Её задача: чтобы каждая встреча заканчивалась не мнением, а принятым и записанным решением,
-которое переживёт сессию.
+This is a frame for a conversation with the architect — not a document about a particular project's
+architecture. Its task is to ensure that every meeting ends not with an opinion but with an accepted and
+recorded decision that will outlive the session.
 
-## Кто и где
+## Who and where
 
-**Владелец** решает и принимает. **Архитектор** — постоянный канал, а не вызов: своя сессия,
-своя память, свой дом в коробке (`cella/profiles/aurelius/`). Он читает всё, что понадобится —
-код, тесты, историю git, документацию, реестр решений, записи, базу, — и не пишет ничего:
-ни кода, ни файлов проекта, ни пуша. Секреты (`.env`, токены, ключи) закрыты даже на чтение
-(D88/ADR-088). Границы проекта и записей держит read-only монтирование, остальное — страж
-и его журнал `hooks/denied.jsonl`.
+**The owner** decides and accepts. **The architect** is a permanent channel, not a call: its own session,
+its own memory, its own home in the box (`cella/profiles/aurelius/`). It reads everything it needs —
+code, tests, git history, documentation, the decision register, records, the database — and writes
+nothing: no code, no project files, no push. Secrets (`.env`, tokens, keys) are closed even to reading
+(D88/ADR-088). The boundary of the project and records is held by a read-only mount, the rest — by the
+guard and its log `hooks/denied.jsonl`.
 
-**Оркестратор** (эта сессия) носит факты и переносит принятое в проект. Архитектор не правит
-проект и не запускает задачи — это Август, ворота и проверки.
+**The orchestrator** (this session) carries facts and transfers what is accepted into the project. The
+architect does not edit the project and does not run tasks — that is Augustus, the gates and the checks.
 
-## Три вещи, которые не путаются
+## Three things that are not confused
 
-1. **Факты** — их даёт код: единицы, кто кого импортирует, циклы, вердикт границ. Не обсуждаются,
-   а читаются: `pantheon arch <коробка> --facts` кладёт снимок в дом архитектора
-   (`ARCHITECTURE-FACTS.md`). Снимок — не решение; он говорит «как есть».
-2. **Разговор** — что строим, что болит, чего хотим, чем заплатим. Здесь живут варианты и цены.
-3. **Решение** — проверяемое правило плюс причина, принятое владельцем и записанное. Решение
-   переезжает в проект: `.pantheon/architecture.md` (разговор и намерения) и
-   `.pantheon/architecture.toml` (машинные правила) плюс запись ADR с хешем того, что принято.
+1. **Facts** — given by code: units, who imports whom, cycles, the boundary verdict. They are not
+   discussed but read: `pantheon arch <box> --facts` puts a snapshot into the architect's home
+   (`ARCHITECTURE-FACTS.md`). A snapshot is not a decision; it says "as it is".
+2. **Conversation** — what we build, what hurts, what we want, what we will pay. Options and prices live
+   here.
+3. **Decision** — a verifiable rule plus a reason, accepted by the owner and recorded. The decision
+   moves into the project: `.pantheon/architecture.md` (conversation and intentions) and
+   `.pantheon/architecture.toml` (machine rules) plus an ADR record with the hash of what was accepted.
 
-## Порядок разговора
+## Order of the conversation
 
-Пять вопросов, всегда в этом порядке. Один вопрос — один ответ, варианты с ценой.
+Five questions, always in this order. One question — one answer, options with a price.
 
-1. **Где мы.** Что есть по фактам: единицы, зависимости, циклы, что уже проверяется кодом.
-2. **Что болит.** Какие изменения дорогие, что ломается чаще, где границы держатся только
-   договорённостью.
-3. **Чего хотим.** Три–пять правил-этажей: кто кому может, что запрещено навсегда.
-4. **Чем заплатим.** Что придётся починить (в каких модулях, сколько мест), а что принять как
-   есть — с причиной и датой.
-5. **Что фиксируем.** Какие правила идут в модель проверки сейчас, какие остаются намерением
-   в документе.
+1. **Where we are.** What exists by facts: units, dependencies, cycles, what is already checked by code.
+2. **What hurts.** Which changes are expensive, what breaks most often, where boundaries hold only by
+   agreement.
+3. **What we want.** Three to five tiered rules: who may do what to whom, what is forbidden forever.
+4. **What we will pay.** What will have to be fixed (in which modules, how many places), and what to
+   accept as is — with a reason and a date.
+5. **What we fix.** Which rules go into the check model now, which remain an intention in the document.
 
-Правила самого разговора:
+Rules of the conversation itself:
 
-- архитектор не хвалит и не ругает код: он называет дыру и то, чем её закрыть;
-- никаких «нужна чистая архитектура»: только проверяемое правило;
-- каждый вариант — с ценой и с тем, что сломается, если не делать;
-- «не знаю» — допустимый ответ; дыра в фактах — повод для снимка или чтения, а не гипотеза.
+- the architect neither praises nor scolds the code: it names the hole and what to close it with;
+- no "we need clean architecture": only a verifiable rule;
+- every option — with a price and with what will break if we do not do it;
+- "I don't know" is an acceptable answer; a hole in the facts is a reason for a snapshot or reading, not
+  a hypothesis.
 
-## Что остаётся после разговора
+## What remains after the conversation
 
-| артефакт | где | кто пишет |
+| artifact | where | who writes |
 |---|---|---|
-| `ARCHITECTURE-FACTS.md` | дом архитектора | код (`arch --facts`) |
-| `ARCHITECTURE.md` | дом архитектора | архитектор |
-| `.pantheon/architecture.md` | проект | оркестратор после «принято» |
-| `.pantheon/architecture.toml` | проект | оркестратор после «принято» |
-| запись решения + хеши | реестр решений и передача | оркестратор |
-| `hooks/denied.jsonl` | дом архитектора | страж (что роль пыталась сделать) |
+| `ARCHITECTURE-FACTS.md` | architect's home | code (`arch --facts`) |
+| `ARCHITECTURE.md` | architect's home | architect |
+| `.pantheon/architecture.md` | project | orchestrator after "accepted" |
+| `.pantheon/architecture.toml` | project | orchestrator after "accepted" |
+| decision record + hashes | decision register and handoff | orchestrator |
+| `hooks/denied.jsonl` | architect's home | guard (what the role tried to do) |
 
-## Приёмка
+## Acceptance
 
-1. Архитектор заканчивает разговор меморандумом в своём доме: что решили, почему, что отложили.
-2. Владелец говорит «принято» (или «принято, кроме пункта N»).
-3. Оркестратор переносит принятое: машинную часть — в `.pantheon/architecture.toml`, текст — в
-   `.pantheon/architecture.md`, ставит запись решения с датой и хешем меморандума.
-4. `pantheon arch <коробка>` гоняет границы по новой модели; нарушения — в следующий разговор,
-   а не в тишину.
+1. The architect ends the conversation with a memorandum in its home: what we decided, why, what we
+   postponed.
+2. The owner says "accepted" (or "accepted, except item N").
+3. The orchestrator transfers what is accepted: the machine part — to `.pantheon/architecture.toml`, the
+   text — to `.pantheon/architecture.md`, puts a decision record with the date and the hash of the
+   memorandum.
+4. `pantheon arch <box>` runs the boundaries against the new model; violations — into the next
+   conversation, not into silence.
 
-Непринятое остаётся черновиком с пометкой «не принято» и датой — его видно, и оно не выдаёт себя
-за решение.
+The unaccepted remains a draft marked "not accepted" with a date — it is visible and does not pass itself
+off as a decision.
 
-## Дрейф и пересмотр
+## Drift and revision
 
-- Снимок обновляется по слову владельца или перед каждой встречей; после — обязательно.
-- Вердикт границ, который изменился без решения, — это тема следующего разговора, а не повод
-  поправить модель молча.
-- Триггеры пересмотра: новая веха, смена цели проекта, третий случай, когда правило из модели
-  мешает работать, или когда границы держатся только договорённостью.
+- The snapshot is updated at the owner's word or before every meeting; after — necessarily.
+- A boundary verdict that changed without a decision is a topic for the next conversation, not a reason
+  to fix the model silently.
+- Revision triggers: a new milestone, a shift in the project's goal, the third case when a rule from the
+  model hinders work, or when boundaries hold only by agreement.
 
-## Чего рамка не делает
+## What the frame does not do
 
-- Не заменяет проверку: `arch` проверяет только то, что записано в модели (импорты и границы),
-  а поведение, схема базы и качество решений остаются за тестами и ADR.
-- Не заставляет архитектора соглашаться: его отказ — такой же результат разговора.
-- Не считает разговор бесплатным: каждый ответ роли — платный вызов (обычно доли цента),
-  снимок и проверка — 0 ¢.
+- It does not replace the check: `arch` checks only what is written in the model (imports and
+  boundaries), while behavior, the database schema and the quality of decisions remain with tests and
+  ADRs.
+- It does not force the architect to agree: its refusal is just as much a result of the conversation.
+- It does not consider the conversation free: every answer of the role is a paid call (usually fractions
+  of a cent), the snapshot and the check — 0 ¢.

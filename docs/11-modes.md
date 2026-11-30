@@ -1,155 +1,162 @@
-# 11. Режимы работы: задача, поток, цикл
+# 11. Modes of work: task, flow, loop
 
-Коробка делает одно и то же: изменение проходит ворота, проверки, чтение и запись. Но работа
-человека не всегда выглядит как «одна задача — один вердикт». Есть три режима; у них одна основа, и
-отдельного исполнителя для каждого режима нет и не будет. Новое — только объекты вокруг прогонов.
+The box does the same thing every time: a change passes the gates, checks, reading and recording. But a
+person's work does not always look like "one task — one verdict". There are three modes; they share one
+foundation, and there is no separate executor for each mode — nor will there be. What is new is only the
+objects around runs.
 
-## Сценарии, ради которых это нужно
+## Scenarios that call for this
 
-Шесть сценариев, по которым видно, зачем режимы. У каждого — выгода и состояние на 2026-11-25.
+Six scenarios showing why the modes exist. Each has a benefit and a state as of 2026-11-25.
 
-1. **Хотфикс в своём проекте.** Владелец пишет одну фразу, коробка делает патч, гоняет проверки,
-   коммитит без пуша; человек читает три строки: вердикт, цена, что не проверено. Выгода — не сидеть
-   рядом и не верить на слово. Состояние: документарная правка проходит (0,50 цента, ноль
-   вмешательств); код проходит, когда модель даёт применимый патч (`c-h2`, `c-h3`), и не
-   проходит, когда не даёт (`c-h1`, `c-p2`); замер — `pilot/speed.md`.
-2. **Чужой репозиторий.** Проект подключается к коробке: проверки, архитектурная модель, требования;
-   первое изменение уже под воротами. Выгода — трогать чужой код, не доверяя ни себе, ни агенту, и
-   видеть, что проект обещает. Состояние: `pallets/click` подключён, проверки прошли (2628 тестов),
-   модель сошлась; изменения ещё не было — выгода заявлена, но не показана.
-3. **Проверка без доверия.** Агент говорит «тесты зелёные»; коробка показывает, что реально
-   запускалось, что нет, что агент видел, а что осталось за потолком. Выгода — «находок нет»
-   перестаёт быть неотличимо от «не смотрел». Состояние: работает (пробелы, `Files shown`, журнал
-   чтения).
-4. **Кампания.** План из шагов с бюджетом; коробка идёт сама, повторяет по правилу, останавливается с
-   причиной. Выгода — можно уйти и не бояться, что она тихо сожжёт бюджет. Состояние: механика есть
-   (`pantheon advance`), на живых задачах не проверена.
-5. **R&D-цикл.** Вопрос, гипотеза, прогон, числа, решение — см. «Режим цикл». Выгода — числа вместо
-   веры и отброшенная ветка не теряется. Состояние: записан как схема в этом документе, кода нет.
-6. **Показать процесс.** Коробка переносима: проект, записи и доказательства в одном каталоге.
-   Выгода — показываешь след работы, а не демо. Состояние: один чистый прогон.
+1. **Hotfix in your own project.** The owner writes one sentence, the box makes a patch, runs checks,
+   commits without pushing; the person reads three lines: verdict, price, what was not checked. The
+   benefit is not sitting next to it and not taking its word for it. State: a documentation edit passes (0.50
+   cents, zero interventions); code passes when the model gives an applicable patch (`c-h2`, `c-h3`), and
+   does not pass when it doesn't (`c-h1`, `c-p2`); measurement — `pilot/speed.md`.
+2. **Someone else's repository.** The project is connected to the box: checks, architecture model,
+   requirements; the first change is already behind the gates. The benefit is touching someone else's
+   code without trusting yourself or the agent, and seeing what the project promises. State:
+   `pallets/click` is connected, the checks passed (2,628 tests), the model converged; no change has
+   happened yet — the benefit is claimed but not shown.
+3. **Checking without trust.** The agent says "tests are green"; the box shows what actually ran, what
+   did not, what the agent saw and what remained beyond the ceiling. The benefit is that "no findings"
+   stops being indistinguishable from "did not look". State: works (gaps, `Files shown`, reading log).
+4. **Campaign.** A plan of steps with a budget; the box goes on its own, repeats by rule, stops with a
+   reason. The benefit is that you can walk away without fearing it will quietly burn the budget. State:
+   the mechanics exist (`pantheon advance`), not tested on live tasks.
+5. **R&D cycle.** Question, hypothesis, run, numbers, decision — see "Loop mode". The benefit is numbers
+   instead of belief, and a discarded branch is not lost. State: written as a schema in this document, no
+   code.
+6. **Showing the process.** The box is portable: the project, records and evidence in one directory.
+   The benefit is showing a trace of work, not a demo. State: one clean run.
 
-## Режим «задача»
+## "Task" mode
 
-Один проход: текст задачи → контракт → контекст → исполнитель → ворота → проверки → вердикт →
-коммит → запись. Синхронно: человек ждёт и читает вердикт. Сегодня так работает `pantheon dispatch`.
+One pass: task text → contract → context → executor → gates → checks → verdict → commit → record.
+Synchronous: the person waits and reads the verdict. That is how `pantheon dispatch` works today.
 
-У задачи есть скорый вариант — **хотфикс**. Это не отдельный вид исполнителя, а узкий контракт:
-названы точные файлы (не маски), маленький бюджет, чтения нет, проверки — быстрый набор. Всё
-остальное то же: ворота, проверки, запись. Смысл — не гонять полный набор за правку в одну строку.
+A task has a quick variant — a **hotfix**. It is not a separate kind of executor but a narrow contract:
+exact files are named (not globs), a small budget, no reading, checks are the fast set. Everything else
+is the same: gates, checks, record. The point is not to run the full suite for a one-line edit.
 
-### Уровни внутри режима
+### Levels within the mode
 
-Уровень выбирается до вызова и записывается (`level`, `route_reason`):
+The level is chosen before the call and recorded (`level`, `route_reason`):
 
-- **L1 — one-shot.** `shape = "patch"`, нет `self_check`, в пределах
-  `one_shot_max_files`/`one_shot_max_changed_lines`. Один вызов: написать сразу, проверить после.
-- **L2 — steps.** Есть `self_check`, который падает до правки, в пределах
-  `steps_max_files`/`steps_max_changed_lines`, и есть потолок вызовов. Цикл «применил — прогнал —
-  поправил»; вердикт всё равно у `repro`.
-- **L3 — агент.** Больше файлов/строк, нет видимой проверки, неизвестная форма. Пока агента нет,
-  это отказ `needs-agent`, а не тихий one-shot.
+- **L1 — one-shot.** `shape = "patch"`, no `self_check`, within
+  `one_shot_max_files`/`one_shot_max_changed_lines`. One call: write at once, check afterwards.
+- **L2 — steps.** There is a `self_check` that fails before the edit, within
+  `steps_max_files`/`steps_max_changed_lines`, and there is a call ceiling. The loop "applied — ran —
+  fixed"; the verdict still belongs to `repro`.
+- **L3 — agent.** More files/lines, no visible check, unknown shape. While there is no agent, this is a
+  `needs-agent` refusal, not a quiet one-shot.
 
-Граница задаётся `[execution]` в `persona/executor.toml`; явная таблица `[engines.<вид>]` может
-сделать исполнение тяжелее, но не легче. Без `[execution]` коробка живёт по старой таблице
-движков, и `explain` называет это пробелом. Это не три продукта, а три уровня одного: конверт,
-ворота и проверки общие, меняется только исполнитель.
+The boundary is set by `[execution]` in `persona/executor.toml`; an explicit `[engines.<kind>]` table may
+make execution heavier, but not lighter. Without `[execution]` the box lives by the old engine table, and
+`explain` names that as a gap. These are not three products but three levels of one: the envelope, gates
+and checks are shared, only the executor changes.
 
-## Режим «поток»
+## "Flow" mode
 
-Непрерывная работа: несколько изменений подряд, направление меняется, подход отбрасывается и
-пробуется новый. Единица записи — не задача, а поток: бриф (что строим и зачем) и лента попыток.
+Continuous work: several changes in a row, the direction changes, an approach is discarded and a new one
+tried. The unit of record is not the task but the flow: a brief (what we are building and why) and a feed
+of attempts.
 
-- **Отброшенное — запись.** «Подход A пробовали, не сошёлся, причина». Иначе следующий агент или
-  владелец через неделю повторит ту же попытку. Чат помнит разговор; коробка должна помнить лабиринт.
-- **Асинхронность.** Поставил — работаешь дальше — вердикт читаешь, когда удобно. Сейчас `dispatch`
-  блокирует; потоку нужна очередь.
-- **Кампания — частный случай.** Кампания — план, придуманный заранее; поток — план, который меняется
-  по ходу. Ревизия плана уже есть (D16): механическую делает код, смысловую — владелец.
+- **Discarded is a record.** "Approach A was tried, it did not work out, the reason." Otherwise the next
+  agent or the owner in a week will repeat the same attempt. A chat remembers the conversation; the box
+  must remember the maze.
+- **Asynchrony.** Queued it — work on — read the verdict when convenient. Today `dispatch` blocks; the
+  flow needs a queue.
+- **Campaign is a special case.** A campaign is a plan invented in advance; a flow is a plan that changes
+  as it goes. Plan revision already exists (D16): the mechanical one is done by code, the meaningful one
+  by the owner.
 
-Сделано: `pantheon flow` показывает бриф, очередь и ленту; `--brief "что" --why "зачем" --milestone M5`
-записывает бриф, и веху проверяет утверждённая рамка; `--enqueue` кладёт в очередь замороженную копию
-задачи (правка оригинала очередь не меняет); `--next` берёт старейшую задачу, гоняет её тем же
-`dispatch` и кладёт вердикт в ленту; `--discard --reason` оставляет причину отброшенного подхода;
-`--mark-read` — событие «прочитано», а не правка ленты. Очередь держит замок, чтобы два прогона не
-писали дерево одновременно.
+Done: `pantheon flow` shows the brief, the queue and the feed; `--brief "what" --why "why" --milestone M5`
+records the brief, and the milestone is checked by the approved frame; `--enqueue` puts a frozen copy of
+the task into the queue (editing the original does not change the queue); `--next` takes the oldest task,
+runs it through the same `dispatch` and puts the verdict into the feed; `--discard --reason` leaves the
+reason of a discarded approach; `--mark-read` is a "read" event, not an edit of the feed. The queue holds
+a lock so that two runs do not write the tree at the same time.
 
-Демона нет: `--next` запускает оператор (в фоне — job'ом), очередь сама не просыпается. Это честная
-граница: очередь вердиктов существует, фоновый работник — следующая часть.
+There is no daemon: `--next` is started by the operator (in the background as a job), the queue does not
+wake up by itself. This is an honest boundary: the queue of verdicts exists, the background worker is the
+next part.
 
-## Режим «цикл»
+## "Loop" mode
 
-R&D-цикл — когда задачу нельзя закрыть одним проходом: сначала гипотеза, потом прогон, потом число,
-и только потом решение, что делать дальше.
+The R&D cycle — when a task cannot be closed in one pass: first a hypothesis, then a run, then a number,
+and only then a decision on what to do next.
 
-Схема в три уровня, универсальная по построению: она не знает предмета, только прогоны, числа и
-сравнения.
+A schema in three levels, universal by construction: it does not know the subject, only runs, numbers and
+comparisons.
 
-1. **Исследование** — один вопрос и бюджет: что хотим узнать, сколько на это денег и времени, когда
-   вопрос считается закрытым.
-2. **Эксперимент** — гипотеза с предсказанием, необязательное изменение (базовая линия может быть без
-   изменений), матрица прогонов (параметры × повторы), метрики с единицей, направлением и порогом,
-   ожидаемые числа, ресурсы (инструменты, данные, модели, сколько воркеров нужно) и бюджет.
-3. **Прогон** — одна команда в объявленном окружении; коробка хранит вывод, извлекает числа, считает
-   время и деньги; если было изменение — те же ворота и проверки.
+1. **Research** — one question and a budget: what we want to learn, how much money and time for it, when
+   the question is considered closed.
+2. **Experiment** — a hypothesis with a prediction, an optional change (the baseline may have no
+   changes), a matrix of runs (parameters × repetitions), metrics with a unit, direction and threshold,
+   expected numbers, resources (tools, data, models, how many workers are needed) and a budget.
+3. **Run** — one command in the declared environment; the box keeps the output, extracts numbers, counts
+   time and money; if there was a change — the same gates and checks.
 
-**Два вердикта.** Проверки кода и судьба гипотезы — разные вещи: «код: pass» и «гипотеза:
-опровергнута». Опровергнутая гипотеза при зелёных проверках — нормальный успех цикла, а не красная
-сборка.
+**Two verdicts.** Code checks and the fate of the hypothesis are different things: "code: pass" and
+"hypothesis: refuted". A refuted hypothesis with green checks is a normal success of the cycle, not a red
+build.
 
-**Решение.** Код сравнивает числа с порогами и по объявленному правилу выбирает следующий эксперимент
-или закрывает вопрос. Менять вопрос, порог или граф экспериментов — решение владельца.
+**Decision.** Code compares numbers with thresholds and, by the declared rule, chooses the next experiment
+or closes the question. Changing the question, threshold or graph of experiments is the owner's decision.
 
-**Пример.** DocFlow: вопрос «обвязка вокруг API дешевле и не хуже по качеству»; эксперимент 1 — базовая
-линия без изменений; эксперимент 2 — обвязка A, порог: качество не ниже базы минус два процента, цена
-не выше семидесяти; подтвердилось — идём в эксперимент 3 (обвязка B), опроверглось — в 3′ (другой
-подход). Внутри каждого — матрица моделей и повторов, агрегат объявлен заранее.
+**Example.** DocFlow: the question "the wrapper around the API is cheaper and no worse in quality";
+experiment 1 — baseline without changes; experiment 2 — wrapper A, threshold: quality not below the
+baseline minus two percent, price not above seventy; confirmed — go to experiment 3 (wrapper B), refuted —
+go to 3′ (another approach). Inside each — a matrix of models and repetitions, the aggregate declared in
+advance.
 
-Сделано: исследование — файл `.pantheon/studia/<id>.toml` (вопрос, когда закрыт, эксперименты);
-эксперимент объявляет гипотезу, метрики (единица, направление, порог, ожидание, шаблон числа,
-агрегат) и прогоны (команда, параметры, повторы, cwd, окружение, потолок времени). `pantheon study`
-показывает состояние; `--run` раскрывает матрицу, гоняет команды, вытаскивает числа, агрегирует,
-сравнивает с порогом и по таблице `on_confirmed`/`on_refuted` выбирает следующий эксперимент или
-закрывает вопрос. Запись лежит в `tabularium/studia/<исследование>/<время>-<эксперимент>/`.
+Done: research — file `.pantheon/studia/<id>.toml` (question, when closed, experiments); an experiment
+declares a hypothesis, metrics (unit, direction, threshold, expectation, number template, aggregate) and
+runs (command, parameters, repetitions, cwd, environment, time ceiling). `pantheon study` shows the
+state; `--run` expands the matrix, runs the commands, extracts numbers, aggregates, compares with the
+threshold and, by the `on_confirmed`/`on_refuted` table, chooses the next experiment or closes the
+question. The record is stored in `tabularium/studia/<research>/<time>-<experiment>/`.
 
-Граница первая: эксперимент пока не объявляет изменение, поэтому вторая половина вердикта — «код не
-гонялся» (`not routed`), а не «pass». Деньги — только то число, которое команда напечатала; время
-коробка меряет сама. Прогон без числа (упал, молчит, вышел за потолок) — `failed`, не `refuted`:
-это не опровержение гипотезы, а отсутствие доказательства.
+First boundary: an experiment does not yet declare a change, so the second half of the verdict is "code
+not run" (`not routed`), not "pass". Money is only the number the command printed; the box measures time
+itself. A run without a number (crashed, silent, exceeded the ceiling) — `failed`, not `refuted`: this is
+not a refutation of the hypothesis but an absence of evidence.
 
-## Проверки выбираются под задачу
+## Checks are chosen for the task
 
-Полный набор на правку одного файла — не надёжность, а шум: у корня Пантеона `make check` гоняет 988
-тестов на любую правку и занимает около двух с половиной минут, тогда как вызов модели — 12 секунд.
+A full suite for a one-file edit is not reliability but noise: at Pantheon's root `make check` runs 988
+tests for any edit and takes about two and a half minutes, while a model call is 12 seconds.
 
-- **Набор объявляет проект.** В политике три набора: быстрый (линт и тесты затронутого пакета),
-  обычный (плюс типы и тесты пакета целиком), полный (весь `make check`).
-- **Путь — нижняя граница.** Правка в ядре, публичном API или рамке не может объявить быстрый набор.
-  Отказ ворот, а не пожелание.
-- **Вердикт несёт область.** «Pass, быстрый набор; полный не гонялся» — иначе зелёный цвет врёт.
-- **Долг проверок.** После N быстрых вердиктов или смены направления следующий прогон полный.
-  Сделано: `status` считает узкие вердикты от последнего полного и называет их; после пяти узких
-  следующий `dispatch` проверяет полную политику и гасит долг; повторный (reused) вердикт не
-  считается дважды, а запись без отчёта — неоплаченный долг, а не «ноль». Именованных наборов
-  (быстрый/обычный/полный) пока нет: сужение идёт по путям.
+- **The suite is declared by the project.** The policy has three sets: fast (lint and tests of the
+  affected package), normal (plus types and the package's tests in full), full (all of `make check`).
+- **The path is a lower bound.** An edit in the core, public API or frame cannot declare the fast set.
+  A gate refusal, not a wish.
+- **The verdict carries the scope.** "Pass, fast set; full not run" — otherwise green lies.
+- **Check debt.** After N quick verdicts or a shift in direction the next run is full. Done: `status`
+  counts narrow verdicts since the last full one and names them; after five narrow ones the next
+  `dispatch` checks the full policy and clears the debt; a reused verdict is not counted twice, and a
+  record without a report is unpaid debt, not "zero". There are no named sets (fast/normal/full) yet:
+  narrowing is by paths.
 
-Политика корня уже разбита на четыре проверки: линт всегда, типы и тесты среды — по путям, trajan —
-только когда тронуты его пути. На `c-h3` это дало 72 секунды проверок вместо ~140, а отчёт называет
-trajan «not selected». Замер скорости — `pilot/speed.md`.
+The root policy is already split into four checks: lint always, environment types and tests — by paths,
+trajan — only when its paths are touched. On `c-h3` this gave 72 seconds of checks instead of ~140, and
+the report calls trajan "not selected". The speed measurement — `pilot/speed.md`.
 
-## Асинхронность
+## Asynchrony
 
-Поток и цикл по природе асинхронны: поставил — ушёл — вернулся к результату. Очередь и место для
-вердиктов у них общие; отдельного механизма не нужно. Сегодня все команды синхронные, и это первое,
-что мешает обоим режимам.
+Flow and loop are asynchronous by nature: you queue it, leave, and come back to the result. Their queue
+and place for verdicts are shared; no separate mechanism is needed. Today all commands are synchronous,
+and this is the first thing that hinders both modes.
 
-## Законы, общие для всех режимов
+## Laws common to all modes
 
-1. Ожидание записывается до прогона — как в пилоте и у trajan.
-2. Порог фиксируется до прогона; после — не правится, иначе измеряем подгонку.
-3. Числа хранятся, а не пересказываются.
-4. Модель не судит себя: вердикт считает код.
-5. Бюджет останавливает работу и называет причину; перерасход — факт и пробел.
-6. Отброшенная ветка остаётся в записи.
-7. Отсутствие видно: «не проверяли», «не читали», «не считали» — это строки, а не пустота.
-8. Смысл решает человек, механику — код.
+1. The expectation is recorded before the run — as in the pilot and in trajan.
+2. The threshold is fixed before the run; after — not edited, otherwise we measure overfitting.
+3. Numbers are stored, not retold.
+4. The model does not judge itself: the verdict is computed by code.
+5. The budget stops the work and names the reason; overspending is a fact and a gap.
+6. A discarded branch remains in the record.
+7. Absence is visible: "not checked", "not read", "not counted" are lines, not emptiness.
+8. The person decides the meaning, code does the mechanics.
