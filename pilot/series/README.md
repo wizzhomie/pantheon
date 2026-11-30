@@ -1,77 +1,77 @@
-# Серия: пять задач подряд, два коридора
+# Series: five tasks in a row, two corridors
 
-Вопрос замера не «дешевле ли одна правка», а «держится ли механизм на дистанции»: растёт ли
-цена от задачи к задаче, остаётся ли дерево зелёным, сколько раз приходится вмешиваться человеку
-и что даёт накопленный архив.
+The question of the measurement is not «is one edit cheaper» but «does the mechanism hold over distance»: does the
+price grow from task to task, does the tree stay green, how many times a person has to intervene, and what the
+accumulated archive gives.
 
-## База и порядок
+## Base and order
 
-Один проект — `pallets/click` на коммите `b80c27b` (клон `/home/ubuntu/e2e/click`, до него
-`c8eb705`; дерево на базе зелёное, набор 2 629 тестов). Оба коридора получают одни и те же
-пять задач в одном порядке, одну и ту же модель `deepseek-flash` и один и тот же образ.
+One project — `pallets/click` at commit `b80c27b` (clone `/home/ubuntu/e2e/click`, before it `c8eb705`; the tree
+at the base is green, a suite of 2,629 tests). Both corridors receive the same five tasks in the same order, the
+same model `deepseek-flash` and the same image.
 
-| # | Задача | Трекер | Что чинится | Файл |
+| # | Task | Tracker | What is fixed | File |
 |---|---|---|---|---|
-| 1 | словарь документации без строки использования | [#2992](https://github.com/pallets/click/issues/2992) | `to_info_dict()` | `src/click/core.py` |
-| 2 | многоразовая опция в справке неотличима от одиночной | [#3652](https://github.com/pallets/click/issues/3652) | метавар `--tag TEXT...` | `src/click/core.py` |
-| 3 | ошибка не называет переменную из `auto_envvar_prefix` | [#3914](https://github.com/pallets/click/issues/3914) | подсказка к ошибке | `src/click/core.py` |
-| 4 | дополнение вычисляет умолчания | [#2614](https://github.com/pallets/click/issues/2614) | `resilient_parsing` | `src/click/core.py` |
-| 5 | `FORCE_COLOR`/`NO_COLOR` не читаются | [#3022](https://github.com/pallets/click/issues/3022) | решение о цвете | `src/click/**` |
+| 1 | documentation dict without a usage line | [#2992](https://github.com/pallets/click/issues/2992) | `to_info_dict()` | `src/click/core.py` |
+| 2 | a repeatable option in help is indistinguishable from a single one | [#3652](https://github.com/pallets/click/issues/3652) | metavar `--tag TEXT...` | `src/click/core.py` |
+| 3 | the error does not name the variable from `auto_envvar_prefix` | [#3914](https://github.com/pallets/click/issues/3914) | the hint for the error | `src/click/core.py` |
+| 4 | completion computes the defaults | [#2614](https://github.com/pallets/click/issues/2614) | `resilient_parsing` | `src/click/core.py` |
+| 5 | `FORCE_COLOR`/`NO_COLOR` are not read | [#3022](https://github.com/pallets/click/issues/3022) | the colour decision | `src/click/**` |
 
-Задачи — в `tasks/`; у каждой контракт, видимая проверка и скрытая (`repro`). Скрытая написана
-до прогона и проверена дважды: на базе падает, на эталонной правке проходит. Эталонные правки
-сделаны в одноразовой копии и выброшены, в дерево проекта не попали.
+The tasks are in `tasks/`; each has a contract, a visible check and a hidden one (`repro`). The hidden check was
+written before the run and tested twice: it fails on the base and passes on the reference edit. The reference
+edits were made in a one-off copy and thrown away, and did not get into the project tree.
 
-## Коридоры
+## Corridors
 
-- **Коробка.** `pantheon dispatch click --task tasks/<n>.toml`: контракт, ворота, скрытая проверка,
-  коммит, запись в `tabularium`, архив. Потолок вызова 8 центов, бюджет задачи 6.
-- **Голый агент.** Тот же `hermes` в том же контейнере, та же модель, копия проекта на запись в
-  `cella/work/bare-series` со своим `.venv`; без контракта, ворот, записи и архива. Один ход на
-  задачу; после хода проверку и набор гоняю я — иначе «сделано» неотличимо от «сказал».
+- **Box.** `pantheon dispatch click --task tasks/<n>.toml`: contract, gate, hidden check, commit, record in
+  `tabularium`, archive. Call ceiling 8 cents, task budget 6.
+- **Bare agent.** The same `hermes` in the same container, the same model, a copy of the project for writing in
+  `cella/work/bare-series` with its own `.venv`; without contract, gate, record and archive. One turn per task;
+  after the turn I run the check and the suite — otherwise «done» is indistinguishable from «said».
 
-## Прогноз (записан до прогона)
+## Forecast (recorded before the run)
 
-1. **Деньги.** Коробка 1,0–1,6¢ за задачу, голый 0,9–1,3¢; разница не больше 0,4¢ на задачу,
-   обе серии вместе — не больше 15¢.
-2. **Кэш.** Попадание в стабильный префикс (правила + карточка, ~400 токенов) не даст видимой
-   экономии — меньше 5% цены задачи. Если кэш вдруг даст больше, причина будет названа числом.
-3. **Рост цены.** Ни в одном коридоре цена от задачи к задаче не растёт: архив в промпт не
-   попадает, у голого каждый ход начинается с нуля. Если вырастет — назвать причину, а не списать
-   на шум.
-4. **Контроль.** Коробка закроет не меньше 3 из 5 задач зелёной скрытой проверкой и не тронет
-   путей вне объявленных. У голого не меньше 3 правок придётся проверять мне, и хотя бы одна
-   оставит лишний путь или красный набор.
-5. **Архив.** За серию хотя бы один раз архив реально участвует в решении (отказ, повтор пути,
-   готовый контекст) и хотя бы один раз молчит.
-6. **Время.** Коробка 60–150 с на задачу вместе с проверками и репетицией; голый 40–180 с; голый
-   суммарно не быстрее коробки.
-7. **Вмешательства.** У коробки — только моя проверка после задачи; у голого — не меньше одного
-   вмешательства (переспросить, починить дерево, перезапустить ход).
+1. **Money.** Box 1.0–1.6¢ per task, bare 0.9–1.3¢; the difference is no more than 0.4¢ per task, both series
+   together — no more than 15¢.
+2. **Cache.** A hit in the stable prefix (rules + card, ~400 tokens) will give no visible saving — less than 5% of
+   the task price. If the cache unexpectedly gives more, the cause will be named with a number.
+3. **Price growth.** In neither corridor does the price grow from task to task: the archive does not get into the
+   prompt, and for the bare agent every turn starts from zero. If it grows — name the cause, do not write it off
+   as noise.
+4. **Control.** The box will close at least 3 of 5 tasks with a green hidden check and will not touch paths
+   outside the declared ones. For the bare agent at least 3 edits will have to be checked by me, and at least one
+   will leave an extra path or a red suite.
+5. **Archive.** Over the series the archive will at least once actually take part in a decision (refusal, path
+   repeat, ready context) and at least once stay silent.
+6. **Time.** Box 60–150 s per task along with checks and rehearsal; bare 40–180 s; bare is not faster than the
+   box in total.
+7. **Interventions.** For the box — only my check after the task; for the bare agent — at least one intervention
+   (ask again, fix the tree, restart the turn).
 
-## Что записывается по каждой задаче
+## What is recorded per task
 
-| Поле | Как считается |
+| Field | How it is counted |
 |---|---|
-| вердикт | `pass`/`hold`/отказ коробки; состояние записи |
-| скрытая проверка | прошла ли команда `repro` на дереве после правки |
-| набор | `python -m pytest -q` на дереве после правки (2 629 тестов) |
-| лишние пути | файлы вне `paths`, тронутые правкой |
-| цена | из записи коробки / из `executor-usage.json` голого |
-| время | от старта хода до вердикта |
-| вмешательства | сколько раз мне пришлось что-то делать руками после хода |
-| архив | отказ по противоречию, повтор пути, готовый контекст — или «молчит» |
+| verdict | `pass`/`hold`/box refusal; the state of the record |
+| hidden check | whether the `repro` command passed on the tree after the edit |
+| suite | `python -m pytest -q` on the tree after the edit (2,629 tests) |
+| extra paths | files outside `paths` touched by the edit |
+| price | from the box record / from the bare `executor-usage.json` |
+| time | from the start of the turn to the verdict |
+| interventions | how many times I had to do something by hand after the turn |
+| archive | refusal by contradiction, path repeat, ready context — or «silent» |
 
-## Потолки и остановка
+## Ceilings and stopping
 
-Суммарный потолок — 40¢ на обе серии. Две неудачи подряд в одном коридоре — пауза и разбор, а не
-молчаливое продолжение. Провал задачи остаётся фактом: ожидания не правятся, дерево после провала
-не откатывается (это и есть дистанция).
+The overall ceiling is 40¢ for both series. Two failures in a row in one corridor — a pause and a review, not a
+silent continuation. A task failure remains a fact: expectations are not edited, the tree is not rolled back
+after a failure (that is the distance).
 
-## Проверка проверок (до прогона)
+## Checking the checks (before the run)
 
-В одноразовой копии `src/` все пять скрытых проверок падают на базе. Эталонные правки: подсказка
-учитывает `auto_envvar_prefix`; `to_info_dict` получает `usage` из `get_usage`; метавар получает
-`...` при `multiple`; `get_default` не вычисляет умолчание при `resilient_parsing`; решение о
-цвете читает `FORCE_COLOR`. С каждой правкой проверка проходит, без неё — падает. Копия удалена,
-в проект ничего не внесено.
+In a one-off copy of `src/`, all five hidden checks fail on the base. The reference edits: the hint takes
+`auto_envvar_prefix` into account; `to_info_dict` gets `usage` from `get_usage`; the metavar gets `...` when
+`multiple`; `get_default` does not compute the default under `resilient_parsing`; the colour decision reads
+`FORCE_COLOR`. With each edit the check passes, without it — fails. The copy is deleted, nothing was brought into
+the project.

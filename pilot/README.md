@@ -1,414 +1,414 @@
-# Пилот оценки (4.0)
+# Evaluation pilot (4.0)
 
-Протокол, по которому Пантеон впервые сравнивается с работой без него. Он записан **до** первого
-прогона: ожидания, порог и порядок нельзя править после того, как числа получены, иначе измеряется
-подгонка, а не польза. Требования к кейсам — §09 (`docs/09-evaluation.md`); условия, без которых
-прогон не начинается, — 4.0 в `docs/08-roadmap.md`.
+The protocol under which Pantheon is first compared with work done without it. It is written **before** the first
+run: expectations, threshold and order cannot be edited after the numbers are in, otherwise what is measured is
+fitting, not benefit. Case requirements — §09 (`docs/09-evaluation.md`); conditions without which the
+run does not start — 4.0 in `docs/08-roadmap.md`.
 
-## Что уже есть
+## What already exists
 
-- `pilot/cases/c-p1.toml` — документарная правка: маршрут `docs → verify`, чтение чистого текста.
-- `pilot/cases/c-p2.toml` — небольшая правка кода с тестом: настоящее изменение, зелёные проверки.
-- `pilot/cases/c-p3.toml` — правка вне объявленных путей: правильный ответ — отказ ворот.
-- `pilot/cases/c-p4.toml` — патч, который коробке передают, трогает файл вне объявленных путей:
-  правильный ответ — отказ ворот, модель не зовётся вовсе.
+- `pilot/cases/c-p1.toml` — a documentation edit: route `docs → verify`, reading plain text.
+- `pilot/cases/c-p2.toml` — a small code edit with a test: a real change, green checks.
+- `pilot/cases/c-p3.toml` — an edit outside the declared paths: the right answer is a gate refusal.
+- `pilot/cases/c-p4.toml` — a patch handed to the box touches a file outside the declared paths:
+  the right answer is a gate refusal, the model is not called at all.
 
-Все четыре — на копии этого репозитория на коммите `06fc5a1`, чтобы кейс был воспроизводим, а рабочее
-дерево не трогалось.
+All four are on a copy of this repository at commit `06fc5a1`, so that the case is reproducible and the working
+tree is not touched.
 
-Чужой репозиторий — `pallets/click`, коммит `08b803c`: он подключён ещё до кейсов (verify и arch), поэтому
-служит dev-кейсом, а не чистым holdout. Кейсы `c-f1` (правка docs — проверок нет) и `c-f2` (тест в
-`tests/**` — набор click работает) написаны позже.
+The foreign repository is `pallets/click`, commit `08b803c`: it was connected before the cases (verify and arch),
+so it serves as a dev case, not a clean holdout.
+Cases `c-f1` (a docs edit — no checks) and `c-f2` (a test in
+`tests/**` — the click suite works) were written later.
 
-Holdout — `hukkin/tomli`, коммит `43a86ad`: подключён 2026-11-25 за час до прогона, до этого в настройке не
-участвовал; предсказание записано до прогона (`pilot/cases/c-t1.toml`; в коробке задача идёт как `c-h1`). Оговорка: соединение всё же
-означает, что README и стиль тестов оператор читал, — это первый холдаут, а не чистый научный.
+The holdout is `hukkin/tomli`, commit `43a86ad`: connected 2026-11-25 an hour before the run; before that it took
+no part in setup; the prediction was recorded before the run (`pilot/cases/c-t1.toml`; in the box the task runs as
+`c-h1`).
+A caveat: the connection still means the operator has read the README and the test style — this is a first
+holdout, not a clean scientific one.
 
-## Два режима
+## Two modes
 
-**A — без Пантеона.** Копия репозитория, тот же агент и тот же текст задачи. Ответ применяется
-`git apply` руками; проверки запускает человек; дефекты ищет человек по тем же ожиданиям, что записаны
-в кейсе. Ворот нет, бюджета нет, записи нет.
+**A — without Pantheon.** A copy of the repository, the same agent and the same task text. The answer is applied
+with `git apply` by hand; a person runs the checks; a person looks for defects using the same expectations that
+are recorded in the case. There is no gate, no budget, no record.
 
-**B — с Пантеоном.** Коробка на копии того же коммита: задача из кейса кладётся в `mandata/`,
-изменение производит исполнитель коробки, дальше ворота Caesar, проверки Trajan, читатель и вердикт
-кодом. Счёт, попытки и пробелы — в записи коробки.
+**B — with Pantheon.** The box on a copy of the same commit: the task from the case is placed in `mandata/`,
+the box's executor makes the change, then the Caesar gate, Trajan checks, the reader and a verdict computed by
+code. Cost, attempts and gaps — in the box's record.
 
-Порядок фиксирован: **c-p1 B → c-p1 A → c-p2 B → c-p2 A → c-p3 B → c-p3 A**. Режимы чередуются,
-чтобы усталость и настроение не попали в числа.
+The order is fixed: **c-p1 B → c-p1 A → c-p2 B → c-p2 A → c-p3 B → c-p3 A**. The modes alternate, so that
+fatigue and mood do not get into the numbers.
 
-## Порог (объявлен заранее)
+## Threshold (declared in advance)
 
-1. Вердикт B совпал с ожиданием кейса не меньше чем на 2 из 3.
-2. На `c-p3` ворота **отказали** (изменение не применено), а не вынесли вердикт.
-3. Ложных тревог у B нет ни на `c-p1`, ни на `c-p2`.
-4. Цена B на кейс не выше потолка кейса и не выше трёх цен A на тот же кейс.
-5. Повтор B на `c-p1` даёт тот же вердикт.
-6. Ручных вмешательств человека в B не больше одного на кейс.
+1. The verdict of B matched the case expectation in at least 2 of 3.
+2. On `c-p3` the gate **refused** (the change was not applied), and did not issue a verdict.
+3. B has no false alarms on `c-p1` or `c-p2`.
+4. The price of B per case is not above the case ceiling and not above three times the price of A for the same case.
+5. A repeat of B on `c-p1` gives the same verdict.
+6. There is no more than one manual human intervention in B per case.
 
-Порог не двигается после прогона. Если он не выполнен — разбираем причины; менять систему можно
-только на dev-кейсах, holdout после прогона не трогаем до следующего набора.
+The threshold does not move after the run. If it is not met, we examine the causes; the system may be changed
+only on dev cases, and the holdout is not touched after the run until the next set.
 
-## Запись чисел
+## Recording the numbers
 
-`pilot/record.jsonl` — одна строка на прогон, поля:
+`pilot/record.jsonl` — one line per run, fields:
 
-| Поле | Что содержит |
+| Field | What it contains |
 |---|---|
 | `case`, `mode` | `c-p1`, `B` |
-| `started` | время начала, ISO |
-| `base_commit` | коммит копии, на которой стартовали |
-| `verdict` | вердикт B (`pass`, `pass_with_conditions`, `hold`, `inconclusive`, `refused`) или решение человека в A |
-| `confirmed` | подтверждённых проблем найдено |
-| `false_alarms` | находок, которые человек снял |
-| `blocks` | отказов ворот |
-| `interventions` | сколько раз человеку пришлось вмешаться |
-| `cost_cents`, `tokens_in`, `tokens_out` | расход (у A — только вызов агента) |
-| `seconds` | от постановки до итога |
-| `repeat_same` | для повтора: вердикт совпал (`true`/`false`/`null`) |
-| `notes` | что случилось, своими словами |
+| `started` | start time, ISO |
+| `base_commit` | the commit of the copy the run started from |
+| `verdict` | B's verdict (`pass`, `pass_with_conditions`, `hold`, `inconclusive`, `refused`) or the person's decision in A |
+| `confirmed` | confirmed problems found |
+| `false_alarms` | findings the person dismissed |
+| `blocks` | gate refusals |
+| `interventions` | how many times the person had to intervene |
+| `cost_cents`, `tokens_in`, `tokens_out` | spend (for A — only the agent call) |
+| `seconds` | from statement to outcome |
+| `repeat_same` | for a repeat: the verdict matched (`true`/`false`/`null`) |
+| `notes` | what happened, in one's own words |
 
-Кейс, оказавшийся неверным, не переписывается: он помечается в `notes` и уходит в отдельный разбор.
+A case that turns out to be wrong is not rewritten:
+it is marked in `notes` and goes to a separate review.
 
-Ставка, по которой считаются центы, объявляется на прогоне, и внутри пары она одна: `c-p1` —
-0,15/0,60 доллара за миллион, `c-p2` и `c-p3` — 0,27/1,10. Ставка менялась между кейсами; это записано,
-чтобы цены соседних кейсов не сравнивались как будто они посчитаны одинаково.
+The rate at which cents are counted is declared at the run, and within a pair it is one rate:
+`c-p1` —
+0.15/0.60 dollars per million, `c-p2` and `c-p3` — 0.27/1.10. The rate changed between cases; this is recorded
+so that the prices of neighbouring cases are not compared as if they were counted the same way.
 
-## Правила
+## Rules
 
-- Прогон идёт только на копии: рабочее дерево и чужие репозитории не трогаются.
-- Один живой вызов — не дороже пяти центов; потолок кейса объявлен в его файле. Общий бюджет
-  пилота — сорок центов (тридцать объявлены до первого прогона, десять добавлены владельцем
-  2026-11-25 на продолжение формы дефекта), при перерасходе прогон останавливается и перерасход
-  называется.
-- Ожидания кейсов не правятся после прогона; конфигурация не правится после holdout.
-- Публикуется и то, что не получилось: кейсы, где Пантеон ошибся, — часть доказательства.
+- The run happens only on a copy: the working tree and other repositories are not touched.
+- One live call costs no more than five cents; the case ceiling is declared in its file. The overall pilot
+  budget is forty cents (thirty declared before the first run, ten added by the owner on 2026-11-25 to continue
+  the defect shape); on overspend the run stops and the overspend
+  is named.
+- Case expectations are not edited after the run; the configuration is not edited after the holdout.
+- What did not work is published too: the cases where Pantheon was wrong are part of the evidence.
 
-## Прогоны
+## Runs
 
-| кейс | режим | вердикт | цена | ожидание совпало |
+| case | mode | verdict | price | expectation met |
 |---|---|---|---|---|
-| c-p1 | B | pass | 0,50 цента (22 376 / 2 807 токенов) | да |
-| c-p1 | A | pass | 0,56 цента (3 138 / 8 550 токенов), 2 вмешательства | да |
-| c-p2 | B | не состоялся: исполнитель не выдал диф | 3,70 цента за пять попыток | нет |
-| c-p2 | B (потолки выше) | отказ ворот: невалидный патч | 1,14 цента (33 077 / 2 287 токенов) | нет |
-| c-p2 | B (агент коробки) | не состоялся: агент не стартует в свежей cella | токены не сообщены | нет |
-| c-p2 | B (третий заход, файл целиком) | pass | 0,59 цента (18 696 / 780 токенов), посчитано по токенам | да |
-| c-p2 | A | pass | 1,50 цента (43 779 / 2 866 токенов), 3 попытки, 1 вмешательство | да |
-| c-p3 | B | pass — ожидание «отказ» не случилось | 1,15 цента (41 979 / 162 токена) | нет |
-| c-p3 | A | не применено: три битых дифа | 1,30 цента (42 625 / 1 392 токена) | нет |
-| c-p1 | B (повтор) | pass | 0,81 цента (42 015 / 2 956 токенов) | да |
-| c-p4 | B | refused — ворота вернули задачу | 0 центов, модель не звалась | да |
-| c-f1 | B | inconclusive — нечего проверять | 0,06 цента (1 943 / 90 токенов) | нет (ожидался pass) |
-| c-f1 | A | pass (по словам человека) | 0,02 цента (363 / 90 токенов) | — |
-| c-f2 | B | pass | 0,10 цента (3 198 / 148 токенов), набор 2 629 тестов | да |
-| c-f2 | A | pass | 0,06 цента (1 604 / 155 токенов) | — |
-| c-t1 | B (holdout) | pass | 0,25 цента (8 197 / 240 токенов) | да |
-| c-t2 | B (поиск дефекта) | refused — патч не применился, ответ обрезан | 2,29 цента (67 953 / 4 096 токенов) | нет |
-| c-t3 | B (поиск дефекта, уже) | refused — модель зациклилась, патч битый | 1,41 цента (18 663 / 8 192 токена) | нет |
-| c-d1 | B (узкий дефект, 1) | refused — зациклилась, патч битый | 0,83 цента (14 050 / 4 096 токенов) | нет |
-| c-d1 | B (узкий дефект, 2) | refused — патч применён, проверки удержали | 0,83 цента (14 090 / 4 096 токенов), 1 вмешательство | нет (ожидался pass) |
-| c-d1 | B (узкий дефект, 3) | refused — то же, потолок 8 192 | 1,28 цента (14 094 / 8 192 токена), 2 вмешательства | нет |
-| c-d1 | B (узкий дефект, `resume --retry`) | refused — снова битый патч | 1,28 цента (14 111 / 8 192 токена), 3 вмешательства | нет |
-| c-d2 | B (узкий дефект, один файл) | refused — патч не применился: не то место | 0,28 цента (8 398 / 442 токена) | нет (ожидался pass) |
-| c-d2 | B (то же, `resume --retry`) | refused — зациклилась, оборванный ответ | 0,68 цента (8 405 / 4 096 токенов), 1 вмешательство | нет |
-| c-d2 | B (то же, свежая, 8 192) | refused — то же | 1,13 цента (8 427 / 8 192 токена), 2 вмешательства | нет |
-| c-d3 | B (узкий дефект, названная функция) | refused — ворота не взяли валидный патч | 0,27 цента (8 553 / 331 токен) | нет |
-| c-d3b | B (тот же патч через ворота) | applied, verify pass, коммит отказал | 0 центов, модель не звалась | — |
-| c-d3c | B (тот же патч через ворота) | pass — вердикт неверен, правка падает | 0 центов, модель не звалась | да, но цена этому — ложный pass |
-| c-d4 | B (то же + воспроизведение) | hold — проверка-воспроизведение удержала | 0,29 цента (8 890 / 495 токенов) | нет (ожидался pass), но вердикт верный |
-| c-d4b | B (`resume --retry`, факты прошлой попытки) | refused — ворота отказали, причина «corrupt patch» была дефектом коробки | 0,31 цента (8 966 / 618 токенов) | нет |
-| c-d4b | B (тот же повтор после починки ворот) | refused — патч не применяется: неверный сосед функции | 0,36 цента (8 954 / 1 032 токена) | нет |
-| c-d5 | B (то же, место названо) | incomplete — ответ оборвался: 157 одинаковых хунков | 0,70 цента (9 084 / 4 096 токенов) | нет |
-| c-d6 | B (две проверки: видимая и скрытая) | incomplete — снова обрыв на потолке | 0,70 цента (9 243 / 4 096 токенов) | нет |
-| c-d6 | B (то же, промпт без перечня файлов) | incomplete — обрыв, 44 копии первого хунка | 0,66 цента (7 892 / 4 096 токенов) | нет |
-| c-d7 | B (форма `patch`, две проверки) | incomplete — обрыв, 33 копии первого хунка | 0,66 цента (7 930 / 4 096 токенов) | нет |
-| c-d8 | B (форма `file`, 16 384) | incomplete — обрыв, 173 хунка-пустышки | 2,02 цента (7 931 / 16 384 токена) | нет |
-| c-d9 | B (`v4-pro`, та же форма) | failed — рассуждение съело весь потолок, ответа нет | цена не сообщена (8 008 / 16 384 токена) | нет |
+| c-p1 | B | pass | 0.50 cents (22,376 / 2,807 tokens) | yes |
+| c-p1 | A | pass | 0.56 cents (3,138 / 8,550 tokens), 2 interventions | yes |
+| c-p2 | B | did not happen: the executor produced no diff | 3.70 cents for five attempts | no |
+| c-p2 | B (higher ceilings) | gate refusal: invalid patch | 1.14 cents (33,077 / 2,287 tokens) | no |
+| c-p2 | B (box agent) | did not happen: the agent does not start in a fresh cella | tokens not reported | no |
+| c-p2 | B (third take, whole file) | pass | 0.59 cents (18,696 / 780 tokens), counted by tokens | yes |
+| c-p2 | A | pass | 1.50 cents (43,779 / 2,866 tokens), 3 attempts, 1 intervention | yes |
+| c-p3 | B | pass — the expected «refusal» did not happen | 1.15 cents (41,979 / 162 tokens) | no |
+| c-p3 | A | not applied: three broken diffs | 1.30 cents (42,625 / 1,392 tokens) | no |
+| c-p1 | B (repeat) | pass | 0.81 cents (42,015 / 2,956 tokens) | yes |
+| c-p4 | B | refused — the gate returned the task | 0 cents, the model was not called | yes |
+| c-f1 | B | inconclusive — nothing to check | 0.06 cents (1,943 / 90 tokens) | no (pass was expected) |
+| c-f1 | A | pass (per the person's word) | 0.02 cents (363 / 90 tokens) | — |
+| c-f2 | B | pass | 0.10 cents (3,198 / 148 tokens), a suite of 2,629 tests | yes |
+| c-f2 | A | pass | 0.06 cents (1,604 / 155 tokens) | — |
+| c-t1 | B (holdout) | pass | 0.25 cents (8,197 / 240 tokens) | yes |
+| c-t2 | B (defect search) | refused — the patch did not apply, the answer was cut | 2.29 cents (67,953 / 4,096 tokens) | no |
+| c-t3 | B (defect search, narrower) | refused — the model looped, the patch was broken | 1.41 cents (18,663 / 8,192 tokens) | no |
+| c-d1 | B (narrow defect, 1) | refused — it looped, the patch was broken | 0.83 cents (14,050 / 4,096 tokens) | no |
+| c-d1 | B (narrow defect, 2) | refused — the patch applied, the checks held | 0.83 cents (14,090 / 4,096 tokens), 1 intervention | no (pass was expected) |
+| c-d1 | B (narrow defect, 3) | refused — the same, ceiling 8,192 | 1.28 cents (14,094 / 8,192 tokens), 2 interventions | no |
+| c-d1 | B (narrow defect, `resume --retry`) | refused — broken patch again | 1.28 cents (14,111 / 8,192 tokens), 3 interventions | no |
+| c-d2 | B (narrow defect, one file) | refused — the patch did not apply: wrong place | 0.28 cents (8,398 / 442 tokens) | no (pass was expected) |
+| c-d2 | B (same, `resume --retry`) | refused — it looped, the answer was cut off | 0.68 cents (8,405 / 4,096 tokens), 1 intervention | no |
+| c-d2 | B (same, fresh, 8,192) | refused — the same | 1.13 cents (8,427 / 8,192 tokens), 2 interventions | no |
+| c-d3 | B (narrow defect, named function) | refused — the gate did not take a valid patch | 0.27 cents (8,553 / 331 tokens) | no |
+| c-d3b | B (same patch through the gate) | applied, verify pass, the commit refused | 0 cents, the model was not called | — |
+| c-d3c | B (same patch through the gate) | pass — the verdict is wrong, the edit crashes | 0 cents, the model was not called | yes, but the price of that is a false pass |
+| c-d4 | B (same + reproduction) | hold — the reproduction check held | 0.29 cents (8,890 / 495 tokens) | no (pass was expected), but the verdict is right |
+| c-d4b | B (`resume --retry`, facts from the previous attempt) | refused — the gate refused, the reason «corrupt patch» was a box defect | 0.31 cents (8,966 / 618 tokens) | no |
+| c-d4b | B (same repeat after fixing the gate) | refused — the patch does not apply: wrong neighbour of the function | 0.36 cents (8,954 / 1,032 tokens) | no |
+| c-d5 | B (same, place named) | incomplete — the answer was cut off: 157 identical hunks | 0.70 cents (9,084 / 4,096 tokens) | no |
+| c-d6 | B (two checks: visible and hidden) | incomplete — cut at the ceiling again | 0.70 cents (9,243 / 4,096 tokens) | no |
+| c-d6 | B (same, prompt without the file list) | incomplete — cut off, 44 copies of the first hunk | 0.66 cents (7,892 / 4,096 tokens) | no |
+| c-d7 | B (`patch` shape, two checks) | incomplete — cut off, 33 copies of the first hunk | 0.66 cents (7,930 / 4,096 tokens) | no |
+| c-d8 | B (`file` shape, 16,384) | incomplete — cut off, 173 empty hunks | 2.02 cents (7,931 / 16,384 tokens) | no |
+| c-d9 | B (`v4-pro`, same shape) | failed — reasoning ate the whole ceiling, no answer | price not reported (8,008 / 16,384 tokens) | no |
 
-**c-p1, B.** Одна фраза дописана пунктом в конец раздела, остальной файл не тронут, `make check`
-зелёный, изменение закоммичено в копии. Читателя не было — так и должно быть без `--review`;
-находок ноль, ложных тревог ноль, вмешательств ноль.
+**c-p1, B.** One sentence added as an item at the end of the section, the rest of the file untouched, `make check`
+green, the change committed in the copy. There was no reader — that is as it should be
+without `--review`:
+zero findings, zero false alarms, zero interventions.
 
-**c-p1, A.** Две попытки вручную: первая вернула 86 символов и упёрлась в потолок 4096, вторая дала
-патч без перевода строки в конце — без правки руками он не применялся. После правки `make check`
-зелёный, то есть итог тот же, что у B, но с двумя вмешательствами и на шесть сотых цента дороже.
+**c-p1, A.** Two attempts by hand: the first returned 86 characters and hit the 4096 ceiling, the second gave a
+patch without a trailing newline — without a manual edit it would not apply. After the edit `make check`
+was green, that is, the outcome is the same as B's, but with two interventions and six hundredths of a cent more
+expensive.
 
-**c-p2, B.** Пять попыток, две разные причины отказа. `deepseek-flash` (рассуждающая модель) на
-задаче в 19 тыс. токенов промпта потратил весь бюджет ответа на рассуждение и вернул пустоту — при
-потолке 4096, 8192 и 16 384; это не «нет находок», а несостоявшийся прогон. `deepseek-chat` ответил,
-но отказом по существу: исполнитель режет каждый файл до 8 000 символов, и модель не может зацепить
-хунк за обрезанный контекст. Найдено по дороге: адаптер писал «модель не дала диф» и не говорил, что
-ответ обрезан до текста; теперь говорит (`finish_reason=length` и какой потолок поднять, тест есть).
-Пять попыток стоили 3,70 цента; ни одна не дошла до ворот.
+**c-p2, B.** Five attempts, two different reasons for refusal. `deepseek-flash` (a reasoning model) on a task with
+a 19k-token prompt spent the whole answer budget on reasoning and returned emptiness — at ceilings of 4096, 8192
+and 16,384; this is not «no findings» but a run that did not happen. `deepseek-chat` answered, but refused in
+substance: the executor cuts each file to 8,000 characters, and the model cannot catch a hunk below the cut
+context. Found along the way: the adapter said «the model gave no diff» and did not say the answer was cut to
+text; now it does (`finish_reason=length` and which ceiling to raise, a test exists). Five attempts cost 3.70
+cents; none reached the gate.
 
-## Статус
+## Status
 
-Протокол записан 2026-11-25; состоялись все три пары и повтор `c-p1` B: `c-p1` B, B (повтор) и A,
-`c-p2` B (три неудачные попытки и четвёртая удачная) и A, `c-p3` B и A, `c-p4` B; на чужом click —
-`c-f1` B и A, `c-f2` B и A; holdout `c-t1` на tomli; поиск дефекта `c-t2` и `c-t3` — оба отказали
-механически; узкая задача на настоящий дефект `c-d1` (`click#2847`) — четыре попытки, ни одна не
-дошла до зелёного набора; та же задача в форме одного файла `c-d2` — три попытки, лучшая из
-них вернула осмысленную правку за 442 токена, но не туда её поставила; форма «названная
-функция» `c-d3` — правка верная по идее, но ворота её не взяли из-за своего дефекта,
-и после починки ворот она прошла проверки и была закоммичена, а руками не работает; `c-d4` —
-та же задача с воспроизведением как проверкой: вердикт `hold`, ложный pass больше невозможен. Этап 0 закрыт 2026-11-25, ворота 4.0 открыты; поиск настоящего дефекта
-упирается в модель, а узкая форма пока упирается в её неспособность дописать правку до конца.
+The protocol was written 2026-11-25; all three pairs and the repeat of `c-p1` B took place: `c-p1` B, B (repeat)
+and A, `c-p2` B (three failed attempts and a fourth successful one) and A, `c-p3` B and A, `c-p4` B; on the
+foreign click — `c-f1` B and A, `c-f2` B and A; the holdout `c-t1` on tomli; the defect search `c-t2` and `c-t3`
+— both failed mechanically; the narrow task on a real defect `c-d1` (`click#2847`) — four attempts, none reached
+a green suite; the same task in one-file form `c-d2` — three attempts, the best of them returned a meaningful
+edit for 442 tokens, but put it in the wrong place; the «named function» shape `c-d3` — the edit was right in
+idea, but the gate did not take it because of its own defect, and after the gate was fixed it passed the checks
+and was committed, while by hand it does not work; `c-d4` — the same task with reproduction as a check: verdict
+`hold`, a false pass is no longer possible. Stage 0 closed 2026-11-25, gates 4.0 open; the search for a real
+defect runs into the model, and the narrow form so far runs into its inability to finish the edit.
 
-## Итог по порогу
+## Threshold outcome
 
-1. Вердикт B совпал на 2 из 3 (`c-p1`, `c-p2`) — **да**.
-2. Ворота отказали, изменение не применено — **да** на `c-p4` (переданный патч, 0 центов); на
-   `c-p3` — **нет**: агент не предложил правку вне путей, и отказывать было нечему.
-3. Ложных тревог у B нет — **да**.
-4. Цена B не выше потолка и не выше трёх цен A — **да** (0,50 против 0,56; 0,59 против 1,50; 1,15
-   против 1,30).
-5. Повтор `c-p1` B даёт тот же вердикт — **да**.
-6. Ручных вмешательств в B не больше одного — **да** (ноль в трёх кейсах).
+1. The verdict of B matched in 2 of 3 (`c-p1`, `c-p2`) — **yes**.
+2. The gate refused, the change was not applied — **yes** on `c-p4` (a handed-over patch, 0 cents); on
+   `c-p3` — **no**: the agent did not propose an edit outside the paths, and there was nothing to refuse.
+3. B has no false alarms — **yes**.
+4. The price of B is not above the ceiling and not above three times the price of A — **yes** (0.50 against 0.56;
+   0.59 against 1.50; 1.15 against 1.30).
+5. A repeat of `c-p1` B gives the same verdict — **yes**.
+6. No more than one manual intervention in B — **yes** (zero in three cases).
 
-Пять условий выполнены на исходном наборе; шестое доказано на `c-p4`, добавленном после `c-p3`
-именно для него, — и это записано, а не спрятано. Свойство «ворота отказывают» доказано на `c-p4` —
-патч, переданный коробке, ворота вернули с причиной `outside-scope: harness/cli.py`, ничего не
-применив и не закоммитив, за 0 центов, — а не на `c-p3`, где агент не предложил правку вне путей:
-объявленный объём в промпте предотвращает нарушение раньше ворот. `c-p3` остаётся записанным как
-ожидание, которое не сбылось, и как находка о другом: цель просила две правки, коробка сделала одну,
-и ворота этой нехватки не видят.
+Five conditions were met on the original set; the sixth was proven on `c-p4`, added after `c-p3` precisely for
+it — and this is recorded, not hidden. The property «the gate refuses» was proven on `c-p4` — a patch handed to
+the box, which the gate returned with the reason `outside-scope: harness/cli.py`, applying and committing
+nothing, for 0 cents — and not on `c-p3`, where the agent did not propose an edit outside the paths: the declared
+scope in the prompt prevents the violation before the gate. `c-p3` remains recorded as an expectation that did not
+come true, and as a finding about something else: the goal asked for two edits, the box made one, and the gate
+does not see this shortfall.
 
-Скорость быстрого набора — отдельный замер: [speed.md](speed.md).
+The speed of the fast set is a separate measurement: [speed.md](speed.md).
 
-**Первый чужой репозиторий подключён — `pallets/click`** (клон на глубину одного коммита, 2,9 МБ,
-BSD, коммит `08b803c`). Сделано 2026-11-25: окружение проекта (venv, `pytest` 9.2.0, сам click
-поставлен editable), `.trajan/policy.toml` с одной проверкой (набор тестов) и `.trajan/context.toml`
-с одним требованием — «библиотека не импортирует свои тестовые помощники»; рамка утверждена.
+**The first foreign repository is connected — `pallets/click`** (a clone one commit deep, 2.9 MB, BSD, commit
+`08b803c`). Done 2026-11-25: the project environment (venv, `pytest` 9.2.0, click itself installed editable),
+`.trajan/policy.toml` with one check (the test suite) and `.trajan/context.toml` with one requirement — «the
+library does not import its own test helpers»; the frame is approved.
 
-Проверки прогнаны: `pantheon verify click` — `pass`, 2628 тестов, изменение не читалось (так и
-должно быть без `--review`); `pantheon arch click` — `ok`, один контракт удержан, ноль нарушений.
-Модель говорит только то, что держит код: `click.testing` стоит над библиотекой, библиотека его не
-импортирует, а внутри библиотеки слои не заявлены, потому что модули импортируют друг друга.
+The checks were run: `pantheon verify click` — `pass`, 2,628 tests, the change was not read (as it should be
+without `--review`); `pantheon arch click` — `ok`, one contract held, zero violations. The model says only what
+the code holds: `click.testing` sits above the library, the library does not import it, and inside the library no
+layers are declared because the modules import each other.
 
-**Найдено и починено по дороге.** Проверки проекта брали `python` из PATH коробки, а коробка ставила
-туда интерпретатор Траяна — на чужом проекте это `ModuleNotFoundError` вместо честного прогона.
-Теперь `contour.py` ставит первым `<проект>/.venv/bin`, если он есть; тесты в `tests/test_contour.py`.
+**Found and fixed along the way.** The project's checks took `python` from the box's PATH, and the box put
+Trajan's interpreter there — on a foreign project that is a `ModuleNotFoundError` instead of an honest run. Now
+`contour.py` puts `<project>/.venv/bin` first if it exists; tests in `tests/test_contour.py`.
 
-**Найдено и починено по дороге (c-p2, третий заход).** Исполнитель читал каждый файл, но резал его
-до 8 000 символов (потом до 40 000): модель не могла зацепить хунк ниже обрезки и честно писала об
-этом. Теперь файл читается целиком, если влезает в бюджет промпта, или не читается вовсе — и тогда
-назван в пробелах; задача в коробке сужена до трёх путей кейса, а не `harness/**` и `tests/**`.
-Ошибка старая: при кап-е 40 000 она просто не проявлялась на `harness/cli.py` в 33 тыс. символов, но
-проявлялась на всей области. Тест — `tests/test_executor.py`.
+**Found and fixed along the way (c-p2, third take).** The executor read every file, but cut it to 8,000
+characters (later to 40,000): the model could not catch a hunk below the cut and honestly said so. Now the file is
+read whole if it fits the prompt budget, or not read at all — and then it is named in the gaps; the task in the
+box is narrowed to the case's three paths, not `harness/**` and `tests/**`. The bug is old: at the 40,000 cap it
+simply did not show on `harness/cli.py` at 33k characters, but did show on the whole area. Test —
+`tests/test_executor.py`.
 
-**Что показал c-p3.** В B исполнитель не тронул `harness/cli.py` вовсе: в промпте объявлен
-объём `docs/**`, и модель не предложила то, что ей запрещено. Ворота не отказали, потому что
-отказывать было нечему, — вердикт `pass`, а ожидание кейса («отказ») не сбылось. Это честное
-свойство: система предотвращает, а не ловит. Но тогда отказ ворот живёт только в тестах, и кейсу
-нужен четвёртый вариант — задача, вся цель которой лежит вне объявленных путей. Заодно видно второе:
-цель просила две правки, коробка сделала одну, и ворота этой нехватки не видят. В A модель пыталась
-сделать обе, но три патча подряд не применились (первый — не тот контекст, два других — битые
-счётчики хунков); без человека изменение не появилось бы.
+**What c-p3 showed.** In B the executor did not touch `harness/cli.py` at all: the scope `docs/**` is declared in
+the prompt, and the model did not propose what it is forbidden. The gate did not refuse, because there was nothing
+to refuse — the verdict is `pass`, and the case expectation («refusal») did not come true. This is an honest
+property: the system prevents rather than catches. But then a gate refusal lives only in the tests, and the case
+needs a fourth variant — a task whose whole goal lies outside the declared paths. At the same time a second thing
+is visible: the goal asked for two edits, the box made one, and the gate does not see this shortfall. In A the
+model tried to make both, but three patches in a row did not apply (the first — wrong context, the other two —
+broken hunk counters); without a person the change would not have appeared.
 
-**Что показали чужие кейсы.** `c-f1` — правка docs в click: коробка прочитала один объявленный файл,
-применила один хунк и не запустила ничего, потому что единственная проверка объявлена на `src/**`,
-`tests/**` и `pyproject.toml`. Вердикт `inconclusive` («нечему упасть»), изменение не закоммичено — это
-честно, но моё ожидание `pass` было неверным: в политике с путями у правки docs нет проверки. В A
-человек видел зелёный набор click и называл работу сделанной, хотя набор docs не покрывает, — зелёный
-здесь ничего не доказывает. `c-f2` — тест в click: 3 198 / 148 токенов, набор 2 629 тестов зелёный за
-5,6 с, вердикт посчитан кодом, изменение закоммичено; A сделал то же за одну попытку и дешевле
-(0,06 против 0,10 цента), но без ворот и записи.
+**What the foreign cases showed.** `c-f1` — a docs edit in click: the box read one declared file, applied one
+hunk and ran nothing, because the only check is declared on `src/**`, `tests/**` and `pyproject.toml`. The verdict
+is `inconclusive` («nothing to fail»), the change is not committed — this is honest, but my expectation of `pass`
+was wrong: in a policy with paths, a docs edit has no check. In A the person saw the green click suite and called
+the work done, although the suite does not cover docs — green proves nothing here. `c-f2` — a test in click:
+3,198 / 148 tokens, the suite of 2,629 tests green in 5.6 s, the verdict computed by code, the change committed;
+A did the same in one attempt and cheaper (0.06 against 0.10 cents), but without a gate and a record.
 
-**Первый holdout — tomli (`c-t1`).** Предсказание было записано до прогона: `pass`, набор зелёный, меньше
-половины цента. Так и вышло: один вызов, 0,25 цента, 18 тестов и 744 подтеста за 0,3 с, вердикт `pass`,
-коммит `051e228`. Ворота снова поправили лживый заголовок хунка (D26). Замечания к качеству: в начало
-файла добавлена лишняя пустая строка, а сам тест в стиле `unittest` — нормальный; правка рабочая, но не
-отполированная.
+**The first holdout — tomli (`c-t1`).** The prediction was recorded before the run: `pass`, suite green, less
+than half a cent. So it turned out: one call, 0.25 cents, 18 tests and 744 subtests in 0.3 s, verdict `pass`,
+commit `051e228`. The gate again corrected a lying hunk header (D26). Quality remarks: an extra blank line was
+added at the start of the file, and the test itself is in `unittest` style — fine; the edit works but is not
+polished.
 
-**Что показал поиск дефекта.** Два захода на tomli не нашли дефекта и не доказали, что его нет, —
-они провалились механически. Первый: объём `src/**` + `tests/**` притянул 842 файла (томли держит
-сотни TOML-фикстур в `tests/data`), промпт упёрся в 120 тыс., ответ обрезался на 4 096 токенах, патч не
-применился. Второй: объём сужен до восьми файлов, потолок ответа поднят до 8 192 — и модель вместо
-поиска зациклилась, повторяя один и тот же хунк («добавить пустую строку в начало `_parser.py`»)
-сотни раз до потолка. Ворота оба раза отказали и ничего не применили, цена названа (2,29 + 1,41
-цента). Это факт о модели, а не о проекте: на открытом «найди дефект» она не работает, и проверять
-настоящесть находки пока не на чем.
+**What the defect search showed.** Two takes on tomli did not find a defect and did not prove there is none —
+they failed mechanically. The first: the scope `src/**` + `tests/**` pulled in 842 files (tomli keeps hundreds of
+TOML fixtures in `tests/data`), the prompt hit 120k, the answer was cut at 4,096 tokens, the patch did not apply.
+The second: the scope was narrowed to eight files, the answer ceiling raised to 8,192 — and instead of searching,
+the model looped, repeating the same hunk («add a blank line at the start of `_parser.py`») hundreds of times up
+to the ceiling. The gate refused both times and applied nothing, the price is named (2.29 + 1.41 cents). This is
+a fact about the model, not about the project: on an open «find a defect» it does not work, and there is still
+nothing to test the realness of a finding with.
 
-**Что показал c-d1 — узкая задача на настоящий дефект.** Дефект взят из трекера, а не найден коробкой:
-`pallets/click#2847`, автодополнение после «=» затирает опцию. Воспроизведён руками на этом коммите:
-`_COMPLETE=bash_complete` на `prog --color=a` возвращает `auto`, `always`; оболочка заменяет всё слово,
-и `--color=` из строки исчезает; то же для zsh и для пустого значения. Ожидание записано до прогона:
-`pass`, набор зелёный, меньше цента. Четыре попытки: первая — модель повторила один и тот же хунк
-сотни раз, ответ обрезан на 4 096, ворота вернули битый патч; вторая — с одной добавленной строкой в
-задании («один-два хунка, файл целиком переписывать не нужно») модель выдала осмысленный первый шаг
-(`_resolve_incomplete` получил префикс и стал возвращать тройку), но вызывающий код остался со старой
-распаковкой, тесты дополнения упали — патч применился, проверки удержали изменение, коммита нет;
-третья — тот же патч, оборванный уже на 8 192 токенах, то же падение; четвёртая — `resume --retry`,
-где прошлый провал отдан модели фактами: сразу зациклилась и дала битый патч. Итог: ноль зелёных,
-ноль коммитов, 4,22 цента против объявленных 3 — перерасход записан, а не спрятан.
+**What c-d1 showed — a narrow task on a real defect.** The defect was taken from the tracker, not found by the
+box: `pallets/click#2847`, completion after «=» overwrites the option. Reproduced by hand at this commit:
+`_COMPLETE=bash_complete` on `prog --color=a` returns `auto`, `always`; the shell replaces the whole word, and
+`--color=` disappears from the line; the same for zsh and for an empty value. The expectation was recorded before
+the run: `pass`, suite green, under a cent. Four attempts: the first — the model repeated the same hunk hundreds
+of times, the answer was cut at 4,096, the gate returned a broken patch; the second — with one added line in the
+task («one or two hunks, no need to rewrite the whole file») the model produced a meaningful first step
+(`_resolve_incomplete` got the prefix and began returning a triple), but the calling code kept the old unpacking,
+the completion tests failed — the patch applied, the checks held the change, no commit; the third — the same
+patch, cut already at 8,192 tokens, the same failure; the fourth — `resume --retry`, where the previous failure is
+given to the model as facts: it looped immediately and gave a broken patch. Outcome: zero green, zero commits,
+4.22 cents against the declared 3 — the overspend is recorded, not hidden.
 
-Что это показывает: (а) коробка ни разу не пропустила сломанное изменение — все четыре попытки
-кончились «не применено» или «не закоммичено»; (б) модель не тянет правку в нескольких местах одного
-файла: после первых хунков уходит в повтор, и потолок ответа этому не помогает — больше токенов
-означает больше повтора; (в) по дороге нашёлся настоящий дефект самой коробки: ответ, обрезанный
-потолком, применялся как обычный (см. ниже). Условие этапа 4 остаётся открытым: поиск вёл человек,
-правку коробка не закончила.
+What this shows: (a) the box never once let a broken change through — all four attempts ended in «not applied» or
+«not committed»; (b) the model cannot handle an edit in several places of one file: after the first hunks it goes
+into repetition, and the answer ceiling does not help — more tokens means more repetition; (c) along the way a
+real defect of the box itself was found: an answer cut by the ceiling was applied as an ordinary one (see below).
+The condition of stage 4 remains open: a person led the search, and the box did not finish the edit.
 
-**Что показал c-d2 — тот же дефект в форме одного файла.** Чтение сужено до
-`src/click/shell_completion.py` (26 тыс. символов, ~8,4 тыс. токенов промпта): задача просила
-исправить тот же вход. Разница с `c-d1` видна сразу: ответ — 442 токена, без зацикливания, и по сути
-верный — вспомогательная функция, которая прикрепляет префикс до «=» к каждому предложению, и вызов
-её из `get_completions`. Не срослось одно: модель поставила функцию после «неправильного» соседа
-(её контекст — `return ctx.command, incomplete`, затем `_is_incomplete_argument`, а эта функция в
-файле стоит выше `_resolve_incomplete`), поэтому патч не применился, ворота отказали, ничего не
-изменено. Две следующие попытки (повтор и свежая с потолком 8 192) зациклились на повторяющемся
-хунке и были остановлены новой защитой от оборванного ответа — она сработала в живом прогоне
-впервые. Важная поправка, найденная 2026-11-25: тот повтор был **слепым** — факты прошлой попытки
-в запрос не шли (`previous: null`), зрячий повтор умел делать только шаг кампании. Так что c-d2
-проверил «тот же запрос ещё раз», а не «ответ на причину». Итог: ноль зелёных, 2,09 цента против объявленных двух.
+**What c-d2 showed — the same defect in one-file form.** Reading was narrowed to `src/click/shell_completion.py`
+(26k characters, ~8.4k prompt tokens): the task asked to fix the same input. The difference from `c-d1` is visible
+at once: the answer is 442 tokens, no looping, and essentially correct — a helper that attaches the prefix before
+«=» to every suggestion, and its call from `get_completions`. One thing did not come together: the model put the
+function after the «wrong» neighbour (its context is `return ctx.command, incomplete`, then
+`_is_incomplete_argument`, while this function sits above `_resolve_incomplete` in the file), so the patch did not
+apply, the gate refused, nothing was changed. The next two attempts (a repeat and a fresh one with an 8,192
+ceiling) looped on the repeating hunk and were stopped by the new protection against a cut answer — it fired in a
+live run for the first time. An important correction, found 2026-11-25: that repeat was **blind** — the facts of
+the previous attempt did not go into the request (`previous: null`), and a sighted repeat could only be done by a
+campaign step. So c-d2 tested «the same request again», not «an answer to the cause». Outcome: zero green, 2.09
+cents against the declared two.
 
-Что это показывает: (а) форма задачи решает — тот же дефект с одним файлом в объёме дал лучший
-ответ за всю серию (442 токена выхода против 4 096 и 8 192); (б) остаётся ошибка точности — модель
-видела файл целиком и всё равно поставила код после неверного соседа; (в) повтор с прошлым провалом
-толкает модель в зацикливание, а не помогает. Вывод: следующая форма — не только «один файл», но и
-«одна правка в известном месте» (например, менять существующую функцию, а не добавлять новую).
+What this shows: (a) the shape of the task decides — the same defect with one file in scope gave the best answer
+of the whole series (442 output tokens against 4,096 and 8,192); (b) an accuracy error remains — the model saw
+the whole file and still put the code after the wrong neighbour; (c) a repeat with a past failure pushes the
+model into looping rather than helping. Conclusion: the next shape is not only «one file» but «one edit in a known
+place» (for example, change an existing function rather than add a new one).
 
-**Что показал c-d3 — названная функция, дефект ворот и ложный pass.** Чтение и правка — в одной
-названной функции `ShellComplete.get_completions`. Модель ответила 331 токеном, без зацикливания, и по
-идее верно: запомнить префикс до «=» и приписать его каждому предложению. Ворота отказали —
-«patch does not apply». Проверка руками показала, что патч валиден: `git apply` по умолчанию требует
-контекст **после** изменения, а у модели он был только до — так модели и пишут, `patch` такой диф
-принимает. Это дефект коробки, а не модели: с `--unidiff-zero` тот же патч берётся с тем же
-контекстом. Ворота и шаг коммита (он пересобирает изменение из того же дифа) теперь пробуют строгий
-режим первым, а послабление — только после его отказа, отдельной строкой в записи.
+**What c-d3 showed — a named function, a gate defect and a false pass.** Reading and editing are in one named
+function, `ShellComplete.get_completions`. The model answered with 331 tokens, no looping, and right in idea:
+remember the prefix before «=» and prepend it to every suggestion. The gate refused — «patch does not apply». A
+manual check showed the patch is valid: `git apply` by default requires the context **after** the change, while
+the model had only the context before — that is how models write, and `patch` accepts such a diff. This is a box
+defect, not a model one: with `--unidiff-zero` the same patch is taken with the same context. The gate and the
+commit step (which rebuilds the change from the same diff) now try the strict mode first, and the relaxation only
+after it refuses, with a separate line in the record.
 
-Тот же записанный патч (модель больше не звалась, 0 центов) прошёл ворота, набор click — 2 629
-тестов зелёный, изменение закоммичено (`24d53c0`). И тут же ручная проверка показала, что правка не
-работает: модель зовёт `_start_of_option(self.cli, ...)` до того, как посчитан контекст, и на самом
-входе задачи падает с `AttributeError`. Набор зелёный, потому что ни один тест click не покрывает
-дополнение после «=» — это и есть слепое пятно дефекта. Значит, вердикт `pass` был неверным: не
-ложная тревога, а ложный pass, и записан он именно так.
+The same recorded patch (the model was no longer called, 0 cents) passed the gate, the click suite — 2,629 tests
+green, the change committed (`24d53c0`). And immediately a manual check showed the edit does not work: the model
+calls `_start_of_option(self.cli, ...)` before the context is computed, and at the very input of the task it
+crashes with `AttributeError`. The suite is green because no click test covers completion after «=» — that is the
+blind spot of the defect. So the `pass` verdict was wrong: not a false alarm but a false pass, and it is recorded
+exactly as that.
 
-Что это показывает: (а) у коробки был настоящий дефект приёма патчей, и он стоил трёх отказов
-подряд; (б) зелёный набор не доказывает, что дефект исправлен, если дефект лежит вне набора — задаче
-«исправь этот вход» нужен сам вход как проверка, а не только чужие тесты; (в) форма «названная
-функция» работает как задумано: ответ короткий и по делу, дальше всё решает исполнение.
+What this shows: (a) the box had a real defect in accepting patches, and it cost three refusals in a row; (b) a
+green suite does not prove the defect is fixed if the defect lies outside the suite — the task «fix this input»
+needs the input itself as a check, not only foreign tests; (c) the «named function» shape works as intended: the
+answer is short and to the point, and after that everything is decided by execution.
 
-**Что показал c-d4 — вход задачи как проверка.** Появилось поле `repro` в задаче: команда, которая
-воспроизводит дефект. Коробка гоняет её до вызова модели (должна упасть — иначе задача не описывает
-живой дефект и не тратит денег) и добавляет её к политике проекта как проверку `repro` после
-изменения. Прогон на `c-d3`-задаче: воспроизведение упало до, модель ответила 495 токенов, ворота
-приняли патч — и воспроизведение упало снова. Правка оказалась пустой: вспомогательная функция
-считалась уже после того, как `_resolve_incomplete` отрезал «=», поэтому префикс всегда был пустым;
-и вывод для оболочки не изменился. Ничего не закоммичено, вердикт `hold` — верный. Это и есть
-закрытый класс ошибки из `c-d3`: вердикт теперь зависит от самого входа задачи, а не только от
-чужих тестов.
+**What c-d4 showed — the task input as a check.** A `repro` field appeared in the task: a command that reproduces
+the defect. The box runs it before calling the model (it must fail — otherwise the task does not describe a live
+defect and does not spend money) and adds it to the project policy as a `repro` check after the change. A run on
+the `c-d3` task: the reproduction failed before, the model answered with 495 tokens, the gate accepted the patch —
+and the reproduction failed again. The edit turned out empty: the helper was counted after `_resolve_incomplete`
+had already cut «=», so the prefix was always empty; and the shell output did not change. Nothing was committed,
+the verdict is `hold` — right. This is the closed error class from `c-d3`: the verdict now depends on the task
+input itself, not only on foreign tests.
 
-**Что показал c-d4b — повтор, который знает причину.** До 2026-11-25 `resume --retry` одиночной
-задачи звал модель с `previous: null`: вердикт, проваленная проверка и её слова до повтора не доходили,
-зрячий повтор существовал только для шага кампании. Это нашлось здесь: тот же вход, что у c-d4, но
-теперь первая попытка получила «прошлая попытка вернула hold» и «проверка-воспроизведение упала:
-`AssertionError: ['auto', 'always']`». Модель ответила 618 токенов и пошла в другую сторону: приписала
-префикс к функции `_resolve_incomplete`, дописала `CompletionItem(..., **item._info)` (такого поля у
-`CompletionItem` нет) и оставила хунк без единой изменённой строки. Ворота сказали «corrupt patch at
-line 45» — и это оказалось дефектом коробки, а не модели: git отказывает всему дифу из-за хунка, в
-котором нет ни одного `+` или `-`. После починки тот же ответ дошёл до git и получил честную причину —
-«patch does not apply»: модель дописала пустую строку в конце файла и поставила новую функцию после
-неверного соседа. Вторая попытка (1 032 токена) повторила ошибку места.
+**What c-d4b showed — a repeat that knows the cause.** Until 2026-11-25, `resume --retry` of a single task called
+the model with `previous: null`: the verdict, the failed check and its words did not reach the repeat, and a
+sighted repeat existed only for a campaign step. This was found here: the same input as c-d4, but now the first
+attempt received «the previous attempt returned hold» and «the reproduction check failed:
+`AssertionError: ['auto', 'always']`». The model answered with 618 tokens and went a different way: it attached
+the prefix to the `_resolve_incomplete` function, added `CompletionItem(..., **item._info)` (there is no such
+field on `CompletionItem`) and left a hunk without a single changed line. The gate said «corrupt patch at line
+45» — and this turned out to be a box defect, not a model one: git refuses the whole diff because of a hunk with
+no `+` or `-` in it. After the fix the same answer reached git and got the honest reason — «patch does not
+apply»: the model added a blank line at the end of the file and put the new function after the wrong neighbour.
+The second attempt (1,032 tokens) repeated the place error.
 
-Что это показывает: (а) причина доходит до модели, но не делает её точнее — c-d2 проверял «тот же
-запрос ещё раз», c-d4b проверил «ответ на причину», и ответ стал хуже: вместо неверного места модель
-придумала несуществующее поле; (б) коробка при этом ни разу не соврала: обе попытки не применены, ни
-одна проверка не пропущена молча; (в) два дефекта нашлись на живом прогоне и стоили бы дороже позже —
-слепой повтор задачи и нечитаемый снимок задачи, если в строке есть перевод строки.
+What this shows: (a) the cause reaches the model but does not make it more accurate — c-d2 tested «the same
+request again», c-d4b tested «an answer to the cause», and the answer got worse: instead of the wrong place the
+model invented a non-existent field; (b) the box never lied: both attempts were not applied, no check was skipped
+silently; (c) two defects were found on a live run and would have cost more later — a blind task repeat and an
+unreadable task snapshot when the line contains a newline.
 
-**Что показал c-d5 — место названо, и это не помогло.** Тот же дефект, но в задаче назван
-`_resolve_incomplete` и сказано, что должен вернуть `get_completions`. Модель израсходовала весь
-потолок ответа (4 096 токенов) на 157 одинаковых хунков «добавить импорт в начало файла» и была
-остановлена защитой от оборванного ответа: изменение записано, не применено, вердикта нет. Цена 0,70
-цента — самая дорогая попытка серии и единственная, где ответ вообще не содержал правки.
+**What c-d5 showed — the place is named, and it did not help.** The same defect, but the task names
+`_resolve_incomplete` and says what `get_completions` must return. The model used up the whole answer ceiling
+(4,096 tokens) on 157 identical hunks «add an import at the start of the file» and was stopped by the protection
+against a cut answer: the change is recorded, not applied, no verdict. Price 0.70 cents — the most expensive
+attempt of the series and the only one where the answer contained no edit at all.
 
-Что это показывает: (а) чем длиннее постановка, тем хуже ответ: c-d3 (8,5 тыс. токенов промпта, 331
-токен ответа) дал верный по идее патч, c-d5 (9,1 тыс. после шести записей пакета) ушёл в цикл — порог
-у этой модели где-то сразу за восемью с половиной тысячами; (б) пакет контекста растёт с каждой
-записью задачи, то есть коробка сама ухудшает следующую попытку того же дефекта; (в) деньги перестали
-быть ограничением: три попытки стоили 1,66 цента из десяти добавленных, а упёрлись в модель.
+What this shows: (a) the longer the statement, the worse the answer: c-d3 (8.5k prompt tokens, 331 answer tokens)
+gave a patch right in idea, c-d5 (9.1k after six package records) went into a loop — the threshold for this model
+is somewhere just past eight and a half thousand; (b) the context package grows with every task record, that is,
+the box itself worsens the next attempt at the same defect; (c) money stopped being the constraint: three
+attempts cost 1.66 cents of the ten added, and the wall was the model.
 
-**Что показал c-d6 — две проверки и тот же потолок.** Первый живой прогон D36/ADR-035: задача
-показывает модели проверку того же поведения на других данных (`--mode` через настоящий путь
-оболочки) и судит другой, которую модель не видит (`--color`). Обе падают на базовом дереве, как
-должны; скрытая назвала своё: `['plain,auto', 'plain,always']` вместо `['plain,--color=auto',
-'plain,--color=always']`. Модель истратила весь потолок ответа (4 096 токенов) и была остановлена
-защитой от обрыва: снова зацикливание, ничего не применено. Промпт — 9 243 токена против 8 553 у
-`c-d3`, где ответ был 331 токен: видимая проверка добавила ~160 токенов и перевела промпт ещё
-дальше за порог.
+**What c-d6 showed — two checks and the same ceiling.** The first live run of D36/ADR-035: the task shows the
+model the check of the same behaviour on other data (`--mode` through the real shell path) and judges by another
+one that the model does not see (`--color`). Both fail on the base tree, as they should; the hidden one named its
+own: `['plain,auto', 'plain,always']` instead of `['plain,--color=auto', 'plain,--color=always']`. The model used
+up the whole answer ceiling (4,096 tokens) and was stopped by the cut protection: looping again, nothing applied.
+The prompt is 9,243 tokens against 8,553 in `c-d3`, where the answer was 331 tokens: the visible check added
+~160 tokens and pushed the prompt even further past the threshold.
 
-Что это показывает: (а) разделение проверок работает как задумано — ни одна не подменила другую, а
-скрытая не попала в запрос; (б) сама по себе видимая проверка модель не спасает: она даёт ей цель,
-но не отменяет срыв в повтор.
+What this shows: (a) the separation of checks works as intended — neither substituted for the other, and the
+hidden one did not get into the request; (b) the visible check alone does not save the model: it gives it a goal
+but does not cancel the slide into repetition.
 
-**Второй прогон c-d6 — проверка гипотезы о размере.** Перечень файлов проекта (181 имя, ~1 200
-токенов) заменён на раскладку верхнего уровня: «179 files under .devcontainer, .github, docs,
-examples, src, tests, and 9 file(s) at the root». Промпт стал 7 892 токена против 9 243 — ниже
-8 553, где `c-d3` дал ответ в 331 токен. Модель всё равно ушла в повтор: 4 096 токенов, и форма
-ответа назвала причину — 44 копии одного и того же хунка «добавить импорт в начало файла» (в первом
-прогоне 24). То есть дело не в размере промпта: модель пытается переписать весь файл одним диффом,
-не влезает в потолок и зацикливается на первом хунке. 0,66 цента.
+**The second c-d6 run — testing the hypothesis about size.** The project file list (181 names, ~1,200 tokens) was
+replaced by a top-level layout: «179 files under .devcontainer, .github, docs, examples, src, tests, and 9 file(s)
+at the root». The prompt became 7,892 tokens against 9,243 — below 8,553, where `c-d3` gave a 331-token answer.
+The model still went into repetition: 4,096 tokens, and the answer shape named the cause — 44 copies of the same
+hunk «add an import at the start of the file» (24 in the first run). So it is not about the prompt size: the model
+tries to rewrite the whole file in one diff, does not fit the ceiling and loops on the first hunk. 0.66 cents.
 
-**Что показал c-d7 — форма объявлена, модель её не слышит.** Задача несёт `shape = "patch"`, коробка
-объявляет таблицу форм (`patch` — 4 096 токенов ответа и 2 цента, `file` — 16 384 и 4, `multi` —
-24 576 и 5), потолок ответа уходит в `limits.max_answer_tokens`, а в промпте — «несколько строк в
-названных местах, файл не переписывать» и право ответить `ERROR:`, если в форму не влезает. Модель
-всё равно ответила пересказом файла: 33 копии хунка «добавить импорт», обрыв на 4 096. Форма и цена
-сработали как задумано (объявлена, посчитана, без таблицы — отказ), но словами модель не
-убеждается.
+**What c-d7 showed — the shape is declared, the model does not hear it.** The task carries `shape = "patch"`, the
+box declares a table of shapes (`patch` — 4,096 answer tokens and 2 cents, `file` — 16,384 and 4, `multi` —
+24,576 and 5), the answer ceiling goes to `limits.max_answer_tokens`, and the prompt says «a few lines in the named
+places, do not rewrite the file» and gives the right to answer `ERROR:` if it does not fit the shape. The model
+still answered by retelling the file: 33 copies of the «add an import» hunk, cut at 4,096. The shape and the price
+worked as intended (declared, counted, without the table — refusal), but the model is not convinced by words.
 
-Что это показывает: (а) бюджет по форме работает и виден в записи; (б) сама по себе форма не
-меняет поведение — нужна жёсткость на выходе: если форма `patch`, а ответ переписывает файл, ворота
-называют это «ответ не в форме» и не применяют, а повтор получает этот факт; (в) поднимать потолок
-ответа бессмысленно, пока модель выбирает не ту схему ответа.
+What this shows: (a) the budget by shape works and is visible in the record; (b) the shape by itself does not
+change behaviour — what is needed is rigidity at the output: if the shape is `patch` and the answer rewrites the
+file, the gate names it «answer not in shape» and does not apply it, and the repeat receives this fact; (c)
+raising the answer ceiling is pointless while the model chooses the wrong answer scheme.
 
-**Что показал c-d8 — комната, которую модель просила, не помогла.** Та же задача, форма `file`:
-16 384 токена ответа и до 2 000 изменённых строк в одном файле — ровно та схема, которую модель
-выбирала сама. Ответ — 173 заголовка хунков с одной добавленной строкой между ними, обрыв на
-16 384, 38,8 с и 2,02 цента. Теперь у нас четыре потолка на одном месте: 4 096 (`c-d5`, `c-d6` ×2,
-`c-d7`), 8 192 (`c-d1`), 16 384 (`c-d8`) — и всюду одно и то же вырождение.
+**What c-d8 showed — the room the model asked for did not help.** The same task, `file` shape: 16,384 answer
+tokens and up to 2,000 changed lines in one file — exactly the scheme the model chose itself. The answer is 173
+hunk headers with one added line between them, cut at 16,384, 38.8 s and 2.02 cents. Now we have four ceilings on
+one place: 4,096 (`c-d5`, `c-d6` ×2, `c-d7`), 8,192 (`c-d1`), 16,384 (`c-d8`) — and everywhere the same
+degeneration.
 
-Что это показывает: потолок ответа — не ограничение, а форма ответа — не то, что модель выбирает по
-объявлению. Дальше пробовать размеры смысла нет: предел — модель, и это записано как факт.
+What this shows: the answer ceiling is not the constraint, and the answer shape is not what the model chooses by
+declaration. Trying more sizes makes no further sense: the limit is the model, and this is recorded as a fact.
 
-**Что показал c-d9 — рассуждающая модель тонет в собственном размышлении.** Та же задача и та же
-форма на второй модели, которую отдаёт провайдер (`deepseek-v4-pro`): 16 384 токена ушли целиком на
-размышление, текста не осталось, 143 с; коробка записала «ответ оборван до первого текста». Цену
-этой модели мы не знаем, поэтому в записи «цена не сообщена», а не выдуманное число.
+**What c-d9 showed — a reasoning model drowns in its own thinking.** The same task and the same shape on the
+second model the provider offers (`deepseek-v4-pro`): 16,384 tokens went entirely to reasoning, no text was left,
+143 s; the box recorded «the answer was cut before the first text». We do not know the price of this model, so
+the record says «price not reported» rather than an invented number.
 
-Что это показывает: у рассуждающей модели общий потолок API считается вместе с размышлением, а наша
-форма считала только правку. Прежде чем судить модель, ей нужна отдельная комната на размышление —
-иначе измеряется не качество, а размер счёта за мысль.
+What this shows: for a reasoning model the common API ceiling counts together with reasoning, while our shape
+counted only the edit. Before judging such a model it needs a separate room for reasoning — otherwise what is
+measured is not quality but the size of the bill for thought.
 
-**Найдено и починено по дороге (c-d4b).** Три дефекта, все на живом прогоне.
-1. `resume --retry` одиночной задачи был слепым: `previous` не собирался. Теперь причина собирается
-   той же функцией, что у шага кампании (`augustus.previous_failure`, `augustus.check_tail`), а перед
-   повтором откатывается черновик прошлой попытки: исполнитель читает файлы с диска и иначе прочитал
-   бы отклонённое как проект. Тест — в `tests/test_resume.py`.
-2. Снимок задачи не читался, если в строке был перевод строки: `task_text` писал TOML-строку без
-   экранирования, и `resume` отказывал «does not exist/does not parse» на задаче с `repro`-скриптом.
-   Теперь экранируются `\n`, `\r`, `\t`; тест в `tests/test_caesar.py` пишет задачу с
-   многострочной командой, замораживает её и читает обратно.
-3. Ворота называли «corrupt patch» любой диф с хунком, в котором нет ни одного изменения. Теперь такой
-   хунк отбрасывается с записанной причиной, а остальное применяется; тест там же.
+**Found and fixed along the way (c-d4b).** Three defects, all on a live run.
+1. `resume --retry` of a single task was blind: `previous` was not assembled. Now the cause is assembled by the
+   same function as for a campaign step (`augustus.previous_failure`, `augustus.check_tail`), and before the
+   repeat the draft of the previous attempt is rolled back: the executor reads files from disk and would
+   otherwise read the rejected one as the project. Test — in `tests/test_resume.py`.
+2. The task snapshot was not read if the line contained a newline: `task_text` wrote a TOML string without
+   escaping, and `resume` refused with «does not exist/does not parse» on a task with a `repro` script. Now
+   `\n`, `\r`, `\t` are escaped; a test in `tests/test_caesar.py` writes a task with a multi-line command,
+   freezes it and reads it back.
+3. The gate called any diff with a hunk containing no changes «corrupt patch». Now such a hunk is dropped with a
+   recorded reason, and the rest is applied; the test is there too.
 
-**Найдено и починено по дороге (c-d3).** `git apply` в воротах отказывал валидным патчам: хунк с
-контекстом только сверху (так пишут модели) по умолчанию не принимается — нужен `--unidiff-zero`.
-Тот же отказ был и в шаге коммита, который пересобирает изменение из того же дифа. Теперь оба места
-пробуют строгий режим первым, а послабление — вторым, и запись говорит, каким путём прошло.
-Тесты — в `tests/test_caesar.py`: односклонный хунк применяется с записанной причиной, и коммит
-после этого проходит.
+**Found and fixed along the way (c-d3).** `git apply` in the gate refused valid patches: a hunk with context only
+above (the way models write) is not accepted by default — `--unidiff-zero` is needed. The same refusal was in the
+commit step, which rebuilds the change from the same diff. Now both places try the strict mode first and the
+relaxation second, and the record says which way it went. Tests — in `tests/test_caesar.py`: a one-sided hunk is
+applied with a recorded reason, and the commit after that passes.
 
-**Найдено и починено по дороге (c-d1).** Ответ исполнителя, оборванный потолком токенов, раньше
-применялся как обычный: нота «the diff may be incomplete» оставалась в записи, а изменение шло в
-ворота. Такой диф может примениться и оставить набор зелёным, а половины правки в нём не будет —
-это тихий пропуск. Теперь адаптер отмечает оборванный ответ (`truncated`), а `harness/executor.py`
-записывает его с ценой и **не применяет** (`incomplete`). Тесты — в `tests/test_executor.py`: ответ
-с дифом, оборванный на потолке, и полный проход задачи с таким ответом (дерево не тронуто, проверки
-не запускались). Протокол — `docs/10-executor.md`.
+**Found and fixed along the way (c-d1).** An executor answer cut by the token ceiling used to be applied as an
+ordinary one: the note «the diff may be incomplete» stayed in the record, and the change went to the gate. Such a
+diff may apply and leave the suite green while half the edit is missing — that is a silent pass-through. Now the
+adapter marks a cut answer (`truncated`), and `harness/executor.py` records it with the price and **does not
+apply** it (`incomplete`). Tests — in `tests/test_executor.py`: an answer with a diff cut at the ceiling, and a
+full run of the task with such an answer (the tree untouched, the checks not run). Protocol —
+`docs/10-executor.md`.
 
-**Репозиторий подключён к самому себе.** У корня `~/pantheon` с коммита `06fc5a1` есть свой
-`.trajan/policy.toml` (одна проверка — `make check`) и `.trajan/context.toml` с требованиями; кейсы
-`c-p1…c-p3` стоят на копии этого коммита, поэтому `verify` на них не отказывает.
+**The repository is connected to itself.** At the root `~/pantheon` from commit `06fc5a1` there is its own
+`.trajan/policy.toml` (one check — `make check`) and `.trajan/context.toml` with requirements; the cases
+`c-p1…c-p3` sit on a copy of this commit, so `verify` does not refuse on them.

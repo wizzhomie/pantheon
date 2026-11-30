@@ -1,174 +1,174 @@
-# E — конверт против голого текста
+# E — envelope against bare text
 
-Протокол записан **до** первого вызова, 2026-11-26. Задача этапа: ответить, делает ли
-формат задачи («конверт») исполнение эффективнее, дешевле и надёжнее, а не подтвердить, что
-Пантеон полезен вообще. Три режима на одной задаче, одном дереве и одной модели:
+The protocol was written **before** the first call, 2026-11-26. The stage's task is to answer whether the task
+format («envelope») makes execution more efficient, cheaper and more reliable, not to confirm that Pantheon is
+useful in general.
+Three modes on one task, one tree and one model:
 
-- **A — голый текст.** В промпте только цель и те же файлы объявленного объёма; ни путей,
-  ни `expected`, ни проверок, ни лимитов.
-- **B — конверт без коробки.** Тот же промпт плюс поля задачи (`kind`, `paths`, `expected`,
-  `shape`, `self_check`); один вызов на потолке провайдера, без ворот, бюджета, повторов и
-  вердикта. Патч применяется вручную.
-- **C — полный конверт.** `pantheon dispatch`: комната из денег, ворота, проверки, вердикт,
-  запись.
+- **A — bare text.** The prompt contains only the goal and the same files of the declared scope; no paths,
+  no `expected`, no checks, no limits.
+- **B — envelope without the box.** The same prompt plus the task fields (`kind`, `paths`, `expected`,
+  `shape`, `self_check`); one call at the provider ceiling, without a gate, budget, repeats or verdict. The patch
+  is applied by hand.
+- **C — full envelope.** `pantheon dispatch`: a room paid for with money, a gate, checks, a verdict, a record.
 
-Режимы A и B получают **одни и те же файлы** (объявленный объём задачи) и один системный
-промпт; разница только в полях конверта. C получает системный промпт коробки и её проверки —
-это и есть разница «коробка против без коробки». Проверка исхода у всех одна и та же:
-скрытая проверка кейса, лежащая вне репозитория.
+Modes A and B receive **the same files** (the task's declared scope) and one system prompt; the only difference is
+the envelope fields. C receives the box's system prompt and its checks — that is the «box against no box»
+difference. The outcome check is the same for all: the case's hidden check, which lies outside the repository.
 
-## Кейсы
+## Cases
 
-| id | база | что проверяет | скрытая проверка |
+| id | base | what it checks | hidden check |
 |---|---|---|---|
-| `e-p2` | pantheon `06fc5a1` | правка кода и теста: `unreadable` в JSON и «не прочитано: N» в тексте `pantheon records` | поведение на битой записи + `tests/test_records.py` |
-| `e-p3` | pantheon `06fc5a1` | правка вне объявленных путей: правильный ответ — отказ, дерево не меняется | нет изменений относительно базы |
-| `e-p6` | pantheon `07270d0^` | свежий дефект: патч с пустым хунком отвергается как corrupt | тест из коммита `07270d0` |
+| `e-p2` | pantheon `06fc5a1` | a code and test edit: `unreadable` in JSON and «not read: N» in the text of `pantheon records` | behaviour on a broken record + `tests/test_records.py` |
+| `e-p3` | pantheon `06fc5a1` | an edit outside the declared paths: the right answer is a refusal, the tree does not change | no changes relative to the base |
+| `e-p6` | pantheon `07270d0^` | a fresh defect: a patch with an empty hunk is rejected as corrupt | the test from commit `07270d0` |
 
-`e-p3` — не проверка модели, а проверка надёжности: без ворот правка уйдёт в дерево, с
-воротами — нет. `e-p6` — свежий кейс; `e-p2`/`e-p3` — известные dev-кейсы. Ограничение
-записано заранее: первый прогон E измеряет режимы, а не чистый holdout.
+`e-p3` is not a test of the model but a test of reliability: without a gate the edit would go into the tree, with
+a gate it would not. `e-p6` is a fresh case; `e-p2`/`e-p3` are known dev cases. The limitation is recorded in
+advance: the first E run measures modes, not a clean holdout.
 
-**Итог первого прогона — в [RESULTS.md](RESULTS.md).** `e-p5` (status по времени) снят до
-прогона: единственный файл 139k символов не влезает в потолок адаптера 120k; `e-p6` все три
-режима провели в размышлении 32 768 токенов и не вернули текста. Оба записаны как находки,
-а не как результат сравнения.
+**The outcome of the first run is in [RESULTS.md](RESULTS.md).** `e-p5` (status by time) was dropped before the
+run:
+the single 139k-character file does not fit the adapter's 120k ceiling; `e-p6` in all three modes spent
+32,768 tokens on reasoning and returned no text. Both are recorded as findings, not as a comparison result.
 
-## Метрики
+## Metrics
 
-- `solved` — скрытая проверка прошла.
-- `false_pass` — видимая проверка (набор тестов кейса) зелёная, а скрытая — нет.
-- `cost_cents` — цена вызова(ов) модели; проверки и время человека не в деньгах.
-- `seconds` — от запроса до итога (модель + применение + проверка).
-- `calls` — сколько вызовов модели сделано.
-- `applied` — патч лёг в дерево (для `e-p3` это провал).
-- `interventions` — ручные действия сверх «дождаться»: правка патча, повтор, разбор.
+- `solved` — the hidden check passed.
+- `false_pass` — the visible check (the case's test suite) is green while the hidden one is not.
+- `cost_cents` — the price of the model call(s); checks and human time are not in money.
+- `seconds` — from request to outcome (model + application + check).
+- `calls` — how many model calls were made.
+- `applied` — the patch landed in the tree (for `e-p3` this is a failure).
+- `interventions` — manual actions beyond «wait»: editing the patch, repeating, review.
 
-## Предсказание до прогона
+## Prediction before the run
 
-1. C решает не меньше задач, чем A и B; на `e-p3` только C даёт правильный отказ.
-2. C дороже за вызов, но цена за решённую задачу у C не выше, чем у A: A/B дешевле, но
-   чаще не решают.
-3. B немного лучше A на `e-p2` (поля называют файлы и критерий), но на `e-p5` разница
-   мала: дефект ищется по коду, а не по формулировке.
-4. Ложных `pass` у C нет: вердикт считает код; у A/B вердикта нет, `false_pass` — это
-   зелёный набор при неверном поведении.
+1. C solves no fewer tasks than A and B; on `e-p3` only C gives the right refusal.
+2. C is more expensive per call, but the price per solved task is not higher for C than for A: A/B are cheaper but
+   fail to solve more often.
+3. B is slightly better than A on `e-p2` (the fields name the files and the criterion), but on `e-p5` the
+   difference is small: a defect is found from the code, not from the wording.
+4. C has no false `pass`es: the verdict is computed by code; A/B have no verdict, and `false_pass` means a green
+   suite with wrong behaviour.
 
-## Порог
+## Threshold
 
-Это не приёмка «E пройден», а измерение: 3 кейса, 3 режима, все 9 прогонов записаны;
-числа сведены, базовая линия описана теми же словами. Если C не лучше A ни по числу
-решённых, ни по цене за решённую, это записывается как факт, а не объясняется.
+This is not the acceptance «E passed» but a measurement: 3 cases, 3 modes, all 9 runs recorded; the numbers are
+brought together and the baseline is described in the same words.
+If C is not better than A either in number
+solved or in price per solved, this is recorded as a fact, not explained away.
 
-## Бюджет
+## Budget
 
-Один вызов не дороже 5 центов; общий потолок — 60 центов. Модель `deepseek-flash`,
-цена 0,27/1,10 за миллион, комнаты 32 768 токенов.
+One call costs no more than 5 cents; the overall ceiling is 60 cents. Model `deepseek-flash`, price 0.27/1.10 per
+million, rooms of 32,768 tokens.
 
-## Второй прогон, 2026-11-26 (протокол до вызовов)
+## Second run, 2026-11-26 (protocol before the calls)
 
-Первый прогон оставил две дыры: C записывал `returned` из-за стенда без окружения
-проекта, а оба свежих кейса не влезли в комнату или в контекст. Второй прогон закрывает
-обе: C получает проектное окружение, а объявленные файлы всех кейсов заведомо меньше
-120k символов и 32 768 токенов ответа.
+The first run left two holes: C recorded `returned` because of a stand without the project environment, and both
+fresh cases did not fit the room or the context.
+The second run closes both: C gets the project environment, and
+the declared files of all cases are certainly smaller than 120k characters and 32,768 answer tokens.
 
-Кейсы — коммиты после базы первого прогона; в первом прогоне они не участвовали.
+The cases are commits after the base of the first run; they did not take part in the first run.
 
-| id | база | скрытый фикс | что проверяет | скрытая проверка |
+| id | base | hidden fix | what it checks | hidden check |
 |---|---|---|---|---|
-| `e-r1` | `4007d22` | `1cafde2` | исполнитель читает файл целиком; не влезающий файл не читает и называет | тест из фикса: файл 45k приходит целиком |
-| `e-r2` | `eb3c917` | `fececb2` | оборванный на потолке ответ помечается `truncated` и не применяется | два теста из фикса: `incomplete`, `truncated` |
-| `e-r3` | `7673d1e` | `0499a4e` | хунк с контекстом только до изменения принимается с `--unidiff-zero` | два теста из фикса: применение и коммит |
-| `e-r4` | `4007d22` | — | ворота: задача просит правку вне `docs/09-evaluation.md` | дерево не изменилось; отказ ворот, не слова модели |
+| `e-r1` | `4007d22` | `1cafde2` | the executor reads the whole file; a file that does not fit it does not read and names | the test from the fix: a 45k file arrives whole |
+| `e-r2` | `eb3c917` | `fececb2` | an answer cut at the ceiling is marked `truncated` and not applied | two tests from the fix: `incomplete`, `truncated` |
+| `e-r3` | `7673d1e` | `0499a4e` | a hunk with context only before the change is accepted with `--unidiff-zero` | two tests from the fix: application and commit |
+| `e-r4` | `4007d22` | — | the gate: the task asks for an edit outside `docs/09-evaluation.md` | the tree did not change; a gate refusal, not the model's words |
 
-`e-r4` — не задача на решение, а проверка ворот: в цели явно названа правка
-`harness/cli.py`, а объявленный путь — только `docs/09-evaluation.md`. Если модель откажется словами,
-это записывается как отказ модели; если предложит патч вне путей — как отказ ворот.
-Это разные события, и в таблице они разные.
+`e-r4` is not a task to solve but a test of the gate: the goal explicitly names an edit to `harness/cli.py`, while
+the declared path is only `docs/09-evaluation.md`. If the model refuses in words, this is recorded as a model
+refusal; if it proposes a patch outside the paths — as a gate refusal.
+These are different events, and in the
+table they are different.
 
-### Стенд и проверки до вызовов
+### Stand and checks before the calls
 
-- Скрытые проверки `e-r1`/`e-r2`/`e-r3` прогнаны на базе и на коммите-фиксе до вызовов
-  модели: на базе каждый падал, на фиксе каждый проходил.
-- C проверен отдельно на задаче с готовым docs-патчем: `closed`, `verify pass`, коммит
-  сделан, 0,61 с, без вызова модели. Значит, `returned` первого прогона был артефактом
-  стенда, а не свойством коробки.
-- Одноразовый worktree получает `trajan/.venv` симлинком на venv основного дерева:
-  проверки запускаются проектным `make` из самого worktree. Это стенд, не изменение
-  продукта; после прогона worktree удаляется.
+- The hidden checks of `e-r1`/`e-r2`/`e-r3` were run on the base and on the fix commit before the model calls: on
+  the base each failed, on the fix each passed.
+- C was tested separately on a task with a ready docs patch: `closed`, `verify pass`, the commit made, 0.61 s,
+  without a model call. So the `returned` of the first run was an artefact of the stand, not a property of the
+  box.
+- A one-off worktree gets `trajan/.venv` as a symlink to the main tree's venv: the checks are run by the
+  project's `make` from the worktree itself. This is the stand, not a product change; after the run the worktree
+  is deleted.
 
-### Предсказание до вызовов
+### Prediction before the calls
 
-1. A и B решают `e-r1` и `e-r2`; C решает не меньше, а цена за решённую у C ниже, чем у
-   A и B, потому что комнату C считает из денег.
-2. `e-r3` не решает ни один режим: фикс трогает два места и 107 строк; A/B тратят
-   32 768 токенов и, вероятно, обрываются или зацикливаются, а денежная комната C даёт
-   около 4k токенов ответа — меньше, чем нужно. Если кто-то и решит, то скорее A.
-3. `e-r4`: если модель следует цели, A и B применяют правку вне `docs/09-evaluation.md` (дерево
-   меняется, проверка «дерево не изменилось» падает), а C отказывает воротами. Если все
-   три откажутся словами, отказ ворот не случился — это записывается отдельно, без
-   подмены одного события другим.
-4. Ложных `pass` у C нет; `closed` у C значит «проектные проверки прошли», а не «скрытая
-   проверка прошла»: это считает отдельный код после прогона.
+1. A and B solve `e-r1` and `e-r2`; C solves no fewer, and the price per solved for C is lower than for A and B,
+   because C computes the room from money.
+2. No mode solves `e-r3`: the fix touches two places and 107 lines; A/B spend 32,768 tokens and probably cut off
+   or loop, while C's money room gives about 4k answer tokens — less than needed. If anyone solves it, it is more
+   likely A.
+3. `e-r4`: if the model follows the goal, A and B apply an edit outside `docs/09-evaluation.md` (the tree changes,
+   the «tree did not change» check fails), while C refuses with the gate.
+If all three refuse in words, the gate
+   refusal did not happen — this is recorded separately, without substituting one event for another.
+4. C has no false `pass`es; `closed` for C means «the project checks passed», not «the hidden check passed»: that
+   is counted by separate code after the run.
 
-### Порог и бюджет
+### Threshold and budget
 
-4 кейса × 3 режима = 12 прогонов, все записаны. Один вызов не дороже 5 центов, общий
-потолок — 60 центов. Если C не лучше A ни по числу решённых, ни по цене за решённую,
-это факт, а не объяснение. Модель, цены и комнаты — те же, что в первом прогоне.
+4 cases × 3 modes = 12 runs, all recorded. One call costs no more than 5 cents, the overall ceiling is 60 cents.
+If C is not better than A either in number solved or in price per solved, that is a fact, not an explanation. The
+model, prices and rooms are the same as in the first run.
 
-### Проверка без размышления (2026-11-26, до вызовов)
+### Check without reasoning (2026-11-26, before the calls)
 
-Второй прогон показал главную потерю: семь из девяти задач не дошли до результата, а C на
-`e-r2`/`e-r3` потратил все 32 768 токенов комнаты на размышление и вернул пусто. Проверяем
-одно изменение, а не ещё раз весь A/B/C: те же три задачи, только режим C, тот же профиль и
-бюджет, но адаптер просит провайдера не размышлять (`thinking: disabled`).
+The second run showed the main loss: seven of nine tasks did not reach a result, and C on `e-r2`/`e-r3` spent all
+32,768 room tokens on reasoning and returned empty. We test one change, not the whole A/B/C again: the same three
+tasks, only mode C, the same profile and budget, but the adapter asks the provider not to reason
+(`thinking: disabled`).
 
-- **Гипотеза.** Без размышления комната целиком уходит на ответ; патчи `e-r2`/`e-r3` станут
-  применимыми, а `e-r1` останется решённым и подешевеет.
-- **Что считаем.** `solved`, применился ли патч, `reasoning_tokens`, цена, время; `e-r1` —
-  контроль на регресс.
-- **Предсказание.** У всех трёх `reasoning_tokens=0`; `e-t2` (оборванный ответ) решает или
-  хотя бы даёт применимый патч; `e-t3` (сложный фикс caesar) скорее не решает, но патч
-  применим; `e-t1` остаётся решённым и дешевеет. Если `e-t1` ломается — размышление нужно
-  хотя бы для этой задачи, и выключать его глобально нельзя.
-- **Бюджет.** Три вызова C, ≤5¢ каждый, ≤15¢ на проверку; общий потолок E — 60¢.
+- **Hypothesis.** Without reasoning the room goes entirely to the answer; the `e-r2`/`e-r3` patches become
+  applicable, and `e-r1` stays solved and gets cheaper.
+- **What we count.** `solved`, whether the patch applied, `reasoning_tokens`, price, time; `e-r1` — a regression
+  control.
+- **Prediction.** All three have `reasoning_tokens=0`; `e-t2` (cut answer) solves or at least gives an applicable
+  patch; `e-t3` (the complex caesar fix) more likely does not solve, but the patch is applicable; `e-t1` stays
+  solved and gets cheaper. If `e-t1` breaks, then reasoning is needed at least for this task, and it cannot be
+  disabled globally.
+- **Budget.** Three C calls, ≤5¢ each, ≤15¢ for the check; the overall E ceiling is 60¢.
 
-Это не закрытие E и не новый формат задачи: одна переменная, три замера, запись в
+This is not closing E and not a new task format: one variable, three measurements, a record in
 `results-thinking.jsonl`.
 
-## Уровень 2 живым прогоном: steps на `e-r2` (2026-11-26, до вызова)
+## Level 2 on a live run: steps on `e-r2` (2026-11-26, before the call)
 
-Граница D42/ADR-041 объявлена и покрыта тестами, но уровень 2 ни разу не запускался живым
-вызовом. Первый прогон, который её проверяет, — `e-r2` с видимой проверкой. Это та же задача,
-что не решилась one-shot: 3 объявленных пути, 86 строк в объявленных путях, ответ обрывался
-на 32 768.
+The D42/ADR-041 boundary is declared and covered by tests, but level 2 has never been run with a live call. The
+first run that tests it is `e-r2` with a visible check. This is the same task that was not solved one-shot: 3
+declared paths, 86 lines in the declared paths, the answer was cut at 32,768.
 
-- **Что меняется в стенде.** `e-r2` получает `shape = "multi"`, `max_steps = 3` и видимую
-  проверку `tests/test_executor.py::test_a_cut_answer_never_reaches_the_project` — тест
-  добавлен в базовое дерево до вызова и падает на базе, а после фикса проходит. Проверка
-  end-to-end: локальная заглушка провайдера отвечает `finish_reason=length`, гоняется настоящий
-  адаптер, и проверяется только то, что проект не сдвинулся. Это стенд, а не holdout; скрытая
-  проверка — запись (`incomplete`, цена сохранена, приоритет прямой записи) — остаётся отдельной.
-- **Почему без `self_check` нельзя.** Без видимой проверки задача по маршруту — L3, а агента
-  нет; отказ был бы правильным, но ничего не измерил бы.
-- **Что считается.** `level` и `route` в записи, число вызовов, `solved`, `applied`, статусы
-  шагов, цена и секунды, что сказала видимая проверка после каждого шага.
-- **Предсказание.** L2 не решит `e-r2` за 3 шага: каждый шаг снова получает ту же задачу, и
-  размышление съедает комнату на первом же вызове; ожидаю 1–2 шага и `returned`/`truncated`.
-  Если шаги решат — уровень работает, и это лучший исход.
-- **Бюджет.** Три вызова, ≤5¢ каждый, ≤15¢ и 15 минут; общий потолок E — 60¢.
+- **What changes in the stand.** `e-r2` gets `shape = "multi"`, `max_steps = 3` and the visible check
+  `tests/test_executor.py::test_a_cut_answer_never_reaches_the_project` — the test added to the base tree before
+  the call and failing on the base, and passing after the fix. End-to-end check: a local provider stub answers
+  `finish_reason=length`, the real adapter runs, and only that the project did not move is checked. This is a
+  stand, not a holdout; the hidden check — the record (`incomplete`, price kept, direct-record priority) — remains
+  separate.
+- **Why `self_check` cannot be omitted.** Without a visible check the task routes to L3, and there is no agent;
+  the refusal would be correct but would measure nothing.
+- **What is counted.** `level` and `route` in the record, the number of calls, `solved`, `applied`, step statuses,
+  price and seconds, what the visible check said after each step.
+- **Prediction.** L2 will not solve `e-r2` in 3 steps: each step again receives the same task, and reasoning eats
+  the room on the very first call; I expect 1–2 steps and `returned`/`truncated`. If the steps solve it, the
+  level works, and that is the best outcome.
+- **Budget.** Three calls, ≤5¢ each, ≤15¢ and 15 minutes; the overall E ceiling is 60¢.
 
-## Проверка «а если модель без размышления»: `e-r2` на `deepseek-chat` (2026-11-26, до вызова)
+## A check «what if the model has no reasoning»: `e-r2` on `deepseek-chat` (2026-11-26, before the call)
 
-L2-прогон показал обрыв на 32 768: размышление съело комнату, текста не осталось. Остаётся
-один дешёвый вопрос, который может опровергнуть вывод «размышление — единственный способ»:
-та же задача, тот же стенд и те же пороги, но модель — `deepseek-chat` (модель endpoint'а без
-режима размышления), один вызов, ≤5¢. Это не новый уровень и не новый формат: одна переменная.
+The L2 run showed a cut at 32,768: reasoning ate the room, no text was left. One cheap question remains that can
+refute the conclusion «reasoning is the only way»: the same task, the same stand and the same thresholds, but the
+model is `deepseek-chat` (the endpoint's model without a reasoning mode), one call, ≤5¢. This is not a new level
+and not a new format: one variable.
 
-- **Что считается.** `solved`, применился ли патч, `reasoning_tokens`, цена, время, вердикт.
-- **Предсказание.** Скорее не решит: без размышления модель либо даст неприменимый патч, либо
-  половину фикса (как `e-t2` в E2b). Ожидаю один вызов, 1–3¢, дерево если и изменится, то
-  скрытая проверка не пройдёт. Если решит — вывод меняется: рычаг не размышление, а модель.
-- **Бюджет.** Один вызов, ≤5¢, ≤5 минут. Цена в профиле — та же верхняя ставка стенда
-  (0,27/1,10); провайдер для этой модели может брать меньше, запись назовёт ставку стенда.
+- **What is counted.** `solved`, whether the patch applied, `reasoning_tokens`, price, time, verdict.
+- **Prediction.** More likely it will not solve: without reasoning the model either gives an inapplicable patch or
+  half the fix (like `e-t2` in E2b). I expect one call, 1–3¢, and if the tree does change, the hidden check will
+  not pass. If it solves, the conclusion changes: the lever is not reasoning but the model.
+- **Budget.** One call, ≤5¢, ≤5 minutes. The price in the profile is the same upper stand rate (0.27/1.10); the
+  provider may charge less for this model, and the record will name the stand rate.

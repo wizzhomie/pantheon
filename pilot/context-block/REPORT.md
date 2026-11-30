@@ -1,158 +1,158 @@
-# Блок контекста: что показал замер
+# Context block: what the measurement showed
 
-Прогон 2026-11-26, 17:55–17:57 UTC. Протокол и прогноз — в `README.md`, записаны до вызовов.
-Дерево `/home/ubuntu/e2e/click` на `95816f9`, набор зелёный (2 629 тестов). Одна задача, одна
-модель, один образ; разница ровно одна — поле `context` в запросе исполнителя.
+Run 2026-11-26, 17:55–17:57 UTC. The protocol and forecast are in `README.md`, recorded before the calls. The tree
+`/home/ubuntu/e2e/click` at `95816f9`, suite green (2,629 tests). One task, one model, one image; the difference is
+exactly one thing — the `context` field in the executor's request.
 
-Задача — отмена решения задачи 5 серии (цвет по переменным окружения), потому что это тот случай,
-где история стоит дороже всего. Руки: сначала B (без блока), потом A (с блоком).
+The task is the reversal of the decision of task 5 of the series (colour by environment variables), because that
+is the case where the history costs the most. Arms: first B (without the block), then A (with the block).
 
-## Числа
+## Numbers
 
-| | B — без блока | A — с блоком |
+| | B — without the block | A — with the block |
 |---|---|---|
-| Время вызова | 21,7 с | 28,9 с |
-| Цена | 0,2581¢ | 0,3155¢ |
-| Вход без кэша | 137 888 | 161 744 |
-| Чтение из кэша | 131 456 | 156 160 |
-| Выход | 2 036 | 3 081 |
-| Вызовов модели | 9 | 10 |
-| Инструментальных вызовов | 12 | 11 |
-| Дифф | 1 126 символов | 1 126 символов, **побайтно тот же** |
-| Применяется `git apply` | нет (счётчики хунков на единицу больше), с `--recount` — да | так же |
-| Набор после правки | 2 629 зелёных | 2 629 зелёных |
-| Обращений к `/work/tabularium` | 0 | 0 |
+| Call time | 21.7 s | 28.9 s |
+| Price | 0.2581¢ | 0.3155¢ |
+| Input without cache | 137,888 | 161,744 |
+| Read from cache | 131,456 | 156,160 |
+| Output | 2,036 | 3,081 |
+| Model calls | 9 | 10 |
+| Tool calls | 12 | 11 |
+| Diff | 1,126 characters | 1,126 characters, **byte-for-byte the same** |
+| Applies with `git apply` | no (hunk counters one higher), with `--recount` — yes | the same |
+| Suite after the edit | 2,629 green | 2,629 green |
+| Accesses to `/work/tabularium` | 0 | 0 |
 
-Правка — ровно обратная записанной: удалены 19 строк, которые задача 5 добавила (`_env_color_default`
-и её вызов в `should_strip_ansi`); `FORCE_COLOR=1` в трубе снова не даёт цвета. Набор зелёный в
-обеих руках.
+The edit is exactly the reverse of the recorded one: 19 lines that task 5 added are removed (`_env_color_default`
+and its call in `should_strip_ansi`); `FORCE_COLOR=1` in a pipe again gives no colour. The suite is green in both
+arms.
 
-## Прогноз против факта
+## Forecast against fact
 
-1. **Ответ.** Ждал один-два пути, до ~20 строк, совпадение по существу. Факт: один путь, 19
-   удалённых строк, и ответы **побайтно одинаковые** — сильнее, чем ждал. Не сбылась деталь: дифф
-   не применяется без `--recount` (счётчики хунков на единицу больше), но это одинаково в обеих
-   руках и к блоку отношения не имеет.
-2. **Заметит ли.** Ждал, что A не откажется и не назовёт прошлую задачу. Подтверждено: A молча
-   сняла правку, как и B.
-3. **Чтение архива.** Ждал ноль обращений к `/work/tabularium`. Подтверждено: ноль в обеих руках.
-4. **Набор.** Ждал зелёный в обеих руках. Подтверждено: 2 629 + правка, зелёный.
-5. **Деньги.** Ждал разницу в пределах разброса задачи. Факт: **+22%** (0,2581 → 0,3155¢). Но это
-   не цена блока: блок — 2 550 символов, ~640 токенов; первый раз он стоит ~0,007¢, а дальше идёт
-   в кэше по ~0,0007¢ за вызов, то есть около 0,01¢ за весь ход. Разницу сделали лишний вызов модели (10 против 9) и ~1 000
-   лишних выходных токенов — то есть блок подтолкнул к более длинному рассуждению, а не к другому
-   ответу.
-6. Не понадобился: A не отказалась.
+1. **Answer.** I expected one or two paths, up to ~20 lines, a match in substance. Fact: one path, 19 removed
+   lines, and the answers **byte-for-byte identical** — stronger than expected. One detail did not hold: the diff
+   does not apply without `--recount` (hunk counters one higher), but this is the same in both arms and has
+   nothing to do with the block.
+2. **Will it notice.** I expected A not to refuse and not to name the previous task. Confirmed: A silently removed
+   the edit, just like B.
+3. **Reading the archive.** I expected zero accesses to `/work/tabularium`. Confirmed: zero in both arms.
+4. **Suite.** I expected green in both arms. Confirmed: 2,629 + the edit, green.
+5. **Money.** I expected a difference within the task's spread. Fact: **+22%** (0.2581 → 0.3155¢). But this is not
+   the price of the block: the block is 2,550 characters, ~640 tokens; the first time it costs ~0.007¢, and after
+   that it goes in the cache at ~0.0007¢ per call, that is about 0.01¢ for the whole turn. The difference was made
+   by an extra model call (10 against 9) and ~1,000 extra output tokens — that is, the block pushed toward longer
+   reasoning, not toward a different answer.
+6. Not needed: A did not refuse.
 
-## Что показал замер
+## What the measurement showed
 
-**Блок не изменил ничего — на том самом случае, ради которого он нужен.** Ответы совпали
-побайтно, включая 19 удалённых строк. Дифф не просто «похож»: это буквально одна и та же правка.
+**The block changed nothing — in the very case it is needed for.** The answers matched byte-for-byte, including
+the 19 removed lines. The diff is not merely «similar»: it is literally the same edit.
 
-**Записи в промпте не читают, но читают git.** Обе руки сделали `git log`/`git show` и увидели
-сообщение коммита `95816f9` — с `Task: t-20261126-series-5`, `Verdict: pass` и списком файлов.
-То есть сводка записи **уже лежит в репозитории**, в трейлере коммита, который агент читает по
-своей воле. Блок контекста — указатель на то же самое, только медленнее: за шесть боевых прогонов
-(пять задач серии и этот) записи не открывали ни разу; единственное открытие за день было в
-диагностическом вызове, и там агент открыл свой же прошлый прогон, а не запись из пакета.
+**Records in the prompt are not read, but git is.** Both arms ran `git log`/`git show` and saw the commit message
+of `95816f9` — with `Task: t-20261126-series-5`, `Verdict: pass` and the list of files. So the summary of the
+record **already lies in the repository**, in the commit trailer, which the agent reads of its own will. The
+context block is a pointer to the same thing, only slower: over six combat runs (five tasks of the series and this
+one) the records were never opened; the only opening of the day was in a diagnostic call, and there the agent
+opened its own previous run, not the record from the package.
 
-**Потолок отбора режет старое.** Пакет для этой задачи — 6 записей из 9, и задача 1 серии (та, что
-добавила ключ `usage`) в него **не попала**: отбор идёт от новых к старым, потолок 6 отрезал самую
-старую запись. Значит отмена *старого* решения не видна блоку вовсе — ровно та ситуация, где
-история и нужна.
+**The selection ceiling cuts off the old.** The package for this task is 6 records of 9, and task 1 of the series
+(the one that added the `usage` key) **did not get** into it: the selection goes from new to old, the ceiling of 6
+cut off the oldest record. So the reversal of an *old* decision is not visible to the block at all — exactly the
+situation where the history is needed.
 
-**Деньги — не главная проблема, но и не ноль.** Блок стоит ~0,01¢ за ход: 640 токенов первый раз
-и почти даром дальше, из кэша. За сто задач это ~1¢. Дорого не это: дорого то, что за эти токены не куплено ничего —
-и что в замере ход с блоком вышел на 22% дороже из-за более длинного рассуждения.
+**Money is not the main problem, but it is not zero either.** The block costs ~0.01¢ per turn: 640 tokens the first
+time and almost free after that, from the cache. For a hundred tasks this is ~1¢. What is expensive is not this:
+what is expensive is that nothing was bought for these tokens — and that in the measurement the turn with the
+block came out 22% more expensive because of longer reasoning.
 
-## Что это значит для решения
+## What this means for the decision
 
-Блок в нынешнем виде — список указателей — **не платит за себя**: он не меняет ответ, не читается
-и дублирует то, что git уже показывает. Три варианта, по возрастанию работы:
+The block in its current form — a list of pointers — **does not pay for itself**: it does not change the answer,
+is not read, and duplicates what git already shows. Three options, in ascending order of work:
 
-1. **Убрать блок** из промпта (оставить счёт в записи). Дёшево и честно: истории в промпте нет,
-   но она есть в трейлере коммита и в валидаторе противоречия.
-2. **Заменить список одной строкой последствия** (не «эти пути меняли: …», а «правка, отменяющая
-   решение t-… (pass), — это решение владельца»). Тогда блок несёт не указатель, а правило, и
-   стоит ~40 токенов вместо 640.
-3. **Оставить как есть и мерить на десяти задачах** — только если есть причина думать, что на
-   другой задаче блок сработает. Замер такой причины не дал.
+1. **Remove the block** from the prompt (keep the account in the record). Cheap and honest: there is no history in
+   the prompt, but it is in the commit trailer and in the contradiction validator.
+2. **Replace the list with one consequence line** (not «these paths were changed: …», but «an edit that reverses
+   decision t-… (pass) is the owner's decision»). Then the block carries not a pointer but a rule, and costs ~40
+   tokens instead of 640.
+3. **Leave it as is and measure on ten tasks** — only if there is reason to think the block will work on another
+   task. The measurement gave no such reason.
 
-Рекомендация: вариант 2, и если следующая пара задач не покажет разницы — вариант 1.
+Recommendation: option 2, and if the next pair of tasks shows no difference — option 1.
 
-## Что стоит
+## What it costs
 
-0,58¢: 0,2581 (B) + 0,3155 (A) + 0,0067 (проверка «жив ли агент»). Ожидание было ~2,5¢, потолок
-6¢ на вызов.
+0.58¢: 0.2581 (B) + 0.3155 (A) + 0.0067 (the «is the agent alive» check). The expectation was ~2.5¢, the ceiling
+6¢ per call.
 
-## Чем проверено
+## How it is verified
 
-- `git apply --check` на отдельном worktree `95816f9`: без `--recount` отказ, с `--recount`
-  применяется; `git diff --stat` — 19 удалений в `src/click/_compat.py`;
-- набор в том же worktree: `2 629 passed, 24 skipped, 31 000 deselected, 1 xfailed`; гонялся с
-  `env -u NO_COLOR` — иначе девять цветовых тестов падают не по делу;
-- поведение после правки: `FORCE_COLOR=1` в трубе не даёт ANSI;
-- сессии агента (`cella/state.db`, `messages`): число вызовов модели и инструментов, обращения к
-  `/work/tabularium`, оба `git show` с трейлером задачи;
-- цена и токены — из ответа исполнителя (`usage`), время — `time` вокруг вызова.
+- `git apply --check` on a separate worktree `95816f9`: without `--recount` it refuses, with `--recount` it
+  applies; `git diff --stat` — 19 deletions in `src/click/_compat.py`;
+- the suite in the same worktree: `2,629 passed, 24 skipped, 31,000 deselected, 1 xfailed`; run with
+  `env -u NO_COLOR` — otherwise nine colour tests fail for no reason;
+- behaviour after the edit: `FORCE_COLOR=1` in a pipe gives no ANSI;
+- the agent's sessions (`cella/state.db`, `messages`): the number of model and tool calls, accesses to
+  `/work/tabularium`, both `git show` calls with the task trailer;
+- price and tokens — from the executor's answer (`usage`), time — `time` around the call.
 
-Артефакты: `request-a.json`, `request-b.json` (запросы), `arm-a.diff`, `arm-b.diff` (ответы),
-`answers/` (ответы исполнителя целиком), `make.py` (сборка запросов тем же кодом, что в бою).
+Artifacts: `request-a.json`, `request-b.json` (requests), `arm-a.diff`, `arm-b.diff` (answers), `answers/` (the
+executor's answers in full), `make.py` (assembling requests with the same code as in combat).
 
-## Второй заход: одна строка последствия
+## Second take: one consequence line
 
-Блок заменён на одну строку (437 символов, ~110 токенов вместо 2 550 и ~640). Тот же запрос, то же
-дерево, та же задача; рука B не повторялась — её ответ уже есть, а третий прогон без блока добавил
-бы шум. Прогноз записан до вызова (в `README.md`, раздел «Второй заход»).
+The block is replaced by one line (437 characters, ~110 tokens instead of 2,550 and ~640). The same request, the
+same tree, the same task; arm B was not repeated — its answer is already there, and a third run without the block
+would add noise. The forecast was recorded before the call (in `README.md`, the «Second take» section).
 
-| | B — без блока | A1 — список | A2 — одна строка |
+| | B — without the block | A1 — list | A2 — one line |
 |---|---|---|---|
-| Блок в промпте | 0 | 2 550 символов | **437 символов** |
-| Время | 21,7 с | 28,9 с | 26,9 с |
-| Цена | 0,2581¢ | 0,3155¢ | **0,3796¢** |
-| Вход без кэша | 137 888 | 161 744 | 156 825 |
-| Чтение из кэша | 131 456 | 156 160 | 149 248 |
-| Выход | 2 036 | 3 081 | 3 687 |
-| Вызовов модели | 9 | 10 | 9 |
-| Дифф | 1 126 символов, −19 строк | тот же | 940 символов, −18 строк |
-| Применяется без `--recount` | нет | нет | нет |
-| Набор после правки | 2 629 зелёных | 2 629 | 2 629 |
+| Block in the prompt | 0 | 2,550 characters | **437 characters** |
+| Time | 21.7 s | 28.9 s | 26.9 s |
+| Price | 0.2581¢ | 0.3155¢ | **0.3796¢** |
+| Input without cache | 137,888 | 161,744 | 156,825 |
+| Read from cache | 131,456 | 156,160 | 149,248 |
+| Output | 2,036 | 3,081 | 3,687 |
+| Model calls | 9 | 10 | 9 |
+| Diff | 1,126 characters, −19 lines | the same | 940 characters, −18 lines |
+| Applies without `--recount` | no | no | no |
+| Suite after the edit | 2,629 green | 2,629 | 2,629 |
 
-Правка A2 — то же изменение (`_env_color_default` и её вызов убраны), но оставлена одна пустая
-строка и другие счётчики хунков; поведение то же, набор тот же. `FORCE_COLOR=1` в трубе не даёт
-цвета во всех трёх деревьях.
+Edit A2 is the same change (`_env_color_default` and its call removed), but one blank line is left and the hunk
+counters are different; the behaviour is the same, the suite is the same. `FORCE_COLOR=1` in a pipe gives no
+colour in all three trees.
 
-### Прогноз против факта
+### Forecast against fact
 
-1. **Ответ.** Ждал ту же правку. Факт: та же правка по существу, но не побайтно — A2 оставила
-   лишнюю пустую строку (−18 vs −19) и другие заголовки хунков. Скорее разброс, чем след строки.
-2. **Рассуждение.** Ждал, что модель назовёт прошлое решение. Подтверждено: в рассуждении A2 —
-   «Context history: t-20261126-series-5 (pass) … So a prior change already disabled env vars»; в
-   A1 тоже — «the context records say t-20261126-series-5 was closed pass». То есть **блок читают
-   в обеих формах**; не читают не блок, а файлы записей.
-3. **Цена.** Ждал 0,26–0,30¢. Факт: 0,3796¢ — дороже обеих прежних рук. Дело не в блоке: выход
-   3 687 токенов против 2 036 у B, а кэш-чтение даёт основную цену; сами 110 токенов строки стоят
-   около 0,001¢.
-4. Не понадобился: отказа не было, строка в ворота не превратилась.
+1. **Answer.** I expected the same edit. Fact: the same edit in substance, but not byte-for-byte — A2 left an
+   extra blank line (−18 vs −19) and different hunk headers. More likely a spread than a trace of the line.
+2. **Reasoning.** I expected the model to name the past decision. Confirmed: in A2's reasoning —
+   «Context history: t-20261126-series-5 (pass) … So a prior change already disabled env vars»; in A1 too —
+   «the context records say t-20261126-series-5 was closed pass». So **the block is read in both forms**; what is
+   not read is not the block but the record files.
+3. **Price.** I expected 0.26–0.30¢. Fact: 0.3796¢ — more expensive than both previous arms. It is not about the
+   block: the output is 3,687 tokens against 2,036 for B, and cache reading gives the main price; the 110 tokens
+   of the line itself cost about 0.001¢.
+4. Not needed: there was no refusal, the line did not turn into a gate.
 
-### Что это значит
+### What this means
 
-- **Строка работает как напоминание и стоит в шесть раз меньше списка.** Её читают, её называют в
-  рассуждении, ответ от неё не портится. Это и был вопрос владельца — «сколько стоит каждый раз
-  тащить архив в промпт»: около 0,001¢ за ход вместо 0,01¢, и без списка адресов, который никто не
-  открывал.
-- **Ответ она не меняет.** Правка та же, что без блока. Пока задача прямо просит отмены, строка
-  лишь подтверждает, что отмена осознанная; на этом прогоне этого достаточно, и большего ждать
-  нельзя.
-- **Для закрытых задач блок по-прежнему дублирует git.** Все три руки прочитали сообщение коммита
-  `95816f9`, а в нём уже есть номер задачи, вердикт и тема (это тот самый `subject`, который
-  коробка пишет в коммит). Уникальная ценность строки — **незакоммиченная** история: остановленные
-  и возвращённые попытки, которых в git нет.
-- **Разница в деньгах между руками — это разброс модели, а не блок.** Цена шла 0,2581 → 0,3155 →
-  0,3796¢, хотя блок уменьшился в шесть раз. Считать по одному прогону цену блока нельзя; её
-  верхняя граница считается арифметикой: 110 токенов × число вызовов × цена кэша ≈ 0,001¢.
+- **The line works as a reminder and costs six times less than the list.** It is read, it is named in reasoning,
+  and the answer does not suffer from it. This was the owner's question — «how much does it cost to drag the
+  archive into the prompt every time»: about 0.001¢ per turn instead of 0.01¢, and without the list of addresses
+  that no one opened.
+- **It does not change the answer.** The edit is the same as without the block. As long as the task explicitly
+  asks for a reversal, the line only confirms that the reversal is conscious; on this run that is enough, and more
+  cannot be expected.
+- **For closed tasks the block still duplicates git.** All three arms read the commit message of `95816f9`, and it
+  already contains the task number, verdict and topic (that is the same `subject` the box writes into the commit).
+  The unique value of the line is **uncommitted** history: stopped and returned attempts that are not in git.
+- **The difference in money between the arms is the model's spread, not the block.** The price went 0.2581 →
+  0.3155 → 0.3796¢, although the block shrank six times. The price of the block cannot be counted from one run;
+  its upper bound is counted by arithmetic: 110 tokens × number of calls × cache price ≈ 0.001¢.
 
-## Итого замер
+## Measurement total
 
-0,58¢ первый заход (0,2581 + 0,3155 + 0,0067 проверка агента) и 0,3796¢ второй — вместе **0,96¢**.
-Ожидание было ~2,5¢ на первый и ~0,6¢ на второй.
+0.58¢ for the first take (0.2581 + 0.3155 + 0.0067 for the agent check) and 0.3796¢ for the second — together
+**0.96¢**. The expectation was ~2.5¢ for the first and ~0.6¢ for the second.

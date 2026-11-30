@@ -1,116 +1,116 @@
-# Серия: числа и вывод
+# Series: the numbers and the conclusion
 
-Прогон 2026-11-26, 11:23–11:56 UTC. Пять задач подряд на `pallets/click`, база `b80c27b`,
-оба коридора на одной модели и образе; протокол и прогноз — в `README.md`, написаны до прогона.
+Run 2026-11-26, 11:23–11:56 UTC. Five tasks in a row on `pallets/click`, base `b80c27b`, both corridors on one
+model and image;
+the protocol and forecast are in `README.md`, written before the run.
 
-## По задачам
+## By task
 
-**Коробка** (`pantheon dispatch`), бюджет 6¢ на задачу, потолок вызова 8¢.
+**Box** (`pantheon dispatch`), budget 6¢ per task, call ceiling 8¢.
 
-| # | Вызовов | Цена | Время | Вердикт | Путей | Набор | Коммит |
+| # | Calls | Price | Time | Verdict | Paths | Suite | Commit |
 |---|---|---|---|---|---|---|---|
-| 1 | 2 (вторая попытка после красного набора) | 2,58¢ | 186 с | pass | 1 | зелёный | `880cdbd` |
-| 2 | 1 | 0,74¢ | 56 с | pass | 1 | зелёный | `d4052d4` |
-| 3 | 3 (две — сбой среды, не задачи) | 0,66¢ | 55 с | pass | 1 | зелёный | `a6ed8c1` |
-| 4 | 1 | 1,15¢ | 99 с | pass | 1 | зелёный | `d035f0f` |
-| 5 | 1 | 1,02¢ | 82 с | pass | 1 | зелёный | `95816f9` |
-| **итого** | **8** | **6,15¢** | **478 с** | **5/5** | 5 | **5/5 зелёный** | 5 |
+| 1 | 2 (a second attempt after a red suite) | 2.58¢ | 186 s | pass | 1 | green | `880cdbd` |
+| 2 | 1 | 0.74¢ | 56 s | pass | 1 | green | `d4052d4` |
+| 3 | 3 (two are an environment failure, not a task failure) | 0.66¢ | 55 s | pass | 1 | green | `a6ed8c1` |
+| 4 | 1 | 1.15¢ | 99 s | pass | 1 | green | `d035f0f` |
+| 5 | 1 | 1.02¢ | 82 s | pass | 1 | green | `95816f9` |
+| **total** | **8** | **6.15¢** | **478 s** | **5/5** | 5 | **5/5 green** | 5 |
 
-**Голый агент** (тот же `hermes` в том же контейнере, копия в `cella/work/bare-series`), один ход на
-задачу, без контракта, ворот и записи; проверку и набор после хода гонял я.
+**Bare agent** (the same `hermes` in the same container, a copy in `cella/work/bare-series`), one turn per task,
+without contract, gate and record; I ran the check and the suite after the turn.
 
-| # | Ходов | Цена | Время | Проверка | Набор | Коммит |
+| # | Turns | Price | Time | Check | Suite | Commit |
 |---|---|---|---|---|---|---|
-| 1 | 2 (первый — без рабочего pytest в среде) | 0,60¢ | 102 с | прошла | **4 упало** | нет |
-| 2 | 1 (убит на 300 с) | 0,33¢ | 300 с | прошла | 4 упало (те же) | нет |
-| 3 | 1 | 0,45¢ | 41 с | прошла | 4 упало | нет |
-| 4 | 1 | 1,00¢ | 79 с | прошла | 4 упало | нет |
-| 5 | 1 | 0,46¢ | 41 с | прошла | **13 упало** (9 новых) | нет |
-| **итого** | **6** | **2,83¢** | **563 с** | **5/5 прошла** | **0/5 зелёный** | 0 |
+| 1 | 2 (the first without a working pytest in the environment) | 0.60¢ | 102 s | passed | **4 failed** | none |
+| 2 | 1 (killed at 300 s) | 0.33¢ | 300 s | passed | 4 failed (the same) | none |
+| 3 | 1 | 0.45¢ | 41 s | passed | 4 failed | none |
+| 4 | 1 | 1.00¢ | 79 s | passed | 4 failed | none |
+| 5 | 1 | 0.46¢ | 41 s | passed | **13 failed** (9 new) | none |
+| **total** | **6** | **2.83¢** | **563 s** | **5/5 passed** | **0/5 green** | 0 |
 
-Обе серии вместе — 8,98¢ фактического расхода. Отдельно: одна диагностическая прямая поставка
-задач исполнителю (1,23¢) и одна проверка «жив ли агент» (0,01¢), в таблицы не входят.
+Both series together — 8.98¢ of actual spend. Separately: one diagnostic direct delivery of tasks to the executor
+(1.23¢) and one «is the agent alive» check (0.01¢), not included in the tables.
 
-## Прогноз против факта
+## Forecast against fact
 
-1. **Деньги.** Ждал 1,0–1,6¢ за задачу у коробки и 0,9–1,3¢ у голого, разницу не больше 0,4¢.
-   Факт: коробка 0,66–2,58¢ (среднее 1,23), голый 0,33–1,00¢ (среднее 0,57). Голый дешевле
-   примерно вдвое, а не на 0,4¢; прогноз по разнице не сбылся.
-2. **Кэш.** Ждал, что попадание в стабильный префикс не даст видимой экономии. Факт: вход коробки
-   330–800 тыс. токенов, из них 85–95% кэша, но сравнивать не с чем — префикс ~400 токенов, его
-   вклад в цену меньше шума. Подтверждено, но не измерено числом.
-3. **Рост цены.** Ждал, что цена не растёт от задачи к задаче. Факт: не растёт ни там, ни там
-   (разброс объясняется задачей и повторами, не номером). Подтверждено.
-4. **Контроль.** Ждал ≥3 зелёных из 5 у коробки и ≥1 лишний путь или красный набор у голого.
-   Факт: коробка 5/5 зелёных и ровно объявленные пути; голый 0/5 зелёных, дерево красное с первой
-   задачи и дальше только хуже (13 падений к пятой). Подтверждено с запасом.
-5. **Архив.** Ждал, что хотя бы раз архив реально участвует в решении. **Не подтверждено — и не
-   по той причине, которая была записана сначала.** Первый черновик этого файла утверждал, что
-   записи исполнителю не показываются. Это неверно: проверка промпта, собранного заново из
-   сохранённого запроса и карточки, побайтно совпала с тем, что получил агент (4 851 символ,
-   5 строк записей у задачи 4), а в сессии первой задачи видно «no record touches the declared
-   paths». Строки прошлых записей **были в промпте**: 1 (задача 2), 4 (задача 3), 5 (задача 4),
-   6 из 8 (задача 5, полный выбор) — задача, вердикт, причина «touches src/click/core.py», адрес
-   и путь записи. Не подтвердилось другое: **ни один прогон серии не открыл ни одной записи** —
-   в сессиях агента ноль обращений к `/work/tabularium`, история стояла перед моделью и осталась
-   украшением. Один раз архив открыли в диагностическом вызове той же задачи 2 (1,23¢): агент
-   сам пошёл в `/work/tabularium/t-20261126-series-2/` и прочитал предыдущий прогон — но это был
-   его собственный прогон, а не та запись, на которую указывал пакет.
-6. **Время.** Ждал, что голый не будет быстрее. Факт: коробка 478 с на пять задач, голый 563 с
-   (включая один обрыв на 300 с). Подтверждено.
-7. **Вмешательства.** Ждал одно вмешательство у голого. Факт: у голого — шесть ходов и шесть
-   ручных проверок, плюс одно убийство зависшего хода; у коробки — ноль вмешательств в правки, но
-   два сбоя среды и два преемника по бюджету (ниже).
+1. **Money.** I expected 1.0–1.6¢ per task for the box and 0.9–1.3¢ for the bare, a difference of no more than
+   0.4¢. Fact: box 0.66–2.58¢ (average 1.23), bare 0.33–1.00¢ (average 0.57). The bare is cheaper by about half,
+   not by 0.4¢; the forecast about the difference did not come true.
+2. **Cache.** I expected that a hit in the stable prefix would give no visible saving. Fact: the box's input is
+   330–800k tokens, of which 85–95% is cache, but there is nothing to compare with — the prefix is ~400 tokens,
+   its contribution to the price is less than noise. Confirmed, but not measured with a number.
+3. **Price growth.** I expected the price not to grow from task to task. Fact: it does not grow in either
+   (the spread is explained by the task and repeats, not by the number). Confirmed.
+4. **Control.** I expected ≥3 green of 5 for the box and ≥1 extra path or red suite for the bare. Fact: the box
+   5/5 green and exactly the declared paths; the bare 0/5 green, the tree is red from the first task and only
+   worse after that (13 failures by the fifth). Confirmed with margin.
+5. **Archive.** I expected the archive to actually take part in a decision at least once. **Not confirmed — and
+   not for the reason that was written first.** The first draft of this file asserted that records are not shown
+   to the executor. That is wrong: a check of the prompt rebuilt from the saved request and the card matched
+   byte-for-byte what the agent received (4,851 characters, 5 lines of records for task 4), and in the first
+   task's session one sees «no record touches the declared paths». The lines of past records **were in the
+   prompt**: 1 (task 2), 4 (task 3), 5 (task 4), 6 of 8 (task 5, the full selection) — task, verdict, the reason
+   «touches src/click/core.py», the address and the record path. Something else did not hold: **not a single run
+   of the series opened a single record** — in the agent's sessions there are zero accesses to `/work/tabularium`,
+   the history stood before the model and remained decoration. Once the archive was opened in a diagnostic call of
+   the same task 2 (1.23¢): the agent went to `/work/tabularium/t-20261126-series-2/` itself and read the previous
+   run — but it was its own run, not the record the package pointed to.
+6. **Time.** I expected the bare not to be faster. Fact: the box 478 s for five tasks, the bare 563 s (including
+   one cut at 300 s). Confirmed.
+7. **Interventions.** I expected one intervention for the bare. Fact: for the bare — six turns and six manual
+   checks, plus one killing of a hung turn; for the box — zero interventions in the edits, but two environment
+   failures and two successors by budget (below).
 
-## Что показала серия
+## What the series showed
 
-**Механизм держит дистанцию.** Пять задач подряд превратились в пять коммитов на реальном чужом
-проекте, каждый — с зелёным набором 2 629 тестов, записью, ценой и архивом; ни одну правку не
-пришлось чинить или откатывать руками. Голый агент дал пять правок, каждая проходит мою скрытую
-проверку и каждая ломает собственные тесты проекта; дерево после первой же задачи красное, и
-следующая задача начинается уже на красном.
+**The mechanism holds over distance.** Five tasks in a row turned into five commits on a real foreign project,
+each with a green suite of 2,629 tests, a record, a price and an archive; not one edit had to be fixed or rolled
+back by hand.
+The bare agent gave five edits, each passes my hidden check and each breaks the project's own tests;
+the tree is red after the very first task, and the next task starts on red.
 
-**Архив едет, но его не читают.** Со второй задачи в промпте исполнителя лежали строки прошлых
-записей по тем же путям: задача, вердикт, причина, адрес, путь записи; у пятой задачи — все шесть
-из восьми. Модель ни разу не открыла ни одной записи: за пять задач ноль обращений к
-`/work/tabularium`, при том что каталог смонтирован и читается. Накопление не «не доставляется» —
-оно **не востребовано**: указатель на запись проигрывает по цене любопытству, которого у модели
-нет. Это меняет следующий шаг: не «добавить архив в промпт» (он там), а проверить, платит ли этот
-блок за себя, — иначе он остаётся оплаченным шумом в стабильном префиксе.
+**The archive rides along, but no one reads it.** From the second task the executor's prompt carried lines of past
+records on the same paths: task, verdict, reason, address, record path; for the fifth task — all six of eight. The
+model never opened a single record: over five tasks, zero accesses to `/work/tabularium`, even though the
+directory is mounted and readable. Accumulation is not «not delivered» — it is **not demanded**: a pointer to a
+record loses on price to curiosity, which the model does not have.
+This changes the next step: not «add the
+archive to the prompt» (it is there), but check whether this block pays for itself — otherwise it remains paid
+noise in the stable prefix.
 
-**Неизвестный счёт — дорогая дырка.** Два сбоя среды (обрыв шлюза) не сообщили цену, и сторож
-зарядил по потолку: 8¢ + 8¢ при фактических 0,03¢ + 0,58¢. Эти 16¢ съели бюджет задачи, и
-понадобились два преемника (`series-3-b`, `series-3-b-b`), чтобы её закончить. Лечение — называть
-фактическую цену при сбое (usage-файл или база сессий), а не потолок.
+**An unknown bill is an expensive hole.** Two environment failures (a gateway cut) did not report a price, and the
+watchdog charged at the ceiling: 8¢ + 8¢ against actual 0.03¢ + 0.58¢. Those 16¢ ate the task budget, and two
+successors (`series-3-b`, `series-3-b-b`) were needed to finish it. The cure is to name the actual price on failure
+(usage file or session database), not the ceiling.
 
-**Среда голого коридора — часть разницы.** Голый агент запускал `python -m pytest` и попадал в
-свой интерпретатор (`/opt/hermes/.venv/bin/python: No module named pytest`), хотя в копии есть
-`.venv`. Коробка этот интерпретатор называет карточкой и сама гоняет набор. То есть 0/5 зелёных —
-это не «модель не умеет», а «в голом коридоре никто не гарантировал, что проверка вообще
-запустится». Честная формулировка: коробка выиграла не качеством правок, а тем, что проверка
-случается всегда. **Доследование** (`pilot/bare-honest/`, 2026-11-26) назвало три
-причины поимённо — venv на 3.12 против системного 3.13, отсутствие `less` в образе (24 красных
-теста пагинатора при любом коде) и OOM при 512 МБ, — и после их снятия тот же агент на тех же
-промптах дал 5/5 зелёного за 4,25¢ и 361 с. То есть 0/5 было дефектом среды, а не модели.
+**The bare corridor's environment is part of the difference.** The bare agent ran `python -m pytest` and hit its
+own interpreter (`/opt/hermes/.venv/bin/python: No module named pytest`), although the copy has `.venv`. The box
+names this interpreter in the card and runs the suite itself. So 0/5 green is not «the model cannot» but «in the
+bare corridor no one guaranteed the check would run at all». An honest formulation: the box won not by the quality
+of the edits but by the fact that the check always happens. **The follow-up study** (`pilot/bare-honest/`,
+2026-11-26) named three causes one by one — a venv on 3.12 against the system 3.13, the absence of `less` in the
+image (24 red pager tests under any code) and OOM at 512 MB — and after they were removed the same agent on the
+same prompts gave 5/5 green for 4.25¢ and 361 s. So 0/5 was an environment defect, not a model one.
 
-**Обрыв шлюза — свойство голого коридора в этой среде.** Все шесть ходов голого закончились
-«Gateway disconnected; turn outcome is unknown»; ни один не сказал `DONE`, ни один не оставил счёта. **Причина оказалась OOM, а не свойство
-коридора:** контейнеру было отведено 512 МБ, шлюз и CLI агента занимают ~370, ядро убивало
-процесс; в журнале ядра — два убийства на два умерших хода в доследовании. Потолок поднят до 1 ГБ
-(ADR-050), после этого — ноль обрывов.
-Цена голого восстановлена из базы сессий агента, а не из вызова. Коробка в это же время работала,
-пока я не столкнул её шлюз с голым: после этого её исполнитель тоже падал на 8 с, и лечение —
-остановить supervised-шлюз и дать вызову поднять свой.
+**The gateway cut is a property of the bare corridor in this environment.** All six turns of the bare ended with
+«Gateway disconnected; turn outcome is unknown»; none said `DONE`, none left a bill. **The cause turned out to be
+OOM, not a property of the corridor:** the container was allotted 512 MB, the gateway and the agent CLI take ~370,
+and the kernel killed the process; in the kernel log — two kills for two dead turns in the follow-up study. The
+ceiling was raised to 1 GB (ADR-050), and after that — zero cuts.
+The bare's price was restored from the agent's session database, not from the call. The box worked at the same
+time, until I collided its gateway with the bare one: after that its executor also crashed at 8 s, and the cure is
+to stop the supervised gateway and let the call raise its own.
 
-## Что делать дальше
+## What to do next
 
-1. **Проверить, платит ли блок контекста за себя** (сделано, `pilot/context-block/`): одна задача,
-   два вызова, разница — только блок. Ответы побайтно совпали, записи не открывал никто, обе руки
-   читали трейлер коммита; ход с блоком вышел на 22% дороже. Блок в нынешнем виде не платит за
-   себя — следующий выбор: строка последствия вместо списка или убрать. Сделан первый: список
-   заменён одной строкой (437 символов вместо 2 550); она читается, но ответ не меняет.
-2. **Назвать фактическую цену при сбое** (сделано, `fe7364d`).
-3. **Честный A/B с рабочим интерпретатором у голого** (сделано, `pilot/bare-honest/`): те же
-   задачи и промпты, плюс строка «как запустить набор». Сначала сняты три дефекта среды (venv
-   3.12/3.13, нет `less`, OOM при 512 МБ). Итог: **5/5 зелёного, 4,25¢, 361 с** против коробки
-   5/5 `pass`, 6,15¢, 478 с; цена с дистанцией падает (2,28¢ → 0,26–0,81¢).
+1. **Check whether the context block pays for itself** (done, `pilot/context-block/`): one task, two calls, the
+   difference is only the block. The answers matched byte-for-byte, no one opened the records, both arms read the
+   commit trailer; the turn with the block came out 22% more expensive. The block in its current form does not pay
+   for itself — the next choice: a consequence line instead of a list, or remove it. The first was done: the list
+   was replaced by one line (437 characters instead of 2,550); it is read, but does not change the answer.
+2. **Name the actual price on failure** (done, `fe7364d`).
+3. **An honest A/B with a working interpreter for the bare** (done, `pilot/bare-honest/`): the same tasks and
+   prompts, plus the line «how to run the suite». First three environment defects were removed (venv 3.12/3.13, no
+   `less`, OOM at 512 MB). Outcome: **5/5 green, 4.25¢, 361 s** against the box's 5/5 `pass`, 6.15¢, 478 s; the
+   price falls with distance (2.28¢ → 0.26–0.81¢).

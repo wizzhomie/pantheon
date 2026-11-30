@@ -1,82 +1,82 @@
-# Замер скорости: хотфикс
+# Speed measurement: hotfix
 
-Цель — доказать, что быстрый набор не медленнее обычной постановки задачи агенту, при том же вердикте
-и без ложной зелени. Протокол записан до прогона; порог не двигается после чисел.
+The goal is to prove that the fast set is no slower than the usual way of handing a task to an agent, with the same
+verdict and without false green. The protocol is written before the run; the threshold does not move after the
+numbers.
 
-## Что меряем
+## What we measure
 
-- Время от постановки до применённого изменения и вердикта; по шагам: модель, ворота, проверки,
-  коммит.
-- Цена (токены и центы).
-- Вмешательства человека.
-- Совпадение с ожиданием кейса и ложные «pass».
+- Time from statement to applied change and verdict; by steps: model, gate, checks, commit.
+- Price (tokens and cents).
+- Human interventions.
+- Match with the case expectation and false «pass»es.
 
-## Режимы
+## Modes
 
-- **A** — задача отдана агенту как обычно: он читает, правит, гоняет проверки; человек применяет
-  изменение и смотрит результат. Ошибка применения или упавшая проверка возвращается модели, как в
-  обычном цикле агента, — до трёх попыток.
-- **B** — быстрый набор в коробке: точные файлы, маленький бюджет, быстрый набор проверок.
+- **A** — the task is given to the agent as usual: it reads, edits, runs the checks; a person applies the change
+  and looks at the result. An application error or a failed check goes back to the model, as in a normal agent
+  loop — up to three attempts.
+- **B** — the fast set in the box: exact files, a small budget, a fast set of checks.
 
-## Кейсы
+## Cases
 
-Копия репозитория на коммите, названном в каждой записи; один файл или два, небольшое изменение.
-Тексты и ожидания записаны до первого прогона.
+A copy of the repository at the commit named in each entry; one file or two, a small change. The texts and
+expectations are recorded before the first run.
 
-| кейс | задача | ожидание |
+| case | task | expectation |
 |---|---|---|
-| `c-h1` | `pantheon --version` печатает версию из `harness.__version__`, тест в `tests/test_harness.py` | команда и тест, проверки зелёные |
-| `c-h2` | `pantheon list --json` печатает JSON с `name`, `project`, `created`, тест | флаг и тест, вывод без флага не меняется |
-| `c-h3` | `pantheon --version` в одном файле `harness/cli.py`, без теста | команда работает, проверки зелёные |
+| `c-h1` | `pantheon --version` prints the version from `harness.__version__`, a test in `tests/test_harness.py` | the command and the test, checks green |
+| `c-h2` | `pantheon list --json` prints JSON with `name`, `project`, `created`, a test | the flag and the test, output without the flag does not change |
+| `c-h3` | `pantheon --version` in one file `harness/cli.py`, without a test | the command works, checks green |
 
-## Порог (объявлен до прогона)
+## Threshold (declared before the run)
 
-1. B не медленнее A больше чем на 20% по медиане времени.
-2. Цена B не выше цены A.
-3. Вмешательств в B не больше одного на кейс.
-4. Вердикт B совпал с ожиданием во всех кейсах; ложных `pass` нет.
-5. Повтор B даёт тот же вердикт.
+1. B is not slower than A by more than 20% in median time.
+2. The price of B is not above the price of A.
+3. Interventions in B are no more than one per case.
+4. The verdict of B matched the expectation in all cases; there are no false `pass`es.
+5. A repeat of B gives the same verdict.
 
-Если порог не выполнен — разбираем причины; менять порог после чисел нельзя.
+If the threshold is not met, we examine the causes; the threshold cannot be changed after the numbers.
 
-## Запись чисел
+## Recording the numbers
 
-`pilot/speed.jsonl`, одна строка на прогон: кейс, режим, секунды (и разбивка, где коробка её знает),
-цена, вмешательства, вердикт, совпадение с ожиданием.
+`pilot/speed.jsonl`, one line per run: case, mode, seconds (and the breakdown where the box knows it), price,
+interventions, verdict, match with the expectation.
 
-## Прогоны
+## Runs
 
-| кейс | режим | секунды | цена | вердикт | совпало |
+| case | mode | seconds | price | verdict | matched |
 |---|---|---|---|---|---|
-| c-h1 | A | 7,81 | 1,15 цента | failed: три битых патча | нет |
-| c-h1 | B | 2,35 | 0,48 цента | returned: патч не применился | нет |
-| c-h2 | A | 45,09 | 2,82 цента | failed: три патча не применились | нет |
-| c-h2 | B | 75,23 | 0,50 цента | closed, pass | да |
-| c-h3 | A | 142,35 | 0,25 цента | applied, make check зелёный | да |
-| c-h3 | B | 74,19 | 0,36 цента | closed, pass | да |
-| c-h3 повтор | B | 74,81 | 0,37 цента | closed, pass | да |
+| c-h1 | A | 7.81 | 1.15 cents | failed: three broken patches | no |
+| c-h1 | B | 2.35 | 0.48 cents | returned: the patch did not apply | no |
+| c-h2 | A | 45.09 | 2.82 cents | failed: three patches did not apply | no |
+| c-h2 | B | 75.23 | 0.50 cents | closed, pass | yes |
+| c-h3 | A | 142.35 | 0.25 cents | applied, make check green | yes |
+| c-h3 | B | 74.19 | 0.36 cents | closed, pass | yes |
+| c-h3 repeat | B | 74.81 | 0.37 cents | closed, pass | yes |
 
-## Что показали числа
+## What the numbers showed
 
-**Когда патч приземляется, коробка примерно вдвое быстрее.** На `c-h3` B — 74 секунды против 142 у A,
-и повтор даёт тот же вердикт за те же 74,7 секунды. Разбивка B: модель 1,6 с, ворота 0,02 с,
-проверки 72,3 с, коммит 0,03 с. В проверках линт 0,07 с, типы 4 с, тесты среды 74 с; набор trajan не
-выбран, потому что правка его путей не касается.
+**When the patch lands, the box is about twice as fast.** On `c-h3` B is 74 seconds against 142 for A, and the
+repeat gives the same verdict in the same 74.7 seconds. Breakdown of B: model 1.6 s, gate 0.02 s, checks 72.3 s,
+commit 0.03 s. In the checks, lint is 0.07 s, types 4 s, environment tests 74 s; the trajan suite is not selected
+because the edit does not touch its paths.
 
-**Вмешательств в B не было ни в одном прогоне.** Коробка коммитила только после зелёного вердикта и
-писала причину отказа, когда патч не применился.
+**There were no interventions in B in any run.** The box committed only after a green verdict and wrote the reason
+for refusal when the patch did not apply.
 
-**Узкое место — модель, а не лента.** Три прогона из шести не дали применимого патча: на `c-h1` и A, и
-B, на `c-h2` — A. Модель путает контекст в файле на 33 тысячи символов и врёт в заголовках хунков;
-ворота пересчитывают заголовки (D26), но контекст, которого нет в файле, не спасают. Это тот же класс
-отказа, что и в `c-p2`, только теперь он виден на полном цикле.
+**The bottleneck is the model, not the rail.** Three runs out of six produced no applicable patch: on `c-h1` both
+A and B, on `c-h2` — A. The model confuses context in a 33-thousand-character file and lies in hunk headers; the
+gate recomputes the headers (D26), but does not save context that is not in the file. This is the same class of
+failure as in `c-p2`, only now it is visible on the full cycle.
 
-**Цена неоднозначна.** На `c-h3` B дороже A на 0,11 цента (0,36 против 0,25): в промпт коробки входит
-указатель на 300 имён файлов проекта, а промпт A — только сам файл. На неудачных прогонах наоборот: A
-потратил 1,15 и 2,82 цента, B — 0,48 и 0,50.
+**The price is ambiguous.** On `c-h3` B is more expensive than A by 0.11 cents (0.36 against 0.25): the box prompt
+includes a pointer to 300 project file names, while A's prompt has only the file itself. On the failed runs it is
+the opposite: A spent 1.15 and 2.82 cents, B — 0.48 and 0.50.
 
-**Порог не выполнен по двум условиям.** Условие 1 (время) выполнено на единственной паре, где оба
-режима приземлились; условие 3 (вмешательства) выполнено; условие 5 (повтор) выполнено. Условие 2
-(цена) нарушено на `c-h3`; условие 4 (вердикт во всех кейсах) нарушено на `c-h1`. Разбор причин — выше,
-порог не двигаем; следующий шаг — либо урезать указатель файлов в промпте хотфикса, либо признать, что
-эта модель не годится для правок кода, и мерить на той, которая годится.
+**The threshold is not met on two conditions.** Condition 1 (time) is met on the only pair where both modes landed;
+condition 3 (interventions) is met; condition 5 (repeat) is met. Condition 2 (price) is violated on `c-h3`;
+condition 4 (verdict in all cases) is violated on `c-h1`. The analysis of causes is above; we do not move the
+threshold; the next step is either to trim the file pointer in the hotfix prompt, or to admit that this model is
+not suitable for code edits and measure on one that is.
