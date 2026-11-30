@@ -276,7 +276,7 @@ commit rule and the safeguards stayed the same, so the refusal "there is no runn
 
 ---
 
-## ADR-019. A retry only for a reason from the verdict, and only if the change has changed
+## ADR-019. A retry only when the verdict names a reason, and only if the change itself changed
 
 **Accepted 2026-11-24, to be implemented together with the campaign.** In auto mode a retry after a
 non-`pass` verdict is allowed when the reason is named by the verdict and lies inside the task's paths
@@ -2690,6 +2690,13 @@ docstrings are already English.
 **What is not translated.** `memory/` — the shift handoff and the bank reports — is working notes
 and never enters the repository. `docs/concept.md` is the owner's verbatim baseline text and stays
 word for word in Russian; it is the source of the project, not our prose.
+
+**One exception, named by the owner.** `README.ru.md` at the root and `trajan/README.ru.md` stay as
+Russian translations of their English originals, cross-linked both ways: the repository is public and
+these two are its shop window for Russian readers. They are maintained, not abandoned — a change to
+the English README that a Russian reader would need is carried over in the same change. Everything
+else in the repository follows the rule without exceptions, so a new `*.ru.md` needs a decision here
+first.
 
 **What is not touched now.** Russian runtime messages inside the code (227 lines) and Russian test
 data (140 lines) stay as they are: they are what the owner and the roles read while the box works,

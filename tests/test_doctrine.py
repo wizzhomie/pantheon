@@ -25,8 +25,8 @@ def test_a_new_box_carries_the_rules(tmp_path: Path) -> None:
     text = rules.read_text(encoding="utf-8")
     for name in ("Explorator", "Artifex", "Censor"):
         assert name in text, name
-    assert "путь, а не единственная схема" in text
-    assert "неподвижно" in text.lower()
+    assert "a path, not the only scheme" in text.lower()
+    assert "fixed" in text.lower()
 
 
 def test_the_hash_is_the_file_and_changes_with_it(tmp_path: Path) -> None:
