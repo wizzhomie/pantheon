@@ -22,39 +22,40 @@ The file `persona/executor.toml` in the box:
 ```toml
 schema_version = 1
 command = "/home/ubuntu/pantheon/bin/pantheon-executor"
-model = "deepseek-flash"   # необязательно: имя по умолчанию
+model = "deepseek-flash"   # optional: the default name
 max_seconds = 300
 max_cents = 5
-max_output_tokens = 32768  # необязательно: потолок выдачи провайдера по умолчанию
-max_steps = 6              # необязательно: потолок вызовов на задачу
-engine = "one-shot"        # необязательно: движок для видов без своей записи
+max_output_tokens = 32768  # optional: the provider's default output ceiling
+max_steps = 6              # optional: the ceiling on calls per task
+engine = "one-shot"        # optional: the engine for kinds without a record of their own
 
-# Модель по виду задачи: ключ — `kind` из файла задачи. Тариф (долларов за миллион
-# токенов) объявляет коробка, иначе цена второго вида считалась бы по чужому прайсу.
-# `max_output_tokens` — потолок самой модели, если он ниже общего.
+# The model by task kind: the key is the `kind` of the task file. The rate (dollars per million
+# tokens) is declared by the box, otherwise a second kind would be priced at somebody else's rate.
+# `max_output_tokens` is the model's own ceiling, when it is lower than the common one.
 [models.docs]
 model = "deepseek-chat"
 price_in = 0.15
 price_out = 0.60
 max_output_tokens = 32768
 
-# Форма изменения объявляет только масштаб правки. Комнату вызова коробка считает из
-# денег задачи, а не из формы: одна строка может требовать больше размышления, чем
-# перепечатка файла, и на этом endpoint размышление входит в те же токены.
+# The shape declares the size of the edit only. The box computes the room for a call from the
+# task's money, not from the shape: one line may need more thinking than retyping a file, and on
+# this endpoint thinking is charged in the same tokens.
 [shapes.patch]
 max_changed_lines = 40
 max_files = 1
 
-# Граница исполнения: после неё one-shot не запускается. L1 — shape patch, без self_check,
-# не больше файлов/строк ниже; L2 — есть self_check и потолок вызовов; L3 — всё остальное,
-# и это отказ `needs-agent`, пока агента нет. Без таблицы граница не enforced (legacy).
+# The execution boundary: past it one-shot does not run. L1 is a patch shape, no self_check,
+# no more files/lines than below; L2 has a self_check and a ceiling on calls; L3 is everything
+# else, and it is a `needs-agent` refusal while there is no agent. Without the table the boundary
+# is not enforced (legacy).
 [execution]
 one_shot_max_files = 2
 one_shot_max_changed_lines = 30
 steps_max_files = 3
 steps_max_changed_lines = 100
 
-# Движок по виду задачи: ключ — `kind` из файла задачи. Вид без записи получает `engine`.
+# The engine by task kind: the key is the `kind` of the task file. A kind without a record gets `engine`.
 [engines]
 bugfix = "steps"
 ```
@@ -121,7 +122,7 @@ A task arrives as a JSON object on stdin and at the same time is stored in `tabu
   "model": "deepseek-flash",
   "engine": "steps",
   "engine_choice": "steps, declared for kind bugfix",
-  "context": {"…": "пакет контекста, если коробка его собрала"},
+  "context": {"…": "the context package, if the box collected one"},
   "previous": null
 }
 ```
@@ -353,7 +354,7 @@ Enabling in the box:
 ```bash
 cp ~/pantheon/castra/trajan/persona/executor.toml.example \
    ~/pantheon/castra/trajan/persona/executor.toml
-# в файле: command = "/home/ubuntu/pantheon/bin/pantheon-executor"
+# in the file: command = "/home/ubuntu/pantheon/bin/pantheon-executor"
 PANTHEON_MODEL_KEY=… PANTHEON_MODEL=deepseek-flash \
 PANTHEON_MODEL_PRICE_IN=0.30 PANTHEON_MODEL_PRICE_OUT=1.20 \
 ./bin/pantheon dispatch trajan --task mandata/t-2.toml
