@@ -13,6 +13,12 @@ The design rule is **rigid in control, flexible in execution**: a small task may
 call, a complex one needs an agent that reads, runs the check and changes its approach — and both
 answer to the same gate, budget and verdict.
 
+![The whole pipeline: from a task to a checked, recorded change](docs/assets/pipeline.png)
+
+*The whole way on one plate: the frame the owner and the architect fix once, the free gates that run
+before any model is paid, what the executor produces, the gates a change passes before it exists in
+the tree, and how a run is closed and kept. Every station writes to the record.*
+
 ![The box: one project inside three rings](docs/assets/pantheon-01-box.jpg)
 
 *The project sits in the middle. **Caesar** decides who may write where, **Aurelius** asks whether the
