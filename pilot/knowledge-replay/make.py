@@ -29,7 +29,7 @@ BOXES_ROOT = ROOT / "castra"
 BOX_NAME = "docflow"
 PROJECT_CWD = Path("/home/ubuntu")
 MODEL = "deepseek-flash"
-MAX_TOKENS = 700
+MAX_TOKENS = 3000
 SCHEMA_VERSION = 1
 
 SYSTEM = (
@@ -58,6 +58,7 @@ class Built:
 
     case: Case
     entry: archivum.Entry
+    excluded: tuple[str, ...]
     line: str
     block_a: tuple[str, ...]
     block_b: tuple[str, ...]
@@ -160,7 +161,8 @@ def build_case(
             f"{list(entry.scope)}"
         )
     at = _at(entry.at)
-    index, _ = knowledge.build(box, when, history_until=at)
+    family = _same_task(box, entry.goal)
+    index, _ = knowledge.build(box, when, history_until=at, history_except=family)
     line = knowledge.one_line(index, case.paths)
     pack = context_pack.build(box, entry.task, case.paths, when=at)
     body = tuple(item for item in pack.lines if not item.startswith("knowledge: "))
@@ -170,11 +172,27 @@ def build_case(
     return Built(
         case=case,
         entry=entry,
+        excluded=family,
         line=line,
         block_a=body,
         block_b=block_b,
         request_a=request(entry, body),
         request_b=request(entry, block_b),
+    )
+
+
+def _same_task(box: boxes.Box, goal: str) -> tuple[str, ...]:
+    """The addresses of the same ask, worded differently.
+
+    One task is often closed several times: the wording changes, the work does not. Those
+    entries are not the project's past for this change, only its twins — reading them back is
+    the measurement answering its own question.
+    """
+    words = " ".join(goal.split())
+    return tuple(
+        entry.address
+        for entry in archivum.entries(box.root)
+        if " ".join(entry.goal.split()) == words
     )
 
 
@@ -204,6 +222,7 @@ def manifest(built: tuple[Built, ...], now: datetime, box: boxes.Box) -> dict[st
                 "paths": list(item.case.paths),
                 "touched": list(item.entry.touched),
                 "knowledge": item.line or None,
+                "excluded": list(item.excluded),
                 "block_chars": {"a": item.chars_a, "b": item.chars_b},
                 "requests": {
                     "a": f"requests/{item.case.id}-a.json",

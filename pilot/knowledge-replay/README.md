@@ -50,6 +50,13 @@ nor anything that came after it: the archive claims are filtered by `at < histor
 the declared model, the code facts and the context claims still describe the project as it is
 now. The graph line in B is therefore the past; A has no such line.
 
+The cut has a second half that the archive makes necessary. One task is closed several times in
+this box (the same ask, a different wording, a different level), and time alone does not tell
+those siblings apart: the earlier attempt of *this* task would sit in the past and hand back the
+answer. So `make.py` also drops every archive entry whose goal is the same words as the
+change being replayed (`knowledge.build(..., history_except=...)`). The rule is applied to the
+whole archive before the run and the case list is not touched afterwards.
+
 The block's history line is not cut: `harness/context.py` has no archive cutoff, so both arms
 see the same records line (including, on early cases, a later record named). That is a
 limitation of the pilot, not of the two arms' difference: the difference is exactly the one
@@ -148,6 +155,13 @@ The comparison is path arithmetic (the rule is also in `score.py`'s docstring):
 **Arm B names at least one actual path that arm A missed, on at least 3 of the 12 cases, while
 naming no more than 2 extra files per case in total, and costs no more than 2× arm A.**
 
+Three of the twelve are controls: on `crm-tests`, `dedupe-steps` and `prometheus-escapes` the
+graph has nothing to say after the sibling cut (the files are tests, or the only earlier work is
+the same ask), so the line is empty and B is byte-for-byte A. They are kept because silence is a
+statement: a graph that says nothing must cost nothing and change nothing. The threshold applies
+to the nine cases that carry a line; the controls must stay identical, and if they do not, the
+line is being inserted somewhere it does not belong.
+
 `score.py` prints this rule against the numbers and says `MET` or `NOT MET`; it does not change
 the rule. Cost is the sum of the `cost_cents` the adapter reported, and the comparison is B/A.
 
@@ -168,6 +182,10 @@ threshold on the same twelve cases.
   score that as a miss or an extra.
 - **The predictor may be wrong.** Twelve cases, one run, one model, one temperature: the numbers
   are a signal, not a population estimate.
+- **Two lines are an inventory, not a history.** On `iban-checksum` and `money-thousands` no
+  earlier change touched the file, so the line names the component and the promise it serves and
+  counts nothing. That is the graph being honest about a young file; it is also the weakest form
+  of the line, and it is in the run on purpose.
 - **The pack's history line is not historical.** Both arms see the records line as of now; only
   the knowledge line is cut at the change. On early cases that line can name a later record.
 - **Code facts are current, not historical.** The cutoff filters archive claims only, as
@@ -178,5 +196,6 @@ threshold on the same twelve cases.
 
 ## Status
 
-No call has been made. The table from `make.py --dry-run` is the last thing to read before
-spending money; the threshold above is already fixed.
+Run on 2026-12-01: threshold **NOT MET**, because the metric was the wrong question — the prompt
+hands the model the declared paths, and they already are the answer. `REPORT.md` carries the
+numbers, the two attempts (2.79 ¢), and what the next test has to measure instead.
