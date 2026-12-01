@@ -755,6 +755,23 @@ def _gaps(
                         ),
                     )
                 )
+    known = {entity.id for entity in entities}
+    for claim in claims:
+        if (
+            claim.source == "declared"
+            and claim.relation != "defined_in"
+            and claim.target not in known
+        ):
+            gaps.append(
+                Gap(
+                    kind="dangling",
+                    subject=claim.target,
+                    detail=(
+                        f"declared relation {claim.relation} from {claim.subject} points at "
+                        f"nothing the model knows"
+                    ),
+                )
+            )
     for cycle in _cycles(claims):
         gaps.append(
             Gap(kind="cycle", subject=cycle[0], detail="imports form a cycle: " + " → ".join(cycle))
@@ -922,13 +939,7 @@ def impact(index: Index, paths: tuple[str, ...]) -> dict[str, Any]:
                 if claim.relation == "constrains" and claim.target in ids
             }
         ),
-        "requirements": sorted(
-            {
-                claim.subject
-                for claim in index.claims
-                if claim.relation == "checked_by" and claim.subject in ids
-            }
-        ),
+        "requirements": requirements_for(index, ids),
         "changes": sorted(
             {
                 claim.subject
@@ -938,6 +949,34 @@ def impact(index: Index, paths: tuple[str, ...]) -> dict[str, Any]:
         ),
         "gaps": [gap.json() for gap in index.gaps if gap.subject in ids],
     }
+
+
+def requirements_for(index: Index, ids: set[str]) -> list[str]:
+    """The promises these entities serve, found by walking up the ``part_of`` edges.
+
+    A module rarely promises anything by itself: ``routing`` is part of the core, and the core is
+    what implements R1. That one step of walk is the whole point of having relations at all —
+    the relation is written once, where it is true, and read from anywhere below it.
+    """
+    reached = set(ids)
+    frontier = set(ids)
+    while frontier:
+        up = {
+            claim.target
+            for claim in index.claims
+            if claim.relation == "part_of" and claim.subject in frontier
+        } - reached
+        if not up:
+            break
+        reached |= up
+        frontier = up
+    return sorted(
+        {
+            claim.target
+            for claim in index.claims
+            if claim.relation == "implements" and claim.subject in reached
+        }
+    )
 
 
 def render_impact(answer: dict[str, Any]) -> list[str]:

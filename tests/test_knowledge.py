@@ -323,3 +323,57 @@ def test_the_cli_says_when_nothing_was_built(
     assert "nothing built yet" in capsys.readouterr().out
     assert main(["--castra", str(root), "know", "brief", box.name, "a.py"]) == 2
     assert "nothing built yet" in capsys.readouterr().out
+
+
+def test_a_promise_is_reached_through_the_component(tmp_path: Path) -> None:
+    declared = """\
+schema_version = 1
+
+[project]
+name = "probe"
+
+[[entity]]
+id = "core"
+kind = "component"
+title = "Core"
+paths = ["a.py"]
+
+[[entity]]
+id = "a"
+kind = "module"
+title = "Module A"
+paths = ["a.py"]
+
+[[relation]]
+type = "part_of"
+from = "a"
+to = "core"
+
+[[relation]]
+type = "implements"
+from = "core"
+to = "R1"
+"""
+    files = {
+        ".pantheon/knowledge.toml": declared,
+        ".trajan/context.toml": CONTEXT,
+        ".trajan/policy.toml": POLICY,
+    }
+    box = make_box(tmp_path, files)
+    index, _ = knowledge.build(box)
+    answer = knowledge.impact(index, ("a.py",))
+    assert answer["requirements"] == ["R1"]
+
+
+def test_an_unknown_relation_type_is_an_error(tmp_path: Path) -> None:
+    broken = MODEL + '\n[[relation]]\ntype = "describes"\nfrom = "a"\nto = "ghost"\n'
+    box = make_box(tmp_path, {".pantheon/knowledge.toml": broken})
+    with pytest.raises(boxes.HarnessError, match="relation type"):
+        knowledge.build(box)
+
+
+def test_a_declared_relation_to_nowhere_is_a_gap(tmp_path: Path) -> None:
+    dangling = MODEL + '\n[[relation]]\ntype = "described_in"\nfrom = "a"\nto = "ghost"\n'
+    box = make_box(tmp_path, {".pantheon/knowledge.toml": dangling})
+    index, _ = knowledge.build(box)
+    assert any(gap.kind == "dangling" and gap.subject == "ghost" for gap in index.gaps)
