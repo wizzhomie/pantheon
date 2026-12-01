@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +20,31 @@ def make_box(tmp_path: Path) -> boxes.Box:
     project.mkdir()
     (project / "README.md").write_text("проект\n", encoding="utf-8")
     return boxes.new_box(tmp_path / "castra", project, "probe")
+
+
+def test_a_project_with_its_own_connectors_does_not_stop_the_command(tmp_path: Path) -> None:
+    """The box has no ``connectors``; a project that has one must not shadow the harness's.
+
+    The connector is a package of the checkout, and importing it at the top of the command made
+    every call in a DocFlow box die on the project's own ``connectors`` (CRM connectors, no
+    ``dsh_hermes``). The command has to start for a role even when nothing is mounted but the
+    harness, the doctrine and the project.
+    """
+    project = tmp_path / "project"
+    (project / "connectors").mkdir(parents=True)
+    (project / "connectors" / "__init__.py").write_text("", encoding="utf-8")
+    root = Path(__file__).resolve().parent.parent
+    done = subprocess.run(
+        [sys.executable, "-m", "harness", "--help"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(root)},
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "connectors.dsh_hermes" not in done.stderr
+    assert "usage: pantheon" in done.stdout
 
 
 def test_the_window_gets_two_names_and_everything_else_is_the_providers() -> None:

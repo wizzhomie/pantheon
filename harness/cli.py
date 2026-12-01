@@ -19,8 +19,6 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from connectors.dsh_hermes import bridge
-
 from . import (
     archivum,
     augustus,
@@ -2009,7 +2007,16 @@ def _list(args: argparse.Namespace, root: Path) -> int:
 
 
 def _connector_dsh(args: argparse.Namespace, root: Path) -> int:
-    """Serve the DSH window's model endpoint, backed by the box's own agent sessions."""
+    """Serve the DSH window's model endpoint, backed by the box's own agent sessions.
+
+    The connector is imported here, not at the top of the command: it is a package of the
+    checkout (``connectors/<surface>/``), and a box mounts the harness, the doctrine, Trajan
+    and the project — not ``connectors``. Importing it eagerly made every command in a box die
+    on a project that happens to have a ``connectors`` package of its own, which is what every
+    DocFlow box has.
+    """
+    from connectors.dsh_hermes import bridge
+
     box = boxes.find_box(root, args.name, Path.cwd())
     bridge.serve(box, args.host, args.port, args.upstream)
     return 0
