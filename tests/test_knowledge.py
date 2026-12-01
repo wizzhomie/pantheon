@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from harness import box as boxes
-from harness import knowledge
+from harness import context, knowledge
 from harness.cli import main
 
 MODEL = """\
@@ -377,3 +377,47 @@ def test_a_declared_relation_to_nowhere_is_a_gap(tmp_path: Path) -> None:
     box = make_box(tmp_path, {".pantheon/knowledge.toml": dangling})
     index, _ = knowledge.build(box)
     assert any(gap.kind == "dangling" and gap.subject == "ghost" for gap in index.gaps)
+
+
+def test_a_scope_question_finds_the_module_behind_it(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    archive(box)
+    index, _ = knowledge.build(box)
+    answer = knowledge.impact(index, ("*.py",))
+    assert "a" in answer["entities"]
+    line = knowledge.one_line(index, ("*.py",))
+    assert line and "changes" in line
+
+
+def test_the_one_line_names_the_promise_and_stays_short(tmp_path: Path) -> None:
+    files = {".pantheon/knowledge.toml": MODEL, ".trajan/context.toml": CONTEXT}
+    files[".trajan/policy.toml"] = POLICY
+    box = make_box(tmp_path, files)
+    archive(box)
+    index, _ = knowledge.build(box)
+    line = knowledge.one_line(index, ("a.py",))
+    assert "Module A" in line
+    assert "serves R1" in line
+    assert len(line) <= 170
+
+
+def test_the_context_pack_carries_the_line_and_records_it(tmp_path: Path) -> None:
+    files = {".pantheon/knowledge.toml": MODEL, ".trajan/context.toml": CONTEXT}
+    files[".trajan/policy.toml"] = POLICY
+    box = make_box(tmp_path, files)
+    archive(box)
+    knowledge.build(box)
+    pack = context.build(box, "t-next", ("a.py",))
+    text = "\n".join(pack.lines)
+    assert "knowledge: " in text
+    assert "Module A" in text
+    assert pack.knowledge_digest
+    assert pack.json()["knowledge"] == {"line": pack.knowledge, "digest": pack.knowledge_digest}
+    assert context._chars(pack.lines) <= pack.limit
+
+
+def test_a_pack_without_a_built_index_says_nothing_about_knowledge(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    pack = context.build(box, "t-next", ("a.py",))
+    assert "knowledge:" not in "\n".join(pack.lines)
+    assert pack.json()["knowledge"] is None

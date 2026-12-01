@@ -230,11 +230,11 @@ class Index:
         )
 
     def touching(self, path: str) -> tuple[Entity, ...]:
-        """The entities a path belongs to, in declaration order."""
+        """The entities a path or a declared scope belongs to, in declaration order."""
         return tuple(
             item
             for item in self.entities
-            if any(_covers(pattern, path) for pattern in item.paths)
+            if any(_near(pattern, path) for pattern in item.paths)
         )
 
 
@@ -825,6 +825,14 @@ def _exists(project: Path, pattern: str) -> bool:
     return (project / pattern).exists()
 
 
+def _near(declared: str, query: str) -> bool:
+    """Whether a question about a path, or a whole scope, speaks about this entity's path."""
+    if _covers(declared, query) or _covers(query, declared):
+        return True
+    root = query.rstrip("/*")
+    return bool(root) and declared.startswith(root + "/")
+
+
 def _covers(pattern: str, path: str) -> bool:
     """Whether a declared path pattern speaks about this path: exact, prefix, or glob."""
     if pattern.endswith("/**"):
@@ -924,6 +932,57 @@ def _line(index: Index, entity: Entity) -> str:
     if gaps:
         parts.append("gap: " + gaps[0].detail)
     return "; ".join(parts)
+
+
+def one_line(
+    index: Index, paths: tuple[str, ...], limit: int = 170
+) -> str:
+    """The consequence for these paths as one line, for a block that has 600 characters.
+
+    The pack already spends its room on the frame and one line of history; this line has to earn
+    its place, so it carries only what a model cannot read off the paths: how often the entity
+    moved, what promise it serves, and what is missing. Empty when the model says nothing.
+    """
+    chosen: list[Entity] = []
+    for path in paths:
+        for entity in index.touching(path):
+            if entity not in chosen:
+                chosen.append(entity)
+    if not chosen:
+        return ""
+    moved = [
+        entity
+        for entity in chosen
+        if any(claim.evidence == "fact" and claim.at for claim in index.about(entity.id))
+    ]
+    parts: list[str] = []
+    informative = False
+    for entity in (moved or chosen)[:2]:
+        moves = [
+            claim
+            for claim in index.about(entity.id)
+            if claim.evidence == "fact" and claim.at
+        ]
+        piece = entity.title
+        if moves:
+            latest = max(moves, key=lambda claim: str(claim.at))
+            piece += f": {len(moves)} changes, latest {str(latest.at)[:10]} ({latest.anchor})"
+            informative = True
+        served = requirements_for(index, {entity.id})
+        if served:
+            piece += f", serves {', '.join(served)}"
+            informative = True
+        parts.append(piece)
+    gaps = [gap for gap in index.gaps if gap.subject in {entity.id for entity in chosen}]
+    if gaps:
+        parts.append(f"gap: {gaps[0].detail}")
+        informative = True
+    if not informative:
+        return ""
+    text = " | ".join(parts)
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip(" ,;:·—-") + "…"
+    return text
 
 
 def impact(index: Index, paths: tuple[str, ...]) -> dict[str, Any]:

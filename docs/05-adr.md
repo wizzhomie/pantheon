@@ -2806,3 +2806,23 @@ that can answer "what else moves", and the report of what it cannot answer is a 
 **What it is not.** It is not a gate: nothing refuses a task because of a relation yet. It does not
 replace the agent's memory — prose stays prose, and it is exactly a claim. And it is not a graph
 database: if a project ever outgrows one file, that is a separate decision with its own numbers.
+
+## ADR-094. The knowledge line goes into the pack, and the pack keeps one consequence
+
+**Accepted 2026-12-01.** The index is worth nothing until an agent reads it while working, so the
+context pack gained one line: the entity a task's paths belong to, how often it moved, the promise
+it serves, and the gap over it. It is assembled by code, from sources code can re-read, and the
+pack's JSON records both the line and the digest of the build it came from, so a run can say
+exactly what the model was told.
+
+**It shares the block instead of growing it.** The block stays at 600 characters — the number that
+was measured as one consequence line. The knowledge line takes at most 220 of them, and when it
+speaks the history line stops quoting the goal, because the goal is already in the knowledge line:
+two lines saying the same thing in different words would spend a third of the block on repetition.
+The instruction that undoing a recorded decision is the owner's call survives both branches — it is
+the one sentence in the block that is not a fact but a rule.
+
+**Silence is a statement.** No built index means no line: the block then says nothing about
+knowledge rather than looking like a project with nothing to say. An index that knows these paths
+only as names says nothing either, unless it can name a promise or a gap. `brief` remains the full
+answer for a person and for the architect; the pack gets the one line a model can use.

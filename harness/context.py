@@ -25,11 +25,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import box as boxes
-from . import caesar, records
+from . import caesar, knowledge, records
 from . import frame as frames
 
 SCHEMA_VERSION = 1
 MAX_SELECTED = 6
+KNOWLEDGE_CHARS = 220
+"""What the knowledge line may take from the block: a share, never the block's whole room."""
 LIMIT_CHARS = 600
 """The block's size cap in characters: one line of consequence, not a second task."""
 STAMP = "%Y%m%dT%H%M%SZ"
@@ -59,6 +61,8 @@ class Pack:
     limit: int
     omitted: dict[str, int]
     named: tuple[str, ...] = ()
+    knowledge: str = ""
+    knowledge_digest: str = ""
     """The addresses the task named itself, in the order it named them."""
 
     @property
@@ -101,6 +105,11 @@ class Pack:
                 "max": MAX_SELECTED,
             },
             "lines": list(self.lines),
+            "knowledge": (
+                {"line": self.knowledge, "digest": self.knowledge_digest}
+                if self.knowledge
+                else None
+            ),
         }
 
 
@@ -168,7 +177,8 @@ def build(
         omitted["over_limit"] = len(picked) - room
         picked = picked[:room]
     selected = named_selected + picked
-    lines = _lines(standing, digest, selected, matched, len(named_selected))
+    said, index_digest = _knowledge(box, patterns)
+    lines = _lines(standing, digest, selected, matched, len(named_selected), said)
     return Pack(
         task=identifier,
         built_at=moment.isoformat().replace("+00:00", "Z"),
@@ -180,6 +190,8 @@ def build(
         limit=LIMIT_CHARS,
         omitted=omitted,
         named=tuple(selection.entry.address for selection in named_selected),
+        knowledge=said,
+        knowledge_digest=index_digest,
     )
 
 
@@ -242,14 +254,28 @@ def _lines(
     selected: list[Selection],
     matched: int,
     named: int,
+    said: str = "",
 ) -> list[str]:
     """What the model is told: the frame it rests on and one line of consequence."""
     head = [
         "CONTEXT (assembled by code from the box's records, not by a search):",
         f"frame: {standing.line()}",
     ]
-    budget = LIMIT_CHARS - _chars(head) - 1
-    return [*head, _history(digest, selected, matched, named, budget)]
+    told = [f"knowledge: {said}"] if said else []
+    budget = LIMIT_CHARS - _chars(head) - _chars(told) - 1
+    return [*head, *told, _history(digest, selected, matched, named, budget, quote=not said)]
+
+
+def _knowledge(box: boxes.Box, patterns: tuple[str, ...]) -> tuple[str, str]:
+    """The project's knowledge about these paths, if the box has built any.
+
+    Absent index means the project has not asked for one: the block then says nothing about it
+    rather than looking like a project with nothing to say.
+    """
+    index = knowledge.read(box)
+    if index is None:
+        return "", ""
+    return knowledge.one_line(index, patterns, KNOWLEDGE_CHARS), index.digest
 
 
 def _history(
@@ -258,6 +284,7 @@ def _history(
     matched: int,
     named: int,
     budget: int,
+    quote: bool = True,
 ) -> str:
     """One line: how much history there is, which decision came last, and whose call undoing it is.
 
@@ -278,13 +305,16 @@ def _history(
         lead = f"history: {changes}; the task named {newest.entry.task} ({verdict}) "
     else:
         lead = f"history: {changes} on these paths; the latest is {newest.entry.task} ({verdict}) "
-    head = lead + '"'
     tail = (
-        '". Reversing a recorded decision is the owner\'s call: if the task does not ask for it, '
+        "Reversing a recorded decision is the owner's call: if the task does not ask for it, "
         "do not undo it"
     )
-    room = max(budget - len(head) - len(tail) - 1, 20)
-    return head + _short(newest.entry.goal, room) + tail
+    if not quote:
+        return lead.rstrip() + ". " + tail
+    head = lead + '"'
+    quoted = '" ' + tail
+    room = max(budget - len(head) - len(quoted) - 1, 20)
+    return head + _short(newest.entry.goal, room) + quoted
 
 
 def _short(text: str, room: int) -> str:
