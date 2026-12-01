@@ -2761,3 +2761,48 @@ can stop instead of asking permission after the bill.
 
 **What it is not.** It is not a budget gate in the dispatch path: it reports, it does not refuse a
 task. Making it a gate is a separate decision with its own numbers.
+
+## ADR-093. The knowledge index: named things in two homes, and nothing promoted by a sentence
+
+**Accepted 2026-12-01.** The box keeps a great deal of evidence — a verification report per run, an
+archive of closed changes with its reason and commit, a digest of records — and none of it is named.
+A record says `crm.py` was touched; nothing says what `crm.py` is, which promise it serves, or what
+else moves when it moves. So "what does this change reach" is answered by a model reading text, not
+by the box reading relations.
+
+**The prior that shaped the answer.** In the context-block pilot a model was given a list of pointers
+to past records on the same paths, and its answer came back byte for byte the same as without them.
+A graph that hands over an inventory of nodes is therefore a decoration. What a model is given here
+is one line of consequence — how often an entity moved, when last, why, what checks it, what is
+missing — and the full selection stays in the JSON for a person.
+
+**Two homes, because the project already has two levels.** The project **declares** what it is in
+`.pantheon/knowledge.toml`: entities, relations, paths. It is reviewed like code and enters the
+frame's approval, so "the model of this project was accepted" is the same ceremony the owner already
+knows. The box keeps **why that is believable** — sources, addresses, digests, commits — under
+`tabularium/knowledge/`, rebuilt from scratch and safe to delete. One file would either put machine
+churn into git or make the project lose its relations when the box moves.
+
+**Three kinds of statement, never one field.** A **fact** is re-readable at a commit: an import, a
+declared layer, a closed change. An **intent** is declared and accepted, and binds only while it is
+approved. A **claim** is prose with an address, and binds nothing — which is the whole point, because
+the way to a fact is a check with a commit behind it, not a sentence that sounds confident. Status is
+computed, never stored: `stale` is a source whose bytes no longer hash the same, and a missing
+relation is not a status but an object — a gap — so that what is absent can be listed and counted
+instead of passing for a pass. The declared model reuses the vocabulary the project already has
+(`approved` / `proposed` / `superseded`, ADR-004) rather than inventing six new words.
+
+**What it reads, and what it does not.** Today: the project's own modules and their imports
+(`ast`), the declared architecture model, `.trajan/context.toml` with its requirement → check links,
+and the archive of closed changes. It does **not** read verification reports, prose chapters, ADRs,
+role notes or coverage yet; each is a later source, and a source that is not read is reported as a
+warning, never as a silently empty graph. Two builds over one tree produce one digest, so a change
+of the graph means a change of the project.
+
+**Cost.** Building DocFlow from the code and the archive: 1.5 s, no model call, 91 entities and 329
+claims. Nothing here needs a server, an embedding or a reasoner; the shape chosen is the smallest
+that can answer "what else moves", and the report of what it cannot answer is a gap.
+
+**What it is not.** It is not a gate: nothing refuses a task because of a relation yet. It does not
+replace the agent's memory — prose stays prose, and it is exactly a claim. And it is not a graph
+database: if a project ever outgrows one file, that is a separate decision with its own numbers.

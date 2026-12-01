@@ -35,6 +35,7 @@ from . import (
     executor,
     fluxus,
     frame,
+    knowledge,
     mutation,
     preflight,
     rails,
@@ -325,6 +326,41 @@ def _parser() -> argparse.ArgumentParser:
     )
     ledger_parser.add_argument("--json", action="store_true", help="the digest as JSON")
     ledger_parser.set_defaults(handler=_records)
+
+    know_parser = commands.add_parser(
+        "know",
+        help="the project's knowledge: named things, typed relations, and the gaps between them",
+        description=(
+            "The project declares what it is (`.pantheon/knowledge.toml`, reviewed like code); "
+            "the box keeps why that is believable (sources, addresses, digests, commits) under "
+            "`tabularium/knowledge/`, rebuilt from scratch. `build` reads every source and writes "
+            "the answer; `status` says how much of it is fact, intent or merely asserted; `brief` "
+            "gives a model one line of consequence for some paths; `impact` says what else moves."
+        ),
+    )
+    know_commands = know_parser.add_subparsers(dest="action", required=True, metavar="action")
+    know_build = know_commands.add_parser("build", help="read the sources and write the answer")
+    know_build.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    know_build.add_argument("--json", action="store_true", help="the built answer as JSON")
+    know_build.set_defaults(handler=_know_build)
+    know_status = know_commands.add_parser("status", help="what is known, and what is missing")
+    know_status.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    know_status.add_argument("--json", action="store_true", help="the whole answer as JSON")
+    know_status.set_defaults(handler=_know_status)
+    know_brief = know_commands.add_parser(
+        "brief", help="one line of consequence for these paths, as a model would be told"
+    )
+    know_brief.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    know_brief.add_argument("paths", nargs="*", default=[], help="project-relative paths")
+    know_brief.add_argument("--json", action="store_true", help="the brief with its selection")
+    know_brief.set_defaults(handler=_know_brief)
+    know_impact = know_commands.add_parser(
+        "impact", help="what else moves when these paths move"
+    )
+    know_impact.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    know_impact.add_argument("paths", nargs="*", default=[], help="project-relative paths")
+    know_impact.add_argument("--json", action="store_true", help="the answer as JSON")
+    know_impact.set_defaults(handler=_know_impact)
 
     campaign_parser = commands.add_parser(
         "campaign", help="a plan in the repository, and the verdict the code computes about it"
@@ -1391,6 +1427,61 @@ def _declared_reviewer(box: boxes.Box) -> contour.Reviewer | None:
         max_cents=config.max_cents,
         when_paths=config.when_paths,
     )
+
+
+def _know_build(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    index, record = knowledge.build(box)
+    if args.json:
+        print(json.dumps(index.json(), indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(knowledge.render_status(index, box.project)))
+        print(f"written {record.path}")
+    return EXIT_OK
+
+
+def _know_status(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    index = knowledge.read(box)
+    if index is None:
+        if args.json:
+            print(json.dumps({"built": False}, indent=2))
+        else:
+            print("knowledge: nothing built yet — `pantheon know build` reads the sources")
+        return EXIT_OK
+    if args.json:
+        print(json.dumps(index.json(), indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(knowledge.render_status(index, box.project)))
+    return EXIT_OK
+
+
+def _know_brief(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    index = knowledge.read(box)
+    if index is None:
+        print("knowledge: nothing built yet — `pantheon know build` reads the sources")
+        return EXIT_CANNOT
+    lines, payload = knowledge.brief(index, tuple(args.paths), box.project)
+    if args.json:
+        print(json.dumps({**payload, "lines": lines}, indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(lines))
+    return EXIT_OK
+
+
+def _know_impact(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    index = knowledge.read(box)
+    if index is None:
+        print("knowledge: nothing built yet — `pantheon know build` reads the sources")
+        return EXIT_CANNOT
+    answer = knowledge.impact(index, tuple(args.paths))
+    if args.json:
+        print(json.dumps(answer, indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(knowledge.render_impact(answer)))
+    return EXIT_OK
 
 
 def _campaign(args: argparse.Namespace, root: Path) -> int:
