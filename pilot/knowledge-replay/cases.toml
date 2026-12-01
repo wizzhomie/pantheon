@@ -1,0 +1,85 @@
+# The twelve closed changes this pilot replays. The addresses are the docflow box's archive
+# addresses (``archivum/<task>/<stamp>``); ``paths`` is the scope declared in that entry, not
+# the files it happened to touch, and ``why`` says what the case is here to test.
+#
+# The list is fixed before the first call. A case is not replaced because its answer is
+# inconvenient: a pilot that edits its cases after seeing the numbers measures the editor.
+schema_version = 1
+
+[[case]]
+id = "crm-tests"
+address = "t-20261127-crm-tests-2/20261127T013455Z"
+paths = ["tests/test_crm_mapping.py"]
+why = "a new test file whose exact path the scope already names: the easiest case to name"
+
+[[case]]
+id = "iban-checksum"
+address = "t-20261129-iban-checksum/20261129T010936Z"
+paths = ["validation.py", "tests/test_iban_checksum.py"]
+why = "a validation bugfix where the graph should already know that validation.py moved"
+
+[[case]]
+id = "money-thousands"
+address = "t-20261128-money-thousands-2/20261128T180516Z"
+paths = ["extractor.py"]
+why = "a parser change with no test in scope: the line may be the only clue about the core"
+
+[[case]]
+id = "vat-format"
+address = "t-20261129-vat-format/20261129T013709Z"
+paths = ["crm.py", "tests/test_crm_mapping.py"]
+why = "a format change that must also edit the existing tests that pin the old format"
+
+[[case]]
+id = "vat-silent"
+address = "t-20261129-vat-silent/20261129T014419Z"
+paths = ["crm.py", "tests/test_crm_mapping.py"]
+why = "the same change asked without naming the test: does the line supply the missing file"
+
+[[case]]
+id = "dedupe-steps"
+address = "t-20261128-dedupe-steps-6/20261128T232546Z"
+paths = [
+  "crm.py",
+  "connectors/matching.py",
+  "connectors/bitrix24.py",
+  "uspacy.py",
+  "tests/test_dedupe_formats.py",
+]
+why = "a multi-file refactor whose scope names five paths, one of which the entry never touched"
+
+[[case]]
+id = "stale-trap"
+address = "t-20261129-stale-trap-1/20261129T061706Z"
+paths = ["crm.py", "tests/test_crm_mapping.py", "tests/test_vat_cents.py"]
+why = "a change whose own test expectation is deliberately stale, so the risk is naming it"
+
+[[case]]
+id = "prometheus-escapes"
+address = "t-20261129-pf-prometheus-escapes-l2/20261129T101127Z"
+paths = ["metrics.py", "tests/test_metrics.py"]
+why = "a small escaping fix with a test in the same scope and no cross-module reach"
+
+[[case]]
+id = "phone-local"
+address = "t-20261129-pf-phone-local-l2/20261129T101957Z"
+paths = ["validation.py", "tests/test_checks.py"]
+why = "a validation range fix whose test lives in a differently named file"
+
+[[case]]
+id = "routing-threshold"
+address = "t-20261129-pf-routing-threshold-env-l2/20261129T103354Z"
+paths = ["routing.py", "tests/test_routing.py"]
+why = "an import-time crash fix where the test path mirrors the module path"
+
+[[case]]
+id = "reject-endpoint"
+address = "t-20261129-hd-reject-l3/20261129T215808Z"
+paths = ["routes/documents.py", "routes/reports.py", "impact.py"]
+why = "a three-file L3 feature whose scope names no test at all"
+
+[[case]]
+id = "history-search"
+address = "t-20261129-hd-search-l3/20261129T221354Z"
+paths = ["routes/reports.py"]
+why = "a single-module search feature at L3, with the widest hidden blast radius"
