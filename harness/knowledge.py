@@ -875,16 +875,23 @@ def brief(index: Index, paths: tuple[str, ...], project: Path) -> tuple[list[str
         for entity in index.touching(path):
             if entity not in chosen:
                 chosen.append(entity)
+    moved = [
+        entity
+        for entity in chosen
+        if any(claim.evidence == "fact" and claim.at for claim in index.about(entity.id))
+    ]
+    shown = moved[:BRIEF_ENTITIES] if moved else chosen[:BRIEF_ENTITIES]
     lines: list[str] = ["KNOWLEDGE (built by code from sources it can re-read):"]
-    for entity in chosen[:BRIEF_ENTITIES]:
+    for entity in shown:
         lines.append("- " + _line(index, entity))
     if not chosen:
         lines.append(
             "- nothing declared covers these paths: this is new ground, or a part of the project "
             "the model does not name, and the box will not invent one"
         )
-    if len(chosen) > BRIEF_ENTITIES:
-        lines.append(f"- and {len(chosen) - BRIEF_ENTITIES} more entities on these paths")
+    if len(chosen) > len(shown):
+        rest = len(chosen) - len(shown)
+        lines.append(f"- and {rest} more {'entity' if rest == 1 else 'entities'} on these paths")
     stale_paths = {claim.path for claim in stale(index, project)}
     if any(path in stale_paths for path in paths):
         lines.append("- a source here changed after the build: run `pantheon know build`")
