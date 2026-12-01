@@ -352,6 +352,7 @@ def build(
     when: datetime | None = None,
     *,
     history_until: datetime | None = None,
+    history_except: tuple[str, ...] = (),
 ) -> tuple[Index, Build]:
     """Read every source the project has and write one answer with its evidence.
 
@@ -359,8 +360,14 @@ def build(
     see the change it is replaying, nor anything that came after it; the cutoff is what keeps
     the measurement honest. Only archive claims are cut — the declared model, the code and the
     context keep describing the project as it is now. A naive value is read as UTC.
+
+    ``history_except`` names archive addresses that are not this build's history. One task is
+    often asked several times, with the wording changing and the work not: a replay of one
+    attempt must not read its siblings as the project's past, or the line would hand back the
+    answer the measurement is asking for. The cutoff says *when*; this says *what*.
     """
     cutoff = _as_utc(history_until)
+    excepted = frozenset(history_except)
     started = when or datetime.now(UTC)
     project = box.project
     warnings: list[str] = []
@@ -377,7 +384,7 @@ def build(
     for batch in (_model_claims(project, warnings), _context_claims(project, warnings)):
         entities.extend(_new_entities(entities, batch.entities))
         claims.extend(batch.items)
-    claims.extend(_archive_claims(box, entities, cutoff))
+    claims.extend(_archive_claims(box, entities, cutoff, excepted))
     unique_entities, unique_claims = _unique(entities, claims)
     index = _with_digest(
         Index(
@@ -717,15 +724,20 @@ def _archive_claims(
     box: boxes.Box,
     entities: list[Entity],
     history_until: datetime | None = None,
+    history_except: frozenset[str] = frozenset(),
 ) -> list[Claim]:
     """Closed changes as facts: an entry names a commit, a verdict and the paths it touched.
 
     With ``history_until``, an entry whose ``at`` is at or after the cutoff is not a fact yet:
     the replay would otherwise read the change it is replaying as its own past. An entry whose
     timestamp cannot be read is left out for the same reason — it cannot be shown to be before.
+    ``history_except`` drops the addresses of the same task's other attempts, which are not
+    history either: the same ask, a different wording.
     """
     found: list[Claim] = []
     for entry in archivum.entries(box.root):
+        if entry.address in history_except:
+            continue
         at = _as_utc(_entry_time(entry.at))
         if history_until is not None and (at is None or at >= history_until):
             continue

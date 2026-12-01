@@ -192,6 +192,26 @@ def test_the_history_cutoff_drops_the_change_and_everything_after_it(tmp_path: P
     assert naive.digest == cut.digest, "a naive cutoff is UTC, silently"
 
 
+def test_a_sibling_attempt_is_not_history(tmp_path: Path) -> None:
+    box = make_box(tmp_path, {".pantheon/knowledge.toml": MODEL})
+    archive(box, address="t-probe/20261124T120000Z", when="2026-11-24T12:00:00Z")
+    archive(box, address="t-probe2/20261125T120000Z", when="2026-11-25T12:00:00Z")
+    full, _ = knowledge.build(box)
+    assert len([claim for claim in full.claims if claim.source == "archivum"]) == 2
+
+    one, _ = knowledge.build(box, history_except=("t-probe2/20261125T120000Z",))
+    assert {claim.subject for claim in one.claims if claim.source == "archivum"} == {
+        "t-probe/20261124T120000Z"
+    }
+
+    none, _ = knowledge.build(
+        box,
+        history_except=("t-probe/20261124T120000Z", "t-probe2/20261125T120000Z"),
+    )
+    assert not [claim for claim in none.claims if claim.source == "archivum"]
+    assert none.digest != full.digest, "what is left out changes the answer, visibly"
+
+
 def test_the_cutoff_does_not_touch_declared_or_code_claims(tmp_path: Path) -> None:
     box = make_box(tmp_path, {".pantheon/knowledge.toml": MODEL})
     archive(box)
