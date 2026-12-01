@@ -11,6 +11,7 @@ is simply absent.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -171,6 +172,55 @@ def test_two_builds_over_one_tree_are_one_answer(tmp_path: Path) -> None:
     second, _ = knowledge.build(box)
     assert first.digest == second.digest
     assert [item.json() for item in first.claims] == [item.json() for item in second.claims]
+
+
+def test_the_history_cutoff_drops_the_change_and_everything_after_it(tmp_path: Path) -> None:
+    box = make_box(tmp_path, {".pantheon/knowledge.toml": MODEL})
+    archive(box, address="t-probe/20261124T120000Z", when="2026-11-24T12:00:00Z")
+    archive(box, address="t-probe/20261125T120000Z", when="2026-11-25T12:00:00Z")
+    full, _ = knowledge.build(box)
+    assert {claim.subject for claim in full.claims if claim.source == "archivum"} == {
+        "t-probe/20261124T120000Z",
+        "t-probe/20261125T120000Z",
+    }
+    cutoff = datetime(2026, 11, 25, 0, 0, tzinfo=UTC)
+    cut, _ = knowledge.build(box, history_until=cutoff)
+    assert {claim.subject for claim in cut.claims if claim.source == "archivum"} == {
+        "t-probe/20261124T120000Z"
+    }
+    naive, _ = knowledge.build(box, history_until=cutoff.replace(tzinfo=None))
+    assert naive.digest == cut.digest, "a naive cutoff is UTC, silently"
+
+
+def test_the_cutoff_does_not_touch_declared_or_code_claims(tmp_path: Path) -> None:
+    box = make_box(tmp_path, {".pantheon/knowledge.toml": MODEL})
+    archive(box)
+    full, _ = knowledge.build(box)
+    cut, _ = knowledge.build(box, history_until=datetime(2000, 1, 1, tzinfo=UTC))
+
+    def kept(index: knowledge.Index) -> set[tuple[str, str, str, str]]:
+        return {
+            (claim.subject, claim.relation, claim.target, claim.source)
+            for claim in index.claims
+            if claim.source != "archivum"
+        }
+
+    assert kept(cut) == kept(full)
+    assert cut.entity("a") is not None
+    assert any(claim.relation == "implements" for claim in cut.claims)
+    assert not [claim for claim in cut.claims if claim.source == "archivum"]
+
+
+def test_the_digest_changes_when_the_cutoff_changes(tmp_path: Path) -> None:
+    box = make_box(tmp_path, {".pantheon/knowledge.toml": MODEL})
+    archive(box, address="t-probe/20261124T120000Z", when="2026-11-24T12:00:00Z")
+    archive(box, address="t-probe/20261125T120000Z", when="2026-11-25T12:00:00Z")
+    early, _ = knowledge.build(
+        box, history_until=datetime(2026, 11, 25, 0, 0, tzinfo=UTC)
+    )
+    late, _ = knowledge.build(box, history_until=datetime(2026, 11, 26, 0, 0, tzinfo=UTC))
+    assert early.digest != late.digest
+    assert len(early.claims) < len(late.claims)
 
 
 def test_a_changed_source_makes_its_claims_stale(tmp_path: Path) -> None:

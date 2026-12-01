@@ -272,6 +272,21 @@ def file_digest(path: Path) -> str | None:
         return None
 
 
+def _as_utc(moment: datetime | None) -> datetime | None:
+    """A cutoff or an archive stamp as UTC; a naive value is read as UTC, not refused."""
+    if moment is None:
+        return None
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+
+
+def _entry_time(text: str) -> datetime | None:
+    """An archive's ``at`` as a datetime, or ``None`` when it is not a timestamp at all."""
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 # --- the declared half ---------------------------------------------------------------------------
 
 
@@ -332,8 +347,20 @@ def read_declaration(project: Path) -> Declaration | None:
 # --- the build -----------------------------------------------------------------------------------
 
 
-def build(box: boxes.Box, when: datetime | None = None) -> tuple[Index, Build]:
-    """Read every source the project has and write one answer with its evidence."""
+def build(
+    box: boxes.Box,
+    when: datetime | None = None,
+    *,
+    history_until: datetime | None = None,
+) -> tuple[Index, Build]:
+    """Read every source the project has and write one answer with its evidence.
+
+    ``history_until`` closes the archive at a moment: a replay of a closed change must not
+    see the change it is replaying, nor anything that came after it; the cutoff is what keeps
+    the measurement honest. Only archive claims are cut — the declared model, the code and the
+    context keep describing the project as it is now. A naive value is read as UTC.
+    """
+    cutoff = _as_utc(history_until)
     started = when or datetime.now(UTC)
     project = box.project
     warnings: list[str] = []
@@ -350,7 +377,7 @@ def build(box: boxes.Box, when: datetime | None = None) -> tuple[Index, Build]:
     for batch in (_model_claims(project, warnings), _context_claims(project, warnings)):
         entities.extend(_new_entities(entities, batch.entities))
         claims.extend(batch.items)
-    claims.extend(_archive_claims(box, entities))
+    claims.extend(_archive_claims(box, entities, cutoff))
     unique_entities, unique_claims = _unique(entities, claims)
     index = _with_digest(
         Index(
@@ -686,10 +713,22 @@ def _context_claims(project: Path, warnings: list[str]) -> _Batch:
     return batch
 
 
-def _archive_claims(box: boxes.Box, entities: list[Entity]) -> list[Claim]:
-    """Closed changes as facts: an entry names a commit, a verdict and the paths it touched."""
+def _archive_claims(
+    box: boxes.Box,
+    entities: list[Entity],
+    history_until: datetime | None = None,
+) -> list[Claim]:
+    """Closed changes as facts: an entry names a commit, a verdict and the paths it touched.
+
+    With ``history_until``, an entry whose ``at`` is at or after the cutoff is not a fact yet:
+    the replay would otherwise read the change it is replaying as its own past. An entry whose
+    timestamp cannot be read is left out for the same reason — it cannot be shown to be before.
+    """
     found: list[Claim] = []
     for entry in archivum.entries(box.root):
+        at = _as_utc(_entry_time(entry.at))
+        if history_until is not None and (at is None or at >= history_until):
+            continue
         paths = (*entry.touched, *entry.scope)
         why = " ".join(entry.goal.split()) or entry.subject or entry.kind
         sha = entry.commit[:7] if entry.commit else "no commit"
