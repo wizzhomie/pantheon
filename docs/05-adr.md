@@ -2826,3 +2826,29 @@ the one sentence in the block that is not a fact but a rule.
 knowledge rather than looking like a project with nothing to say. An index that knows these paths
 only as names says nothing either, unless it can name a promise or a gap. `brief` remains the full
 answer for a person and for the architect; the pack gets the one line a model can use.
+
+## ADR-095. A box may ask a role through one door, and the door is not the daemon
+
+**Accepted 2026-12-02.** A box is built to work under the desk: it mounts the project read-only,
+writes its own home, and the host starts its roles. An agent living in a box asked to start roles
+itself, which needs two things it must not have — the Docker daemon, and write access to the fort.
+
+**What is refused, and why.** The socket is root on the host, and the host is where the evidence
+lives: `tabularium` (verdicts), `archivum` (what was accepted), the digest of the accepted frame.
+A box that can reach the socket can write its own verdicts, and a verdict written by the judged is
+not a verdict. A fort mounted read-write is the same hole with better manners. Neither is opened.
+
+**What is opened instead.** One ssh key whose `command=` is `bin/pantheon-remote`, with no pty, no
+port forwarding, no agent forwarding: the remote shell is not a shell but a whitelist. It runs
+`status`, `know brief`, and `role ask` for a named role and task, with the brief read only from the
+box's own tree; everything else is one line of refusal. The key lives in the box's home, so the box
+owns it and the owner can revoke it by deleting one line of `authorized_keys`.
+
+**The money has a ceiling of its own.** A role step is a model call, so the door refuses above
+`PANTHEON_REMOTE_DAILY_CENTS` (50 by default), counted from the role reports the box already keeps.
+The ceiling is the door's, not the model's: raising it is the owner's decision, and a refusal says
+so. Roles are still billed and recorded by the host, so the record of who spent what does not move.
+
+**What it is not.** It is not a second orchestrator inside the box: the box asks for a step and
+reads its answer, and the answer is written by the host into the box's home. It does not widen what
+a role may do — the brief, the report format and the fence are the same ones the host uses.

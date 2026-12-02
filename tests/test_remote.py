@@ -1,0 +1,119 @@
+"""The door a box may use: what it lets through, and what it refuses in one line."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from harness import box as boxes
+from harness import remote
+
+
+def make_box(tmp_path: Path) -> boxes.Box:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "README.md").write_text("проект\n", encoding="utf-8")
+    return boxes.new_box(tmp_path / "castra", project, "probe")
+
+
+def test_status_goes_through(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    castra = box.root.parent
+    assert remote.parse(["status", "probe"], castra) == ["status", "probe"]
+    assert remote.parse(["status", "probe", "--json"], castra) == ["status", "probe", "--json"]
+
+
+def test_a_role_step_with_a_text_brief_goes_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    monkeypatch.setattr(remote, "_spent_today", lambda root: 0.0)
+    run = remote.parse(
+        ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--text", "привет"],
+        box.root.parent,
+    )
+    assert run == [
+        "role",
+        "ask",
+        "probe",
+        "--role",
+        "aurelius",
+        "--task",
+        "rag",
+        "--text",
+        "привет",
+    ]
+
+
+def test_a_brief_inside_the_box_goes_through(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    brief = box.root / "brief.md"
+    brief.write_text("бриф\n", encoding="utf-8")
+    run = remote.parse(
+        ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--file", str(brief)],
+        box.root.parent,
+    )
+    assert run[-2:] == ["--file", str(brief)]
+
+
+def test_a_brief_outside_the_box_is_refused(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    secret = tmp_path / "outside.md"
+    secret.write_text("не твоё\n", encoding="utf-8")
+    with pytest.raises(remote.Refused):
+        remote.parse(
+            [
+                "role",
+                "ask",
+                "probe",
+                "--role",
+                "aurelius",
+                "--task",
+                "rag",
+                "--file",
+                str(secret),
+            ],
+            box.root.parent,
+        )
+
+
+def test_anything_else_is_refused(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    castra = box.root.parent
+    for words in (
+        [],
+        ["rm", "-rf", "/"],
+        ["dispatch", "probe"],
+        ["role", "ask", "probe", "--role", "owner", "--task", "x", "--text", "t"],
+        ["role", "ask", "probe", "--role", "aurelius", "--text", "t"],
+        ["role", "ask", "nope", "--role", "aurelius", "--task", "x", "--text", "t"],
+        ["role", "ask", "probe", "--role", "aurelius", "--task", "../x", "--text", "t"],
+        ["status", "probe", "--force"],
+    ):
+        with pytest.raises(remote.Refused):
+            remote.parse(words, castra)
+
+
+def test_a_spent_day_closes_the_door(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    box = make_box(tmp_path)
+    monkeypatch.setattr(remote, "_spent_today", lambda root: 60.0)
+    monkeypatch.setattr(remote, "_cap", lambda: 50.0)
+    with pytest.raises(remote.Refused, match="ceiling"):
+        remote.parse(
+            ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--text", "t"],
+            box.root.parent,
+        )
+
+
+def test_the_door_counts_only_this_boxes_roles(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    work = box.root / "cella" / "profiles" / "aurelius" / "work" / "rag"
+    work.mkdir(parents=True)
+    (work / "1.json").write_text('{"cost_cents": 2.5}', encoding="utf-8")
+    assert remote._spent_today(box.root) == 2.5
+
+
+def test_the_door_says_what_it_opens() -> None:
+    assert "status" in remote._usage()
+    assert "role ask" in remote._usage()
