@@ -2840,9 +2840,16 @@ not a verdict. A fort mounted read-write is the same hole with better manners. N
 
 **What is opened instead.** One ssh key whose `command=` is `bin/pantheon-remote`, with no pty, no
 port forwarding, no agent forwarding: the remote shell is not a shell but a whitelist. It runs
-`status`, `know brief`, and `role ask` for a named role and task, with the brief read only from the
-box's own tree; everything else is one line of refusal. The key lives in the box's home, so the box
+`status`, `spec` (read, import, accept), `desk`, `know brief`, `role ask` and `run`, with every
+file read from the box's own tree, named either absolutely or relative to the box's home;
+everything else is one line of refusal. The key lives in the box's home, so the box
 owns it and the owner can revoke it by deleting one line of `authorized_keys`.
+
+**The work step travels too.** A box that may ask a role but not read its own desk had to be
+driven by hand for every contract, so the door also carries `desk` (read what waits) and `run`
+(gate a patch by its contract). The boundary does not move: `run` still judges on the host, the
+patch and the contract are files inside the box, and the day's ceiling counts the archive as well
+as the role reports. A box may propose and be judged; it may not grade itself.
 
 **One act of the owner's travels through it.** Accepting a spec package is his act, and the door
 carries it because at his word it *is* his act: the door stamps the note with "at the owner's

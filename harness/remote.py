@@ -77,6 +77,20 @@ def parse(words: list[str], castra: Path) -> list[str]:
         return ["know", "brief", name, *paths]
     if head == "role" and len(words) >= 2 and words[1] == "ask":
         return _role_ask(words, castra)
+    if head == "spec" and len(words) == 3 and not words[2].startswith("-"):
+        name = _box_name(words, castra, 1)
+        package = words[2]
+        if not _clean(package, TASK_CHARS):
+            raise Refused("a spec package id is letters, digits, dot, dash or underscore")
+        return ["spec", name, package]
+    if head == "desk":
+        name = _box_name(words, castra, 1)
+        rest = words[2:]
+        if rest and rest != ["--json"]:
+            raise Refused("desk takes a box name and, at most, --json")
+        return ["desk", name, *rest]
+    if head == "run":
+        return _run(words, castra)
     if head == "spec" and len(words) >= 3 and words[2] == "--from":
         return _spec_import(words, castra)
     if head == "spec" and len(words) >= 4 and words[3] == "--accept":
@@ -126,6 +140,41 @@ def _role_ask(words: list[str], castra: Path) -> list[str]:
         raise Refused("role ask needs --role and --task")
     if len(brief) != 1:
         raise Refused("role ask needs exactly one brief: --file or --text")
+    _ceiling(box)
+    argv = ["role", "ask", name, "--role", role, "--task", task]
+    argv += (["--paths", paths] if paths else [])
+    source = brief[0]
+    argv += (["--file", source] if Path(source).is_absolute() else ["--text", source])
+    argv += (["--json"] if as_json else [])
+    return argv
+
+
+def _run(words: list[str], castra: Path) -> list[str]:
+    """Gate a patch by its contract: the box proposes, the host judges and applies."""
+    name = _box_name(words, castra, 1)
+    box = _box(name, castra)
+    rest = words[2:]
+    contract = patch = None
+    as_json = False
+    while rest:
+        item = rest.pop(0)
+        if item == "--contract":
+            contract = _file(_value(rest, "--contract"), box)
+        elif item == "--patch":
+            patch = _file(_value(rest, "--patch"), box)
+        elif item == "--json":
+            as_json = True
+        else:
+            raise Refused(f"run does not take {item}")
+    if contract is None or patch is None:
+        raise Refused("run needs --contract and --patch, both files in the box")
+    _ceiling(box)
+    run = ["run", name, "--contract", contract, "--patch", patch]
+    return run + (["--json"] if as_json else [])
+
+
+def _ceiling(box: boxes.Box) -> None:
+    """The day's money, as the box's own reports and archive records count it."""
     spent = _spent_today(box.root)
     cap = _cap()
     if spent >= cap:
@@ -133,12 +182,6 @@ def _role_ask(words: list[str], castra: Path) -> list[str]:
             f"the day's ceiling is spent: {spent:.2f} of {cap:.0f} cents; "
             f"the owner raises {CAP_ENV}"
         )
-    argv = ["role", "ask", name, "--role", role, "--task", task]
-    argv += (["--paths", paths] if paths else [])
-    source = brief[0]
-    argv += (["--file", source] if Path(source).is_absolute() else ["--text", source])
-    argv += (["--json"] if as_json else [])
-    return argv
 
 
 def _spec_import(words: list[str], castra: Path) -> list[str]:
@@ -207,7 +250,10 @@ def _file(value: str, box: boxes.Box) -> str:
     The box names the file the way it sees it (``/opt/data/...`` for its own home,
     ``/work/project/...`` for the project); the host reads it where the mount points.
     """
-    path = _translated(value, box).resolve()
+    path = _translated(value, box)
+    if not path.is_absolute():
+        path = box.root / path
+    path = path.resolve()
     for root in (box.root, box.project):
         try:
             path.relative_to(root.resolve())
@@ -220,7 +266,10 @@ def _file(value: str, box: boxes.Box) -> str:
 
 def _directory(value: str, box: boxes.Box) -> Path:
     """A package directory, the same rule as a brief: inside the trees the box owns."""
-    path = _translated(value, box).resolve()
+    path = _translated(value, box)
+    if not path.is_absolute():
+        path = box.root / path
+    path = path.resolve()
     if path.is_dir() and _inside(path, box):
         return path
     raise Refused(f"the package must be a directory inside {box.root} or {box.project}")
@@ -274,7 +323,9 @@ def _spent_today(box_root: Path) -> float:
     """What the box's roles cost today, from the reports the harness already wrote."""
     today = date.today()
     total = 0.0
-    for path in box_root.glob("cella/profiles/*/work/*/*.json"):
+    paths = list(box_root.glob("cella/profiles/*/work/*/*.json"))
+    paths += list(box_root.glob("archivum/*/*/entry.json"))
+    for path in paths:
         try:
             if datetime.fromtimestamp(path.stat().st_mtime).date() != today:
                 continue
@@ -292,7 +343,8 @@ def _usage() -> str:
         "the door runs: status <box> [--json]; know brief <box> <path> [--json]; "
         "role ask <box> --role aurelius|explorator|censor --task <id> "
         "(--file <path inside the box> | --text <brief>) [--paths a,b] [--json]; "
-        "spec <box> <package> --accept [--note <text>]"
+        "spec <box> --from <dir>; spec <box> <package> [--accept --note <text>]; "
+        "desk <box> [--json]; run <box> --contract <path> --patch <path> [--json]"
     )
 
 

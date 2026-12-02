@@ -99,10 +99,65 @@ def test_a_package_built_in_the_box_is_imported_from_where_it_is(tmp_path: Path)
     assert run[3] == str(package)
 
 
-def test_a_spec_read_is_not_an_acceptance(tmp_path: Path) -> None:
+def test_a_spec_flag_the_door_does_not_know_is_refused(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     with pytest.raises(remote.Refused):
-        remote.parse(["spec", "probe", "rag"], box.root.parent)
+        remote.parse(["spec", "probe", "rag", "--drop"], box.root.parent)
+
+
+def test_a_spec_package_can_be_read_without_accepting(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    assert remote.parse(["spec", "probe", "rag"], box.root.parent) == ["spec", "probe", "rag"]
+
+
+def test_the_desk_is_readable_and_not_watchable(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    assert remote.parse(["desk", "probe", "--json"], box.root.parent) == [
+        "desk",
+        "probe",
+        "--json",
+    ]
+    with pytest.raises(remote.Refused):
+        remote.parse(["desk", "probe", "--watch"], box.root.parent)
+
+
+def test_a_run_needs_a_contract_and_a_patch_in_the_box(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    monkeypatch.setattr(remote, "_spent_today", lambda root: 0.0)
+    contract = box.root / "mandata" / "t-1.toml"
+    contract.parent.mkdir(parents=True, exist_ok=True)
+    contract.write_text("x = 1\n", encoding="utf-8")
+    patch = box.root / "attempt.diff"
+    patch.write_text("--- a\n+++ b\n", encoding="utf-8")
+    run = remote.parse(
+        [
+            "run",
+            "probe",
+            "--contract",
+            str(contract),
+            "--patch",
+            str(patch),
+        ],
+        box.root.parent,
+    )
+    assert run == ["run", "probe", "--contract", str(contract), "--patch", str(patch)]
+
+
+def test_a_relative_brief_is_read_from_the_box_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    monkeypatch.setattr(remote, "_spent_today", lambda root: 0.0)
+    brief = box.root / "cache" / "brief.md"
+    brief.parent.mkdir(parents=True)
+    brief.write_text("бриф\n", encoding="utf-8")
+    run = remote.parse(
+        ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--file", "cache/brief.md"],
+        box.root.parent,
+    )
+    assert run[-2:] == ["--file", str(brief)]
 
 
 def test_a_brief_outside_the_box_is_refused(tmp_path: Path) -> None:
