@@ -93,6 +93,8 @@ def parse(words: list[str], castra: Path) -> list[str]:
         return _run(words, castra)
     if head == "verify":
         return _verify(words, castra)
+    if head == "dispatch":
+        return _dispatch(words, castra)
     if head == "spec" and len(words) >= 3 and words[2] == "--from":
         return _spec_import(words, castra)
     if head == "spec" and len(words) >= 4 and words[3] == "--accept":
@@ -149,6 +151,32 @@ def _role_ask(words: list[str], castra: Path) -> list[str]:
     argv += (["--file", source] if Path(source).is_absolute() else ["--text", source])
     argv += (["--json"] if as_json else [])
     return argv
+
+
+def _dispatch(words: list[str], castra: Path) -> list[str]:
+    """The whole task: the executor proposes, the gates judge, the host commits and records."""
+    name = _box_name(words, castra, 1)
+    box = _box(name, castra)
+    rest = words[2:]
+    task = None
+    as_json = False
+    while rest:
+        item = rest.pop(0)
+        if item == "--task":
+            task = _value(rest, "--task")
+            if not _clean(task, TASK_CHARS):
+                raise Refused("a task id is letters, digits, dot, dash or underscore")
+        elif item == "--json":
+            as_json = True
+        else:
+            raise Refused(f"dispatch does not take {item}")
+    if task is None:
+        raise Refused("dispatch needs --task, the id of a contract in mandata")
+    if not (box.root / "mandata" / f"{task}.toml").is_file():
+        raise Refused(f"no task {task!r} in mandata: a contract comes first")
+    _ceiling(box)
+    run = ["dispatch", name, "--task", task]
+    return run + (["--json"] if as_json else [])
 
 
 def _verify(words: list[str], castra: Path) -> list[str]:
@@ -386,7 +414,8 @@ def _usage() -> str:
         "(--file <path inside the box> | --text <brief>) [--paths a,b] [--json]; "
         "spec <box> --from <dir>; spec <box> <package> [--accept --note <text>]; "
         "desk <box> [--json]; run <box> --contract <path> --patch <path> [--json]; "
-        "verify <box> (--since <rev> | --diff <file>) [--out <dir>] [--json]"
+        "verify <box> (--since <rev> | --diff <file>) [--out <dir>] [--json]; "
+        "dispatch <box> --task <id> [--json]"
     )
 
 

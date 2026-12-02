@@ -161,6 +161,26 @@ def test_a_verdict_can_be_asked_for_but_not_reviewed(tmp_path: Path) -> None:
         remote.parse(["verify", "probe"], box.root.parent)
 
 
+def test_a_dispatch_needs_a_task_that_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    monkeypatch.setattr(remote, "_spent_today", lambda root: 0.0)
+    with pytest.raises(remote.Refused, match="no task"):
+        remote.parse(["dispatch", "probe", "--task", "t-1"], box.root.parent)
+    mandata = box.root / "mandata"
+    mandata.mkdir(parents=True, exist_ok=True)
+    (mandata / "t-1.toml").write_text("x = 1\n", encoding="utf-8")
+    assert remote.parse(["dispatch", "probe", "--task", "t-1"], box.root.parent) == [
+        "dispatch",
+        "probe",
+        "--task",
+        "t-1",
+    ]
+    with pytest.raises(remote.Refused):
+        remote.parse(["dispatch", "probe", "--task", "t-1", "--review"], box.root.parent)
+
+
 def test_a_relative_brief_is_read_from_the_box_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
