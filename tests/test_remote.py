@@ -57,6 +57,28 @@ def test_a_brief_inside_the_box_goes_through(tmp_path: Path) -> None:
     assert run[-2:] == ["--file", str(brief)]
 
 
+def test_a_brief_is_named_the_way_the_box_sees_it(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    brief = box.root / "cache" / "brief.md"
+    brief.parent.mkdir(parents=True)
+    brief.write_text("бриф\n", encoding="utf-8")
+    run = remote.parse(
+        [
+            "role",
+            "ask",
+            "probe",
+            "--role",
+            "aurelius",
+            "--task",
+            "rag",
+            "--file",
+            "/opt/data/cache/brief.md",
+        ],
+        box.root.parent,
+    )
+    assert run[-2:] == ["--file", str(brief)]
+
+
 def test_a_brief_outside_the_box_is_refused(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     secret = tmp_path / "outside.md"

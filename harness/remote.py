@@ -26,6 +26,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from . import box as boxes
+from . import container, roles
 
 ROLES = ("aurelius", "explorator", "censor")
 CAP_ENV = "PANTHEON_REMOTE_DAILY_CENTS"
@@ -154,8 +155,12 @@ def _box(name: str, castra: Path) -> boxes.Box:
 
 
 def _file(value: str, box: boxes.Box) -> str:
-    """A brief may come from a file, and only from the two trees the box already reads."""
-    path = Path(value).expanduser().resolve()
+    """A brief may come from a file, and only from the two trees the box already reads.
+
+    The box names the file the way it sees it (``/opt/data/...`` for its own home,
+    ``/work/project/...`` for the project); the host reads it where the mount points.
+    """
+    path = _translated(value, box).resolve()
     for root in (box.root, box.project):
         try:
             path.relative_to(root.resolve())
@@ -164,6 +169,18 @@ def _file(value: str, box: boxes.Box) -> str:
         if path.is_file():
             return str(path)
     raise Refused(f"the brief must be a file inside {box.root} or {box.project}")
+
+
+def _translated(value: str, box: boxes.Box) -> Path:
+    """The same file, named from the other side of the mount."""
+    for mount, root in (
+        (roles.CONTAINER_WORKDIR, box.root),
+        (container.PROJECT_MOUNT, box.project),
+    ):
+        prefix = mount.rstrip("/") + "/"
+        if value.startswith(prefix):
+            return root / value[len(prefix) :]
+    return Path(value)
 
 
 def _value(rest: list[str], flag: str) -> str:
