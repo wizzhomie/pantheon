@@ -19,6 +19,14 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+if __package__ in (None, ""):
+    # The file itself is a way in: a box mounts the harness read-only at /work/harness and a
+    # person types `python3 /work/harness/cli.py ...`, where neither the checkout root is on
+    # the path nor the package is known. Both are put back here, before the package imports,
+    # so `bin/pantheon`, `python3 -m harness` and the file are one and the same command.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    __package__ = "harness"
+
 from . import (
     archivum,
     augustus,

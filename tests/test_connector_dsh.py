@@ -47,6 +47,24 @@ def test_a_project_with_its_own_connectors_does_not_stop_the_command(tmp_path: P
     assert "usage: pantheon" in done.stdout
 
 
+def test_the_file_itself_is_a_way_in(tmp_path: Path) -> None:
+    """A box mounts the harness read-only and a person types the file, with no path set up."""
+    project = tmp_path / "project"
+    (project / "connectors").mkdir(parents=True)
+    (project / "connectors" / "__init__.py").write_text("", encoding="utf-8")
+    root = Path(__file__).resolve().parent.parent
+    done = subprocess.run(
+        [sys.executable, str(root / "harness" / "cli.py"), "--help"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "usage: pantheon" in done.stdout
+
+
 def test_the_window_gets_two_names_and_everything_else_is_the_providers() -> None:
     assert bridge.target("hermes-orchestrator") == bridge.Target("", "pantheon-orchestrator")
     assert bridge.target("hermes-architect") == bridge.Target("aurelius", "pantheon-architect")
