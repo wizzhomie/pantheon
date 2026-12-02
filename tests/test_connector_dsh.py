@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import email.message
+import io
 import json
 import os
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -195,3 +199,76 @@ def test_a_path_with_the_windows_prefix_is_still_ours() -> None:
     # `baseURL = http://127.0.0.1:8788` and `.../anthropic` must reach the agent, not the provider.
     for path in ("/v1/messages", "/anthropic/v1/messages", "/v1/messages/"):
         assert path.rstrip("/").endswith(bridge.MESSAGES), path
+
+
+class FakeUpstream:
+    """An upstream answer that is still arriving: the read happens only when someone reads."""
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        self.chunks = chunks
+        self.status = 200
+        self.headers = {"content-type": bridge.SSE, "connection": "keep-alive"}
+        self.reads = 0
+        self.closed = False
+
+    def read(self, size: int = -1) -> bytes:
+        self.reads += 1
+        if not self.chunks:
+            return b""
+        return self.chunks.pop(0)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_the_head_goes_out_before_the_body_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window's clock is five minutes on the head, not on the answer (2026-12-02)."""
+    box = make_box(tmp_path)
+    connector = bridge.Bridge(box, "https://example.invalid")
+    upstream = FakeUpstream([b"event: message_start\n\n", b"event: message_stop\n\n"])
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: upstream)
+    relay = connector.pass_through("POST", "/v1/messages", {"authorization": "Bearer k"}, b"{}")
+    assert upstream.reads == 0
+    assert relay.status == 200
+    assert list(relay.body) == [b"event: message_start\n\n", b"event: message_stop\n\n"]
+    assert upstream.closed
+
+
+def test_an_upstream_error_is_an_answer_not_a_dead_socket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    connector = bridge.Bridge(box, "https://example.invalid")
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        headers = email.message.Message()
+        headers["content-type"] = "application/json"
+        raise urllib.error.HTTPError(
+            "https://example.invalid/v1/messages",
+            429,
+            "too many",
+            headers,
+            io.BytesIO(b'{"error":"slow down"}'),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    relay = connector.pass_through("POST", "/v1/messages", {}, b"{}")
+    assert relay.status == 429
+    assert b"slow down" in b"".join(relay.body)
+
+
+def test_the_relay_never_relabels_a_body_it_did_not_write() -> None:
+    # A length or an encoding that came from upstream would describe a body the relay is
+    # streaming byte for byte; the close marks the end instead.
+    headers = bridge.reply_headers(
+        {
+            "content-length": "999",
+            "content-encoding": "gzip",
+            "transfer-encoding": "chunked",
+            "connection": "keep-alive",
+            "content-type": bridge.SSE,
+        }
+    )
+    assert headers == {"content-type": bridge.SSE}

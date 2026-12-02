@@ -18,13 +18,13 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from typing import Callable, Iterable, Iterator
 
 from harness import box as boxes
 from harness import container, roles
@@ -62,13 +62,17 @@ through, the provider answered gzip, and the reply came back with a body the win
 stream parser called it closed. Not asking for compression keeps the answer plain and the promise honest.
 ``host`` belongs to the provider, not to the window we are relaying for."""
 
-REPLY_DROP = frozenset({"transfer-encoding", "connection", "content-encoding"})
+REPLY_DROP = frozenset({"transfer-encoding", "connection", "content-encoding", "content-length"})
 """Headers never returned to the window.
 
-The body we hand back is always plain bytes with an explicit ``content-length``; a relayed
-``content-encoding`` or ``transfer-encoding`` would describe a body we are not sending, and a relayed
-``connection`` would fight the one the server decides."""
-
+The body we hand back is whatever upstream sent, byte for byte; a relayed ``content-length``,
+``content-encoding`` or ``transfer-encoding`` would describe a body we are not sending, and the
+relay closes the connection to mark the end instead of promising a length it does not know.
+"""
+HOP = frozenset({"content-length", "transfer-encoding", "connection", "content-encoding"})
+"""Headers the relay decides for itself, so the head it writes is the head it keeps."""
+CHUNK_BYTES = 65536
+"""What is read from upstream at a time: the window paints while the answer is still arriving."""
 
 def forward_headers(headers: dict[str, str]) -> dict[str, str]:
     """What goes upstream: everything except the two headers that break the relay."""
@@ -237,6 +241,27 @@ def ask(box: boxes.Box, place: Target, text: str, timeout: float = TIMEOUT_SECON
     return Answer(text=text_out, usage=roles.result_tokens(done.stdout))
 
 
+@dataclass(frozen=True, slots=True)
+class Relay:
+    """An upstream answer, still arriving: the head goes to the window now, the bytes follow."""
+
+    status: int
+    headers: dict[str, str]
+    body: Iterator[bytes]
+
+
+def _chunks(response: object) -> Iterator[bytes]:
+    """Read upstream as it arrives; closing the generator closes the upstream socket too."""
+    try:
+        while True:
+            data = response.read(CHUNK_BYTES)  # type: ignore[attr-defined]
+            if not data:
+                return
+            yield data
+    finally:
+        response.close()  # type: ignore[attr-defined]
+
+
 class Bridge:
     """The protocol in front of the agent: what is ours, what goes upstream, what the window sees."""
 
@@ -267,26 +292,30 @@ class Bridge:
 
     def pass_through(
         self, method: str, path: str, headers: dict[str, str], body: bytes
-    ) -> tuple[int, dict[str, str], bytes]:
-        """Forward as-is, so the rest of the window keeps working (the connector holds no key)."""
+    ) -> Relay:
+        """Forward as-is, streaming: the window gets the head now, not after the last byte.
+
+        The window's own clock is five minutes on the wait for a response head (a transport
+        timeout older than this connector). Reading the whole upstream answer first made every
+        slow turn hit that clock and die as a transport failure, so the head is written the
+        moment upstream answers and the bytes are relayed as they come.
+        """
         clean = forward_headers(headers)
         request = urllib.request.Request(
             self.upstream_url(path), data=body if method != "GET" else None, headers=clean, method=method
         )
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                return (
-                    int(response.status),
-                    {key: value for key, value in response.headers.items()},
-                    response.read(),
-                )
+            response = urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS)
         except urllib.error.HTTPError as error:
-            return int(error.code), dict(error.headers.items()), error.read()
+            return Relay(int(error.code), dict(error.headers.items()), iter([error.read()]))
         except (urllib.error.URLError, OSError) as error:
             payload = json.dumps(
                 {"type": "error", "error": {"type": "api_error", "message": f"upstream: {error}"}}
             )
-            return 502, {"content-type": "application/json"}, payload.encode("utf-8")
+            return Relay(
+                502, {"content-type": "application/json"}, iter([payload.encode("utf-8")])
+            )
+        return Relay(int(response.status), dict(response.headers.items()), _chunks(response))
 
 
 def handler(bridge: Bridge) -> type[BaseHTTPRequestHandler]:
@@ -294,14 +323,16 @@ def handler(bridge: Bridge) -> type[BaseHTTPRequestHandler]:
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = 120
+        """A body that stops arriving, or an idle connection, must not hold a thread forever."""
 
         def log_message(self, fmt: str, *args: object) -> None:
             sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
 
-        def do_GET(self) -> None:  # noqa: N802 - the name is http.server's
+        def do_GET(self) -> None:
             self._handle(b"")
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             length = int(self.headers.get("content-length") or 0)
             self._handle(self.rfile.read(length) if length else b"")
 
@@ -310,7 +341,7 @@ def handler(bridge: Bridge) -> type[BaseHTTPRequestHandler]:
             # The window mounts the provider under a prefix (`/anthropic/v1/messages`), so the
             # claimed path is the suffix, not the whole path.
             if not path.rstrip("/").endswith(MESSAGES):
-                self._send(bridge.pass_through(self.command, self.path, dict(self.headers), body))
+                self._relay(bridge.pass_through(self.command, self.path, dict(self.headers), body))
                 return
             try:
                 payload = json.loads(body.decode("utf-8") or "{}")
@@ -319,41 +350,94 @@ def handler(bridge: Bridge) -> type[BaseHTTPRequestHandler]:
                 return
             place = bridge.ours(payload)
             if place is None:
-                self._send(bridge.pass_through(self.command, self.path, dict(self.headers), body))
+                self._relay(bridge.pass_through(self.command, self.path, dict(self.headers), body))
                 return
+            if payload.get("stream") is False:
+                try:
+                    model, answer = bridge.answered(payload, place)
+                except ValueError as error:
+                    self._json(400, {"type": "error", "error": {"message": str(error)}})
+                    return
+                except boxes.HarnessError as error:
+                    self._json(502, {"type": "error", "error": {"message": f"the agent: {error}"}})
+                    return
+                self._json(200, message_body(str(model), answer.text, answer.usage))
+                return
+            # The agent may think for minutes; the window waits five for a head. Send the head
+            # now, keep the stream warm with comments, then write the answer.
+            self._begin(200, {"content-type": SSE, "cache-control": "no-cache"})
+            stop = threading.Event()
+            beat = threading.Thread(target=self._beat, args=(stop,), daemon=True)
+            beat.start()
             try:
                 model, answer = bridge.answered(payload, place)
             except ValueError as error:
-                self._json(400, {"type": "error", "error": {"message": str(error)}})
+                stop.set()
+                beat.join()
+                self._sse_error("invalid_request_error", str(error))
                 return
             except boxes.HarnessError as error:
-                self._json(502, {"type": "error", "error": {"message": f"the agent: {error}"}})
+                stop.set()
+                beat.join()
+                self._sse_error("api_error", f"the agent: {error}")
                 return
-            events = stream_events(str(model), answer.text, answer.usage)
-            if payload.get("stream") is False:
-                self._json(200, message_body(str(model), answer.text, answer.usage))
-                return
-            payload = render(events)
-            self.send_response(200)
-            self.send_header("content-type", SSE)
-            self.send_header("cache-control", "no-cache")
-            self.send_header("content-length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-            self.close_connection = True
+            stop.set()
+            beat.join()
+            self._write(render(stream_events(str(model), answer.text, answer.usage)))
 
-        def _send(self, result: tuple[int, dict[str, str], bytes]) -> None:
-            status, headers, payload = result
+        def _begin(self, status: int, headers: dict[str, str]) -> None:
+            """Write the head at once: the body is not known yet, so the close marks the end."""
             self.send_response(status)
             for key, value in reply_headers(headers).items():
+                if key.lower() in HOP:
+                    continue
                 self.send_header(key, value)
-            self.send_header("content-length", str(len(payload)))
+            self.send_header("connection", "close")
             self.end_headers()
-            self.wfile.write(payload)
+            self.close_connection = True
+
+        def _write(self, payload: bytes) -> None:
+            try:
+                self.wfile.write(payload)
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def _relay(self, relay: Relay) -> None:
+            self._begin(relay.status, relay.headers)
+            try:
+                for chunk in relay.body:
+                    if chunk:
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                close = getattr(relay.body, "close", None)
+                if callable(close):
+                    close()
+
+        def _beat(self, stop: threading.Event) -> None:
+            while not stop.wait(15):
+                try:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                except OSError:
+                    return
+
+        def _sse_error(self, kind: str, message: str) -> None:
+            data = {"type": "error", "error": {"type": kind, "message": message}}
+            self._write(f"event: error\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode())
 
         def _json(self, status: int, payload: dict[str, object]) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self._send((status, {"content-type": "application/json"}, body))
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.send_header("connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            self._write(body)
 
     return Handler
 
@@ -362,6 +446,7 @@ def serve(box: boxes.Box, host: str, port: int, upstream: str) -> None:
     """Listen until killed: the window's model endpoint."""
     bridge = Bridge(box, upstream)
     server = ThreadingHTTPServer((host, port), handler(bridge))
+    server.request_queue_size = 128
     sys.stderr.write(
         f"dsh connector on {host}:{port} for {box.name}; models: {', '.join(sorted(TARGETS))}\n"
     )
