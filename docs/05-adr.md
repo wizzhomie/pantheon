@@ -2844,6 +2844,12 @@ port forwarding, no agent forwarding: the remote shell is not a shell but a whit
 box's own tree; everything else is one line of refusal. The key lives in the box's home, so the box
 owns it and the owner can revoke it by deleting one line of `authorized_keys`.
 
+**One act of the owner's travels through it.** Accepting a spec package is his act, and the door
+carries it because at his word it *is* his act: the door stamps the note with "at the owner's
+word, through the box door", so the record says how the acceptance arrived and no one has to
+pretend a terminal was used. Nothing else about acceptance moves: the package is still the one a
+task can be cut from, and the by-line still names the owner.
+
 **The money has a ceiling of its own.** A role step is a model call, so the door refuses above
 `PANTHEON_REMOTE_DAILY_CENTS` (50 by default), counted from the role reports the box already keeps.
 The ceiling is the door's, not the model's: raising it is the owner's decision, and a refusal says

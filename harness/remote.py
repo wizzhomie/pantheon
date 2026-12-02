@@ -77,6 +77,8 @@ def parse(words: list[str], castra: Path) -> list[str]:
         return ["know", "brief", name, *paths]
     if head == "role" and len(words) >= 2 and words[1] == "ask":
         return _role_ask(words, castra)
+    if head == "spec" and len(words) >= 4 and words[3] == "--accept":
+        return _spec_accept(words, castra)
     raise Refused(_usage())
 
 
@@ -135,6 +137,29 @@ def _role_ask(words: list[str], castra: Path) -> list[str]:
     argv += (["--file", source] if Path(source).is_absolute() else ["--text", source])
     argv += (["--json"] if as_json else [])
     return argv
+
+
+def _spec_accept(words: list[str], castra: Path) -> list[str]:
+    """The owner's act, run by the box at his word: the record says how it came in."""
+    name = _box_name(words, castra, 1)
+    package = words[2]
+    if not _clean(package, TASK_CHARS):
+        raise Refused("a spec package id is letters, digits, dot, dash or underscore")
+    rest = words[4:]
+    note = ""
+    brought = "owner"
+    while rest:
+        item = rest.pop(0)
+        if item == "--note":
+            note = _value(rest, "--note")
+        elif item == "--by":
+            brought = _value(rest, "--by")
+        elif item == "--json":
+            continue
+        else:
+            raise Refused(f"spec --accept does not take {item}")
+    stamped = f"{note.strip()} — at the owner's word, through the box door".strip(" —")
+    return ["spec", name, package, "--accept", "--by", brought, "--note", stamped]
 
 
 def _box_name(words: list[str], castra: Path, at: int) -> str:
@@ -226,7 +251,8 @@ def _usage() -> str:
     return (
         "the door runs: status <box> [--json]; know brief <box> <path> [--json]; "
         "role ask <box> --role aurelius|explorator|censor --task <id> "
-        "(--file <path inside the box> | --text <brief>) [--paths a,b] [--json]"
+        "(--file <path inside the box> | --text <brief>) [--paths a,b] [--json]; "
+        "spec <box> <package> --accept [--note <text>]"
     )
 
 

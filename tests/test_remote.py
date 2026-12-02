@@ -79,6 +79,23 @@ def test_a_brief_is_named_the_way_the_box_sees_it(tmp_path: Path) -> None:
     assert run[-2:] == ["--file", str(brief)]
 
 
+def test_the_owners_word_is_an_acceptance_and_says_how_it_came(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    run = remote.parse(
+        ["spec", "probe", "rag", "--accept", "--note", "по слову в чате"], box.root.parent
+    )
+    assert run[:6] == ["spec", "probe", "rag", "--accept", "--by", "owner"]
+    assert run[-2] == "--note"
+    assert "по слову в чате" in run[-1]
+    assert "through the box door" in run[-1]
+
+
+def test_a_spec_read_is_not_an_acceptance(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    with pytest.raises(remote.Refused):
+        remote.parse(["spec", "probe", "rag"], box.root.parent)
+
+
 def test_a_brief_outside_the_box_is_refused(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     secret = tmp_path / "outside.md"
