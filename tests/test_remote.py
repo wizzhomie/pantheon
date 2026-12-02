@@ -90,6 +90,15 @@ def test_the_owners_word_is_an_acceptance_and_says_how_it_came(tmp_path: Path) -
     assert "through the box door" in run[-1]
 
 
+def test_a_package_built_in_the_box_is_imported_from_where_it_is(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    package = box.root / "spec-build" / "rag"
+    package.mkdir(parents=True)
+    run = remote.parse(["spec", "probe", "--from", "/opt/data/spec-build/rag"], box.root.parent)
+    assert run[:3] == ["spec", "probe", "--from"]
+    assert run[3] == str(package)
+
+
 def test_a_spec_read_is_not_an_acceptance(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     with pytest.raises(remote.Refused):

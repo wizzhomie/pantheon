@@ -77,6 +77,8 @@ def parse(words: list[str], castra: Path) -> list[str]:
         return ["know", "brief", name, *paths]
     if head == "role" and len(words) >= 2 and words[1] == "ask":
         return _role_ask(words, castra)
+    if head == "spec" and len(words) >= 3 and words[2] == "--from":
+        return _spec_import(words, castra)
     if head == "spec" and len(words) >= 4 and words[3] == "--accept":
         return _spec_accept(words, castra)
     raise Refused(_usage())
@@ -139,6 +141,26 @@ def _role_ask(words: list[str], castra: Path) -> list[str]:
     return argv
 
 
+def _spec_import(words: list[str], castra: Path) -> list[str]:
+    """A package built in the box is imported from where the box wrote it."""
+    name = _box_name(words, castra, 1)
+    box = _box(name, castra)
+    rest = words[2:]
+    source = None
+    as_json = False
+    while rest:
+        item = rest.pop(0)
+        if item == "--from":
+            source = _directory(_value(rest, "--from"), box)
+        elif item == "--json":
+            as_json = True
+        else:
+            raise Refused(f"spec --from does not take {item}")
+    if source is None:
+        raise Refused("spec --from needs a directory")
+    return ["spec", name, "--from", str(source), *(["--json"] if as_json else [])]
+
+
 def _spec_accept(words: list[str], castra: Path) -> list[str]:
     """The owner's act, run by the box at his word: the record says how it came in."""
     name = _box_name(words, castra, 1)
@@ -194,6 +216,24 @@ def _file(value: str, box: boxes.Box) -> str:
         if path.is_file():
             return str(path)
     raise Refused(f"the brief must be a file inside {box.root} or {box.project}")
+
+
+def _directory(value: str, box: boxes.Box) -> Path:
+    """A package directory, the same rule as a brief: inside the trees the box owns."""
+    path = _translated(value, box).resolve()
+    if path.is_dir() and _inside(path, box):
+        return path
+    raise Refused(f"the package must be a directory inside {box.root} or {box.project}")
+
+
+def _inside(path: Path, box: boxes.Box) -> bool:
+    for root in (box.root, box.project):
+        try:
+            path.relative_to(root.resolve())
+        except ValueError:
+            continue
+        return True
+    return False
 
 
 def _translated(value: str, box: boxes.Box) -> Path:
