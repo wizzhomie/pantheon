@@ -786,6 +786,12 @@ def _parser() -> argparse.ArgumentParser:
         default="https://api.deepseek.com/anthropic",
         help="provider for every request the connector does not claim",
     )
+    connector_dsh.add_argument(
+        "--summary-model",
+        default="deepseek-flash",
+        help="the real model that writes a compaction summary for the agent (default: "
+        "deepseek-flash)",
+    )
     connector_dsh.set_defaults(handler=_connector_dsh)
 
     role = commands.add_parser(
@@ -2026,7 +2032,7 @@ def _connector_dsh(args: argparse.Namespace, root: Path) -> int:
     from connectors.dsh_hermes import bridge
 
     box = boxes.find_box(root, args.name, Path.cwd())
-    bridge.serve(box, args.host, args.port, args.upstream)
+    bridge.serve(box, args.host, args.port, args.upstream, args.summary_model)
     return 0
 
 

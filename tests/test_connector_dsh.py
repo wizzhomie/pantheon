@@ -272,3 +272,29 @@ def test_the_relay_never_relabels_a_body_it_did_not_write() -> None:
         }
     )
     assert headers == {"content-type": bridge.SSE}
+
+
+def test_a_compaction_prompt_is_not_a_task_for_the_agent(tmp_path: Path) -> None:
+    """The window's summary request used to run the box agent for half an hour: it is plumbing."""
+    box = make_box(tmp_path)
+    connector = bridge.Bridge(box, "https://example.invalid")
+    payload: dict[str, object] = {
+        "model": "hermes-orchestrator",
+        "messages": [
+            {"role": "user", "content": bridge.COMPACTION + "\n\n<compacted-summary>…"},
+        ],
+    }
+    assert connector.is_compaction(payload)
+    rewritten = json.loads(connector.summarized(b'{"model": "hermes-orchestrator"}', payload))
+    assert rewritten["model"] == "deepseek-flash"
+    assert rewritten["messages"] == payload["messages"]
+
+
+def test_an_ordinary_turn_is_still_the_agents(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    connector = bridge.Bridge(box, "https://example.invalid")
+    payload: dict[str, object] = {
+        "model": "hermes-orchestrator",
+        "messages": [{"role": "user", "content": "почини F1 в RAG"}],
+    }
+    assert not connector.is_compaction(payload)

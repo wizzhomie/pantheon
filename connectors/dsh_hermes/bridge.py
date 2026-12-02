@@ -54,6 +54,12 @@ TARGETS: dict[str, Target] = {
 """The model names the window offers. Everything else in the catalog is the provider's business."""
 
 
+COMPACTION = "You are now acting as a compaction engine"
+"""The window's summarisation prompt: plumbing under a chat, not a task for the agent."""
+SUMMARY_MODEL = "deepseek-flash"
+"""The real model that writes a summary: a compaction is not a chat turn for the box's agent."""
+
+
 FORWARD_DROP = frozenset({"host", "accept-encoding"})
 """Headers never forwarded upstream.
 
@@ -270,13 +276,25 @@ class Bridge:
         box: boxes.Box,
         upstream: str,
         asker: Callable[[boxes.Box, Target, str], Answer] = ask,
+        summary_model: str = SUMMARY_MODEL,
     ) -> None:
         self.box = box
         self.upstream = upstream.rstrip("/")
         self.asker = asker
+        self.summary_model = summary_model
 
     def ours(self, payload: dict[str, object]) -> Target | None:
         return target(payload.get("model"))
+
+    def is_compaction(self, payload: dict[str, object]) -> bool:
+        """True when the window asks for a summary: the agent would do it as work, for minutes."""
+        return COMPACTION in last_user_text(payload)
+
+    def summarized(self, body: bytes, payload: dict[str, object]) -> bytes:
+        """The same request with a real model: the summary is the provider's job, not the box's."""
+        rewritten = dict(payload)
+        rewritten["model"] = self.summary_model
+        return json.dumps(rewritten, ensure_ascii=False).encode("utf-8")
 
     def answered(self, payload: dict[str, object], place: Target) -> tuple[str, Answer]:
         """Ask the agent; an unusable request is the window's error, not the agent's."""
@@ -351,6 +369,16 @@ def handler(bridge: Bridge) -> type[BaseHTTPRequestHandler]:
             place = bridge.ours(payload)
             if place is None:
                 self._relay(bridge.pass_through(self.command, self.path, dict(self.headers), body))
+                return
+            if bridge.is_compaction(payload):
+                self._relay(
+                    bridge.pass_through(
+                        self.command,
+                        self.path,
+                        dict(self.headers),
+                        bridge.summarized(body, payload),
+                    )
+                )
                 return
             if payload.get("stream") is False:
                 try:
@@ -448,9 +476,15 @@ class Connector(ThreadingHTTPServer):
     request_queue_size = 128
 
 
-def serve(box: boxes.Box, host: str, port: int, upstream: str) -> None:
+def serve(
+    box: boxes.Box,
+    host: str,
+    port: int,
+    upstream: str,
+    summary_model: str = SUMMARY_MODEL,
+) -> None:
     """Listen until killed: the window's model endpoint."""
-    bridge = Bridge(box, upstream)
+    bridge = Bridge(box, upstream, summary_model=summary_model)
     server = Connector((host, port), handler(bridge))
     sys.stderr.write(
         f"dsh connector on {host}:{port} for {box.name}; models: {', '.join(sorted(TARGETS))}\n"
