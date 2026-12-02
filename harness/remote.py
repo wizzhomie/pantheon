@@ -261,7 +261,7 @@ def _file(value: str, box: boxes.Box) -> str:
             continue
         if path.is_file():
             return str(path)
-    raise Refused(f"the brief must be a file inside {box.root} or {box.project}")
+    raise Refused(f"the file must exist inside {box.root} or {box.project}")
 
 
 def _directory(value: str, box: boxes.Box) -> Path:
