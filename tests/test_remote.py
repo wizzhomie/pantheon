@@ -145,6 +145,22 @@ def test_a_run_needs_a_contract_and_a_patch_in_the_box(
     assert run == ["run", "probe", "--contract", str(contract), "--patch", str(patch)]
 
 
+def test_a_verdict_can_be_asked_for_but_not_reviewed(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    assert remote.parse(["verify", "probe", "--since", "HEAD~1"], box.root.parent) == [
+        "verify",
+        "probe",
+        "--since",
+        "HEAD~1",
+    ]
+    with pytest.raises(remote.Refused):
+        remote.parse(["verify", "probe", "--since", "--output=/tmp/x"], box.root.parent)
+    with pytest.raises(remote.Refused):
+        remote.parse(["verify", "probe", "--review"], box.root.parent)
+    with pytest.raises(remote.Refused):
+        remote.parse(["verify", "probe"], box.root.parent)
+
+
 def test_a_relative_brief_is_read_from_the_box_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

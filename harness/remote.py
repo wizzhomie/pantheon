@@ -91,6 +91,8 @@ def parse(words: list[str], castra: Path) -> list[str]:
         return ["desk", name, *rest]
     if head == "run":
         return _run(words, castra)
+    if head == "verify":
+        return _verify(words, castra)
     if head == "spec" and len(words) >= 3 and words[2] == "--from":
         return _spec_import(words, castra)
     if head == "spec" and len(words) >= 4 and words[3] == "--accept":
@@ -147,6 +149,45 @@ def _role_ask(words: list[str], castra: Path) -> list[str]:
     argv += (["--file", source] if Path(source).is_absolute() else ["--text", source])
     argv += (["--json"] if as_json else [])
     return argv
+
+
+def _verify(words: list[str], castra: Path) -> list[str]:
+    """Judge the change: Trajan reads it and the verdict is written by the host, not the box."""
+    name = _box_name(words, castra, 1)
+    box = _box(name, castra)
+    rest = words[2:]
+    since = diff = None
+    out = None
+    as_json = False
+    while rest:
+        item = rest.pop(0)
+        if item == "--since":
+            since = _value(rest, "--since")
+            if not _clean_rev(since):
+                raise Refused("--since takes a revision, not something that looks like a flag")
+        elif item == "--diff":
+            diff = _file(_value(rest, "--diff"), box)
+        elif item == "--out":
+            out = _directory(_value(rest, "--out"), box)
+        elif item == "--json":
+            as_json = True
+        else:
+            raise Refused(f"verify does not take {item}")
+    if since is None and diff is None:
+        raise Refused("verify needs a change: --since <rev> or --diff <file>")
+    if since is not None and diff is not None:
+        raise Refused("verify takes one change: --since or --diff")
+    run = ["verify", name]
+    run += ["--since", since] if since else ["--diff", str(diff)]
+    run += ["--out", str(out)] if out else []
+    return run + (["--json"] if as_json else [])
+
+
+def _clean_rev(text: str) -> bool:
+    """A git revision, and never an option: `--since=--output=/x` would write a file."""
+    if not text or text.startswith("-") or len(text) > 80:
+        return False
+    return all(char.isalnum() or char in "._~^@/{}:-" for char in text)
 
 
 def _run(words: list[str], castra: Path) -> list[str]:
@@ -344,7 +385,8 @@ def _usage() -> str:
         "role ask <box> --role aurelius|explorator|censor --task <id> "
         "(--file <path inside the box> | --text <brief>) [--paths a,b] [--json]; "
         "spec <box> --from <dir>; spec <box> <package> [--accept --note <text>]; "
-        "desk <box> [--json]; run <box> --contract <path> --patch <path> [--json]"
+        "desk <box> [--json]; run <box> --contract <path> --patch <path> [--json]; "
+        "verify <box> (--since <rev> | --diff <file>) [--out <dir>] [--json]"
     )
 
 
