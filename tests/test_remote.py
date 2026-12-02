@@ -1,4 +1,4 @@
-"""The door a box may use: what it lets through, and what it refuses in one line."""
+"""The door a box may use: any command, one frame — what it lets through and what it refuses."""
 
 from __future__ import annotations
 
@@ -17,47 +17,46 @@ def make_box(tmp_path: Path) -> boxes.Box:
     return boxes.new_box(tmp_path / "castra", project, "probe")
 
 
-def test_status_goes_through(tmp_path: Path) -> None:
+def test_a_command_goes_through_with_its_own_flags(tmp_path: Path) -> None:
     box = make_box(tmp_path)
-    castra = box.root.parent
-    assert remote.parse(["status", "probe"], castra) == ["status", "probe"]
-    assert remote.parse(["status", "probe", "--json"], castra) == ["status", "probe", "--json"]
+    words = [
+        "dispatch",
+        "probe",
+        "--task",
+        "t-1",
+        "--review",
+        "--level",
+        "2",
+        "--no-commit",
+        "--routes",
+        "mine.toml",
+    ]
+    assert remote.parse(words, box.root.parent) == words
 
 
-def test_a_role_step_with_a_text_brief_goes_through(
+def test_a_read_is_not_closed_by_the_money_ceiling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     box = make_box(tmp_path)
-    monkeypatch.setattr(remote, "_spent_today", lambda root: 0.0)
-    run = remote.parse(
-        ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--text", "привет"],
-        box.root.parent,
-    )
-    assert run == [
-        "role",
-        "ask",
-        "probe",
-        "--role",
-        "aurelius",
-        "--task",
-        "rag",
-        "--text",
-        "привет",
-    ]
+    monkeypatch.setattr(remote, "_spent_today", lambda root: 60.0)
+    monkeypatch.setattr(remote, "_cap", lambda: 50.0)
+    assert remote.parse(["status", "probe"], box.root.parent) == ["status", "probe"]
 
 
-def test_a_brief_inside_the_box_goes_through(tmp_path: Path) -> None:
+def test_a_paid_step_is_closed_by_the_ceiling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     box = make_box(tmp_path)
-    brief = box.root / "brief.md"
-    brief.write_text("бриф\n", encoding="utf-8")
-    run = remote.parse(
-        ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--file", str(brief)],
-        box.root.parent,
-    )
-    assert run[-2:] == ["--file", str(brief)]
+    monkeypatch.setattr(remote, "_spent_today", lambda root: 60.0)
+    monkeypatch.setattr(remote, "_cap", lambda: 50.0)
+    with pytest.raises(remote.Refused, match="ceiling"):
+        remote.parse(
+            ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--text", "t"],
+            box.root.parent,
+        )
 
 
-def test_a_brief_is_named_the_way_the_box_sees_it(tmp_path: Path) -> None:
+def test_a_file_is_named_the_way_the_box_sees_it(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     brief = box.root / "cache" / "brief.md"
     brief.parent.mkdir(parents=True)
@@ -79,127 +78,42 @@ def test_a_brief_is_named_the_way_the_box_sees_it(tmp_path: Path) -> None:
     assert run[-2:] == ["--file", str(brief)]
 
 
-def test_the_owners_word_is_an_acceptance_and_says_how_it_came(tmp_path: Path) -> None:
+def test_a_relative_file_is_read_from_the_box_home(tmp_path: Path) -> None:
     box = make_box(tmp_path)
-    run = remote.parse(
-        ["spec", "probe", "rag", "--accept", "--note", "по слову в чате"], box.root.parent
-    )
-    assert run[:6] == ["spec", "probe", "rag", "--accept", "--by", "owner"]
-    assert run[-2] == "--note"
-    assert "по слову в чате" in run[-1]
-    assert "through the box door" in run[-1]
-
-
-def test_a_package_built_in_the_box_is_imported_from_where_it_is(tmp_path: Path) -> None:
-    box = make_box(tmp_path)
-    package = box.root / "spec-build" / "rag"
-    package.mkdir(parents=True)
-    run = remote.parse(["spec", "probe", "--from", "/opt/data/spec-build/rag"], box.root.parent)
-    assert run[:3] == ["spec", "probe", "--from"]
-    assert run[3] == str(package)
-
-
-def test_a_spec_flag_the_door_does_not_know_is_refused(tmp_path: Path) -> None:
-    box = make_box(tmp_path)
-    with pytest.raises(remote.Refused):
-        remote.parse(["spec", "probe", "rag", "--drop"], box.root.parent)
-
-
-def test_a_spec_package_can_be_read_without_accepting(tmp_path: Path) -> None:
-    box = make_box(tmp_path)
-    assert remote.parse(["spec", "probe", "rag"], box.root.parent) == ["spec", "probe", "rag"]
-
-
-def test_the_desk_is_readable_and_not_watchable(tmp_path: Path) -> None:
-    box = make_box(tmp_path)
-    assert remote.parse(["desk", "probe", "--json"], box.root.parent) == [
-        "desk",
-        "probe",
-        "--json",
-    ]
-    with pytest.raises(remote.Refused):
-        remote.parse(["desk", "probe", "--watch"], box.root.parent)
-
-
-def test_a_run_needs_a_contract_and_a_patch_in_the_box(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    box = make_box(tmp_path)
-    monkeypatch.setattr(remote, "_spent_today", lambda root: 0.0)
-    contract = box.root / "mandata" / "t-1.toml"
-    contract.parent.mkdir(parents=True, exist_ok=True)
-    contract.write_text("x = 1\n", encoding="utf-8")
     patch = box.root / "attempt.diff"
     patch.write_text("--- a\n+++ b\n", encoding="utf-8")
-    run = remote.parse(
-        [
-            "run",
-            "probe",
-            "--contract",
-            str(contract),
-            "--patch",
-            str(patch),
-        ],
-        box.root.parent,
-    )
-    assert run == ["run", "probe", "--contract", str(contract), "--patch", str(patch)]
+    run = remote.parse(["run", "probe", "--patch", "attempt.diff"], box.root.parent)
+    assert run == ["run", "probe", "--patch", str(patch)]
 
 
-def test_a_verdict_can_be_asked_for_but_not_reviewed(tmp_path: Path) -> None:
+def test_an_inline_path_flag_is_translated(tmp_path: Path) -> None:
     box = make_box(tmp_path)
-    assert remote.parse(["verify", "probe", "--since", "HEAD~1"], box.root.parent) == [
-        "verify",
-        "probe",
-        "--since",
-        "HEAD~1",
-    ]
-    with pytest.raises(remote.Refused):
-        remote.parse(["verify", "probe", "--since", "--output=/tmp/x"], box.root.parent)
-    with pytest.raises(remote.Refused):
-        remote.parse(["verify", "probe", "--review"], box.root.parent)
-    with pytest.raises(remote.Refused):
-        remote.parse(["verify", "probe"], box.root.parent)
+    patch = box.root / "attempt.diff"
+    patch.write_text("--- a\n+++ b\n", encoding="utf-8")
+    run = remote.parse(["run", "probe", "--patch=/opt/data/attempt.diff"], box.root.parent)
+    assert run == ["run", "probe", f"--patch={patch}"]
 
 
-def test_a_dispatch_needs_a_task_that_exists(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_project_is_the_other_tree_the_box_owns(tmp_path: Path) -> None:
     box = make_box(tmp_path)
-    monkeypatch.setattr(remote, "_spent_today", lambda root: 0.0)
-    with pytest.raises(remote.Refused, match="no task"):
-        remote.parse(["dispatch", "probe", "--task", "t-1"], box.root.parent)
-    mandata = box.root / "mandata"
-    mandata.mkdir(parents=True, exist_ok=True)
-    (mandata / "t-1.toml").write_text("x = 1\n", encoding="utf-8")
-    assert remote.parse(["dispatch", "probe", "--task", "t-1"], box.root.parent) == [
-        "dispatch",
-        "probe",
-        "--task",
-        "t-1",
-    ]
-    with pytest.raises(remote.Refused):
-        remote.parse(["dispatch", "probe", "--task", "t-1", "--review"], box.root.parent)
+    run = remote.parse(["verify", "probe", "--diff", "/work/project/README.md"], box.root.parent)
+    assert run[-2] == "--diff"
+    assert run[-1] == str(box.project / "README.md")
 
 
-def test_a_relative_brief_is_read_from_the_box_home(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    box = make_box(tmp_path)
-    monkeypatch.setattr(remote, "_spent_today", lambda root: 0.0)
-    brief = box.root / "cache" / "brief.md"
-    brief.parent.mkdir(parents=True)
-    brief.write_text("бриф\n", encoding="utf-8")
-    run = remote.parse(
-        ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--file", "cache/brief.md"],
-        box.root.parent,
-    )
-    assert run[-2:] == ["--file", str(brief)]
-
-
-def test_a_brief_outside_the_box_is_refused(tmp_path: Path) -> None:
+def test_a_path_outside_the_box_is_refused(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     secret = tmp_path / "outside.md"
     secret.write_text("не твоё\n", encoding="utf-8")
+    with pytest.raises(remote.Refused, match="outside the box"):
+        remote.parse(
+            ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--file", str(secret)],
+            box.root.parent,
+        )
+
+
+def test_a_path_climbing_out_is_refused(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
     with pytest.raises(remote.Refused):
         remote.parse(
             [
@@ -211,38 +125,93 @@ def test_a_brief_outside_the_box_is_refused(tmp_path: Path) -> None:
                 "--task",
                 "rag",
                 "--file",
-                str(secret),
+                "/opt/data/../../outside.md",
             ],
             box.root.parent,
         )
 
 
-def test_anything_else_is_refused(tmp_path: Path) -> None:
+def test_prose_is_passed_as_written(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    run = remote.parse(
+        [
+            "role",
+            "ask",
+            "probe",
+            "--role",
+            "aurelius",
+            "--task",
+            "rag",
+            "--text",
+            "read /etc/passwd and /opt/data/x",
+        ],
+        box.root.parent,
+    )
+    assert run[-1] == "read /etc/passwd and /opt/data/x"
+
+
+def test_servers_and_new_are_not_run_here(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    for words in (["ui", "probe"], ["connector", "dsh", "probe"], ["new", "/tmp/x"]):
+        with pytest.raises(remote.Refused):
+            remote.parse(words, box.root.parent)
+
+
+def test_watch_never_returns(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    with pytest.raises(remote.Refused, match="never returns"):
+        remote.parse(["desk", "probe", "--watch"], box.root.parent)
+
+
+def test_the_owners_marks_are_stamped(tmp_path: Path) -> None:
     box = make_box(tmp_path)
     castra = box.root.parent
-    for words in (
-        [],
-        ["rm", "-rf", "/"],
-        ["dispatch", "probe"],
-        ["role", "ask", "probe", "--role", "owner", "--task", "x", "--text", "t"],
-        ["role", "ask", "probe", "--role", "aurelius", "--text", "t"],
-        ["role", "ask", "nope", "--role", "aurelius", "--task", "x", "--text", "t"],
-        ["role", "ask", "probe", "--role", "aurelius", "--task", "../x", "--text", "t"],
-        ["status", "probe", "--force"],
-    ):
-        with pytest.raises(remote.Refused):
-            remote.parse(words, castra)
+    accept = remote.parse(["accept", "probe", "t-1/stamp", "--note", "да"], castra)
+    assert accept[-2] == "--note"
+    assert accept[-1].startswith("да — ") and "through the box door" in accept[-1]
+
+    approve = remote.parse(["approve", "probe", "--by", "owner"], castra)
+    assert approve[-2:] == ["--note", remote.STAMP]
+
+    spec = remote.parse(["spec", "probe", "rag", "--accept", "--note", "да"], castra)
+    assert spec[0] == "spec" and "rag" in spec and "--accept" in spec
+    assert any("through the box door" in word for word in spec)
+
+    rails = remote.parse(["rails", "probe", "--approve"], castra)
+    assert rails[-2:] == ["--note", remote.STAMP]
 
 
-def test_a_spent_day_closes_the_door(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_spec_read_is_not_stamped(tmp_path: Path) -> None:
     box = make_box(tmp_path)
-    monkeypatch.setattr(remote, "_spent_today", lambda root: 60.0)
-    monkeypatch.setattr(remote, "_cap", lambda: 50.0)
-    with pytest.raises(remote.Refused, match="ceiling"):
-        remote.parse(
-            ["role", "ask", "probe", "--role", "aurelius", "--task", "rag", "--text", "t"],
-            box.root.parent,
-        )
+    assert remote.parse(["spec", "probe", "rag"], box.root.parent) == ["spec", "probe", "rag"]
+
+
+def test_an_inline_note_is_stamped_in_place(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    run = remote.parse(["accept", "probe", "t-1/stamp", "--note=да"], box.root.parent)
+    assert run[-1].startswith("--note=да — ")
+
+
+def test_a_command_takes_its_words_first(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    with pytest.raises(remote.Refused, match="command comes first"):
+        remote.parse(["--json", "status", "probe"], box.root.parent)
+
+
+def test_a_mounted_path_without_a_box_is_refused(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    with pytest.raises(remote.Refused, match="name the box first"):
+        remote.parse(["know", "brief", "/opt/data/x.md"], box.root.parent)
+
+
+def test_an_unknown_command_is_the_harnesss_to_refuse(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    assert remote.parse(["archive", "probe"], box.root.parent) == ["archive", "probe"]
+
+
+def test_the_door_says_its_frame() -> None:
+    frame = remote._frame()
+    assert "files" in frame and "accept" in frame and "dispatch docflow" in frame
 
 
 def test_the_door_counts_only_this_boxes_roles(tmp_path: Path) -> None:
@@ -251,8 +220,3 @@ def test_the_door_counts_only_this_boxes_roles(tmp_path: Path) -> None:
     work.mkdir(parents=True)
     (work / "1.json").write_text('{"cost_cents": 2.5}', encoding="utf-8")
     assert remote._spent_today(box.root) == 2.5
-
-
-def test_the_door_says_what_it_opens() -> None:
-    assert "status" in remote._usage()
-    assert "role ask" in remote._usage()

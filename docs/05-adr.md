@@ -2839,11 +2839,19 @@ A box that can reach the socket can write its own verdicts, and a verdict writte
 not a verdict. A fort mounted read-write is the same hole with better manners. Neither is opened.
 
 **What is opened instead.** One ssh key whose `command=` is `bin/pantheon-remote`, with no pty, no
-port forwarding, no agent forwarding: the remote shell is not a shell but a whitelist. It runs
-`status`, `spec` (read, import, accept), `desk`, `know brief`, `role ask` and `run`, with every
-file read from the box's own tree, named either absolutely or relative to the box's home;
-everything else is one line of refusal. The key lives in the box's home, so the box
-owns it and the owner can revoke it by deleting one line of `authorized_keys`.
+port forwarding, no agent forwarding. What the box gets is not a shell, but it is no longer a list
+of phrases either: it names any `pantheon` command and the door runs it with the box's own flags.
+The orchestrator decides the route — dispatch or a gated run, a reader or not, one level or
+another; the door holds the frame around that decision.
+
+**The frame, and why it is the same boundary.** Four edges, and none of them is a route. Files are
+named as the box sees them (`/opt/data/…`, `/work/project/…`) and must land inside the box's two
+trees; `ui`, `connector`, `--watch` and `new` never return and are not run; the owner's marks are
+still his act; the day has a ceiling. The contour was never in the door to begin with — `run`,
+`verify`, `dispatch`, `step` and `advance` judge on the host, the write gate is added by code when
+a task declares a change, and the commit is written on the host. What the door was doing instead
+was choosing the route for the box, refusing `--review`, `--routes` and `--level`; that is the
+orchestrator's decision, and refusing it made the door a bottleneck instead of a boundary.
 
 **The work step travels too.** A box that may ask a role but not read its own desk had to be
 driven by hand for every contract, so the door also carries `desk` (read what waits) and `run`
@@ -2851,11 +2859,12 @@ driven by hand for every contract, so the door also carries `desk` (read what wa
 patch and the contract are files inside the box, and the day's ceiling counts the archive as well
 as the role reports. A box may propose and be judged; it may not grade itself.
 
-**One act of the owner's travels through it.** Accepting a spec package is his act, and the door
-carries it because at his word it *is* his act: the door stamps the note with "at the owner's
-word, through the box door", so the record says how the acceptance arrived and no one has to
-pretend a terminal was used. Nothing else about acceptance moves: the package is still the one a
-task can be cut from, and the by-line still names the owner.
+**One act of the owner's travels through it.** Accepting a spec package, accepting the frame, or
+marking a closed change is his act, and the door carries it because at his word it *is* his act:
+`accept`, `approve`, `spec --accept` and `rails --approve` are stamped with "at the owner's word,
+through the box door", so the record says how the acceptance arrived and no one has to pretend a
+terminal was used. Nothing else about acceptance moves: the package is still the one a task can be
+cut from, and the by-line still names the owner.
 
 **The money has a ceiling of its own.** A role step is a model call, so the door refuses above
 `PANTHEON_REMOTE_DAILY_CENTS` (50 by default), counted from the role reports the box already keeps.
