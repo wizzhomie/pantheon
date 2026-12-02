@@ -442,11 +442,16 @@ def handler(bridge: Bridge) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+class Connector(ThreadingHTTPServer):
+    """A wider accept queue than the five socketserver keeps: retries arrive in bursts."""
+
+    request_queue_size = 128
+
+
 def serve(box: boxes.Box, host: str, port: int, upstream: str) -> None:
     """Listen until killed: the window's model endpoint."""
     bridge = Bridge(box, upstream)
-    server = ThreadingHTTPServer((host, port), handler(bridge))
-    server.request_queue_size = 128
+    server = Connector((host, port), handler(bridge))
     sys.stderr.write(
         f"dsh connector on {host}:{port} for {box.name}; models: {', '.join(sorted(TARGETS))}\n"
     )
