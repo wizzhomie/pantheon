@@ -1081,6 +1081,26 @@ def brief(index: Index, paths: tuple[str, ...], project: Path) -> tuple[list[str
     return kept, payload
 
 
+def _short(text: str, limit: int) -> str:
+    """A title cut at a word, with the cut shown."""
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:·—-") + "…"
+
+
+def _decisions_naming(index: Index, entity_id: str) -> list[Entity]:
+    """The decisions whose own text names this entity, in log order: where the *why* is written."""
+    wanted = {
+        claim.target
+        for claim in index.claims
+        if claim.relation == "described_in" and claim.subject == entity_id
+    }
+    return sorted(
+        (entity for entity in index.entities if entity.kind == "decision" and entity.id in wanted),
+        key=lambda entity: entity.id,
+    )
+
+
 def _line(index: Index, entity: Entity) -> str:
     """One entity's consequence: how often it moved, when last, and why it moved."""
     related = index.about(entity.id)
@@ -1096,6 +1116,11 @@ def _line(index: Index, entity: Entity) -> str:
     checks = sorted({claim.target for claim in related if claim.relation == "checked_by"})
     if checks:
         parts.append("served by " + ", ".join(checks))
+    decisions = _decisions_naming(index, entity.id)
+    if decisions:
+        shown = [f"{item.id} {_short(item.title, 48)}" for item in decisions[:2]]
+        more = f", +{len(decisions) - 2} more" if len(decisions) > 2 else ""
+        parts.append("decided in " + "; ".join(shown) + more)
     gaps = [gap for gap in index.gaps if gap.subject == entity.id]
     if gaps:
         parts.append("gap: " + gaps[0].detail)
@@ -1139,6 +1164,10 @@ def one_line(
         served = requirements_for(index, {entity.id})
         if served:
             piece += f", serves {', '.join(served)}"
+            informative = True
+        decisions = _decisions_naming(index, entity.id)
+        if decisions:
+            piece += ", decided in " + ", ".join(item.id for item in decisions[:3])
             informative = True
         parts.append(piece)
     gaps = [gap for gap in index.gaps if gap.subject in {entity.id for entity in chosen}]

@@ -215,6 +215,18 @@ def test_a_decision_is_named_and_tied_only_to_the_files_it_names(tmp_path: Path)
     assert knowledge.impact(index, ("b.py",))["decisions"] == []
 
 
+def test_the_brief_and_the_one_line_say_where_the_decision_is(tmp_path: Path) -> None:
+    box = make_box(
+        tmp_path,
+        {"docs/05-adr.md": "## ADR-001. One place for the value\n\nIt lives in `a.py`.\n"},
+    )
+    index, _ = knowledge.build(box)
+    lines, _ = knowledge.brief(index, ("a.py",), box.project)
+    assert any("decided in ADR-001 One place for the value" in line for line in lines)
+    assert "decided in ADR-001" in knowledge.one_line(index, ("a.py",), 220)
+    assert knowledge.one_line(index, ("b.py",), 220) == ""
+
+
 def test_a_decision_log_that_changed_makes_its_ties_stale(tmp_path: Path) -> None:
     box = make_box(
         tmp_path, {"docs/05-adr.md": "## ADR-001. One place\n\nIt lives in `a.py`.\n"}
