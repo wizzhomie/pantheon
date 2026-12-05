@@ -4,7 +4,9 @@
   var wrap = document.getElementById('corridor');
   if (!wrap) return;
   var cv = document.getElementById('corridor-canvas');
-  var ctx = cv.getContext('2d', { alpha: false, desynchronized: true });
+  var gl = null, ctx = null;
+  try { gl = cv.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance' }); } catch (e) { gl = null; }
+  if (!gl) ctx = cv.getContext('2d', { alpha: false });
   var panels = Array.prototype.slice.call(wrap.querySelectorAll('[data-at]'));
   var depthEl = document.getElementById('corridor-depth');
   var barEl = document.getElementById('corridor-bar');
@@ -71,6 +73,63 @@
   segs.sort(function (a, b) { return a.zmin - b.zmin; });
   var FADE = []; for (var fi = 0; fi <= 200; fi++) FADE.push(Math.pow(1 - fi / 200, 1.3));
 
+
+  // ---- WebGL renderer: geometry is uploaded once, a frame is one camera update + two draws ----
+  var G = null;
+  function initGL() {
+    function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+    function prog(vs, fs) { var p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); return p; }
+    var lines = prog(
+      'attribute vec3 aPos; attribute vec2 aWL; uniform vec3 uCam; uniform vec2 uScale; uniform float uCy; varying float vA;' +
+      'void main(){ vec3 p = aPos - uCam; float w = p.z;' +
+      ' gl_Position = vec4(p.x * uScale.x, p.y * uScale.y + uCy * w, w - 0.5, w);' +
+      ' float f = clamp(1.0 - max(w, 0.0) / ' + VIEW.toFixed(1) + ', 0.0, 1.0); float a = pow(f, 1.3) * aWL.x;' +
+      ' if (aWL.y > 0.5 && w > 30.0) a = 0.0; vA = a; }',
+      'precision mediump float; varying float vA; void main(){ float a = min(1.0, vA * 1.25); gl_FragColor = vec4(vec3(1.0, 0.28, 0.22) * a, a); }');
+    var door = prog(
+      'attribute vec2 aP; void main(){ gl_Position = vec4(aP, 0.0, 1.0); }',
+      'precision mediump float; uniform vec4 uDoor; uniform float uHalo; uniform float uPulse;' +
+      'void main(){ vec2 d = gl_FragCoord.xy - uDoor.xy; float r = length(d) / uHalo;' +
+      ' float a = .55 * uPulse * exp(-r * 5.0); vec3 col = vec3(1.0, .23, .19) * a;' +
+      ' if (abs(d.x) < uDoor.z && abs(d.y) < uDoor.w) { float da = .75 * uPulse; col = vec3(1.0, .35, .27) * da; a = da; }' +
+      ' gl_FragColor = vec4(col, a); }');
+    // geometry
+    var n = segs.length, data = new Float32Array(n * 2 * 5);
+    for (var i = 0; i < n; i++) {
+      var s = segs[i], o = i * 10;
+      data[o] = s[0]; data[o + 1] = s[1]; data[o + 2] = s[2]; data[o + 3] = s[6]; data[o + 4] = s[7];
+      data[o + 5] = s[3]; data[o + 6] = s[4]; data[o + 7] = s[5]; data[o + 8] = s[6]; data[o + 9] = s[7];
+    }
+    var vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    var qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    G = { lines: lines, door: door, vb: vb, qb: qb, n: n * 2,
+      aPos: gl.getAttribLocation(lines, 'aPos'), aWL: gl.getAttribLocation(lines, 'aWL'), aP: gl.getAttribLocation(door, 'aP'),
+      uCam: gl.getUniformLocation(lines, 'uCam'), uScale: gl.getUniformLocation(lines, 'uScale'), uCy: gl.getUniformLocation(lines, 'uCy'),
+      uDoor: gl.getUniformLocation(door, 'uDoor'), uHalo: gl.getUniformLocation(door, 'uHalo'), uPulse: gl.getUniformLocation(door, 'uPulse') };
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  }
+  function frameGL() {
+    var camX = mx * .5, camY = 1.7 + Math.sin(time * .0011) * .03 + Math.sin(camZ * 1.3) * .015;
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.clearColor(5 / 255, 2 / 255, 3 / 255, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    var dz = DOOR - camZ;
+    if (dz > .25) {
+      var cx0 = W / 2, cy0 = Hh * .54;
+      var dxp = cx0 + (0 - camX) / dz * F, dyp = cy0 - (2.1 - camY) / dz * F, dw = 1.5 / dz * F, dh = 2.1 / dz * F;
+      var p = Math.min(1, Math.max(0, 1 - dz / 90)), pulse = .85 + .15 * Math.sin(time * .003);
+      gl.useProgram(G.door); gl.bindBuffer(gl.ARRAY_BUFFER, G.qb);
+      gl.enableVertexAttribArray(G.aP); gl.vertexAttribPointer(G.aP, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform4f(G.uDoor, dxp * dpr, (Hh - dyp) * dpr, dw * dpr, dh * dpr);
+      gl.uniform1f(G.uHalo, Math.max(dw, dh) * (3 + 6 * p) * dpr); gl.uniform1f(G.uPulse, pulse);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.useProgram(G.lines); gl.bindBuffer(gl.ARRAY_BUFFER, G.vb);
+    gl.enableVertexAttribArray(G.aPos); gl.vertexAttribPointer(G.aPos, 3, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(G.aWL); gl.vertexAttribPointer(G.aWL, 2, gl.FLOAT, false, 20, 12);
+    gl.uniform3f(G.uCam, camX, camY, camZ); gl.uniform2f(G.uScale, 2 * F / W, 2 * F / Hh); gl.uniform1f(G.uCy, -.08);
+    gl.drawArrays(gl.LINES, 0, G.n);
+  }
+
   // ---- render ----------------------------------------------------------
   var W = 0, Hh = 0, dpr = 1, F = 1;
   var quality = Math.min(window.devicePixelRatio || 1, 1.25);   // render scale, lowered automatically if frames are slow
@@ -85,6 +144,7 @@
   var camZ = 0, targetZ = 0, mx = 0, tmx = 0, time = 0;
 
   function frame() {
+    if (gl) return frameGL();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = '#050203'; ctx.fillRect(0, 0, W, Hh);
@@ -164,6 +224,7 @@
   var running = false, visible = true, lastTs = 0, slow = 0, fast = 0;
   function loop(ts) {
     readScroll();
+    if (!visible) { running = false; lastTs = 0; return; }
     var dt = lastTs ? Math.min(64, ts - lastTs) : 16; lastTs = ts; time = ts || 0;
     // frame-rate independent smoothing (same feel at 60 and 120 Hz)
     var k = reduce ? 1 : 1 - Math.pow(1 - .09, dt / 16.67);
@@ -180,9 +241,10 @@
 
   window.addEventListener('scroll', kick, { passive: true });
   window.addEventListener('resize', function () { resize(); readScroll(); kick(); });
-  window.addEventListener('pointermove', function (e) { tmx = (e.clientX / window.innerWidth - .5) * 2; kick(); }, { passive: true });
+  window.addEventListener('pointermove', function (e) { if (!visible) return; tmx = (e.clientX / window.innerWidth - .5) * 2; kick(); }, { passive: true });
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(function (en) { visible = en[0].isIntersecting; if (visible) kick(); }, { rootMargin: '100px' }).observe(wrap);
   }
+  if (gl) initGL();
   resize(); readScroll(); camZ = targetZ; kick();
 })();
