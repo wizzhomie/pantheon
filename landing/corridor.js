@@ -15,7 +15,8 @@
   var TRAVEL = ZEND - 16;           // camera travels 0..TRAVEL
   var VIEW = 78;                    // draw distance
   var segs = [];                    // static world segments: [x1,y1,z1,x2,y2,z2,weight]
-  function S(a, b, w) { segs.push([a[0], a[1], a[2], b[0], b[1], b[2], w || 1]); }
+  var LV = 0;                       // 1 = fine detail, dropped when far away
+  function S(a, b, w) { segs.push([a[0], a[1], a[2], b[0], b[1], b[2], w || 1, LV]); }
   function ring(cx, cy, cz, r, n, plane, w) {
     var prev = null;
     for (var i = 0; i <= n; i++) {
@@ -29,17 +30,18 @@
     [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(function (e) { S(P[e[0]], P[e[1]], w); });
   }
   function column(cx, cz) {
+    LV = 0;
     box(cx - .65, 0, cz - .65, cx + .65, .3, cz + .65, .8);
-    ring(cx, .38, cz, .62, 20, 'xz', .8); ring(cx, .52, cz, .54, 20, 'xz', .8);
-    var FL = 12, yb = .6, yt = 5.3, rb = .46, rt = .37;
+    ring(cx, .38, cz, .62, 14, 'xz', .8); LV = 1; ring(cx, .52, cz, .54, 12, 'xz', .8);
+    var FL = 8, yb = .6, yt = 5.3, rb = .46, rt = .37;
     for (var k = 0; k < FL; k++) {
-      var a = k / FL * Math.PI * 2;
+      var a = k / FL * Math.PI * 2; LV = (k % 4 === 0) ? 0 : 1;
       S([cx + Math.cos(a) * rb, yb, cz + Math.sin(a) * rb], [cx + Math.cos(a) * rt, yt, cz + Math.sin(a) * rt], .7);
     }
-    ring(cx, yb, cz, rb, 20, 'xz', .8); ring(cx, 3.0, cz, .415, 20, 'xz', .5); ring(cx, yt, cz, rt, 20, 'xz', .8);
-    ring(cx, 5.45, cz, .46, 20, 'xz', .8);
-    [-1, 1].forEach(function (sx) { [-1, 1].forEach(function (sz) { ring(cx + sx * .52, 5.52, cz + sz * .56, .17, 14, 'xy', .9); }); });
-    box(cx - .72, 5.62, cz - .72, cx + .72, 5.82, cz + .72, .9);
+    LV = 0; ring(cx, yb, cz, rb, 14, 'xz', .8); ring(cx, yt, cz, rt, 14, 'xz', .8);
+    LV = 1; ring(cx, 5.45, cz, .46, 12, 'xz', .8);
+    [-1, 1].forEach(function (sx) { [-1, 1].forEach(function (sz) { ring(cx + sx * .52, 5.52, cz + sz * .56, .17, 8, 'xy', .9); }); });
+    LV = 0; box(cx - .72, 5.62, cz - .72, cx + .72, 5.82, cz + .72, .9);
   }
   var cols = [];
   for (var i = 0; i < COUNT; i++) {
@@ -49,6 +51,7 @@
     // cross beam over the aisle
     S([-AISLE, 6.5, z], [AISLE, 6.5, z], 1); S([-AISLE, 5.85, z], [AISLE, 5.85, z], .6);
   }
+  LV = 0;
   // long entablature + ceiling + floor lines (cut into STEP pieces so depth fade works)
   for (var z2 = Z0 - STEP; z2 < ZEND; z2 += STEP) {
     [-AISLE, AISLE].forEach(function (x) {
@@ -70,8 +73,9 @@
 
   // ---- render ----------------------------------------------------------
   var W = 0, Hh = 0, dpr = 1, F = 1;
+  var quality = Math.min(window.devicePixelRatio || 1, 1.25);   // render scale, lowered automatically if frames are slow
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    dpr = quality;
     var r = cv.getBoundingClientRect();
     W = r.width; Hh = r.height;
     cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr);
@@ -99,20 +103,20 @@
       ctx.fillStyle = 'rgba(255,90,70,' + (.75 * pulse) + ')'; ctx.fillRect(dxp - dw, dyp - dh, dw * 2, dh * 2);
     }
 
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = 'source-over';
     ctx.lineCap = 'round';
     // buckets by alpha: [pass][bucket] -> path coords
     var buckets = [], b;
     for (b = 0; b < NB * 2; b++) buckets.push([]);
-    function emit(ax, ay, az, bx, by, bz, w, mirror) {
+    function emit(ax, ay, az, bx, by, bz, w, lvl) {
       var za = az - camZ, zb = bz - camZ;
       if (za < near && zb < near) return;
-      var ya = mirror ? -ay : ay, yb2 = mirror ? -by : by;
+      var ya = ay, yb2 = by;
       var ux = ax - camX, vx = bx - camX, uy = ya - camY, vy = yb2 - camY;
       if (za < near) { var t = (near - za) / (zb - za); ux += (vx - ux) * t; uy += (vy - uy) * t; za = near; }
       else if (zb < near) { var t2 = (near - zb) / (za - zb); vx += (ux - vx) * t2; vy += (uy - vy) * t2; zb = near; }
-      var zm = (za + zb) * .5; if (zm > VIEW) return;
-      var fade = FADE[(zm / VIEW * 200) | 0] * w * (mirror ? .28 : 1);
+      var zm = (za + zb) * .5; if (zm > VIEW || (lvl && zm > 30)) return;
+      var fade = FADE[(zm / VIEW * 200) | 0] * w;
       var bi = Math.min(NB - 1, Math.floor(fade * NB)); if (bi < 0) return;
       var x1 = cx0 + ux / za * F, y1 = cy0 - uy / za * F, x2 = cx0 + vx / zb * F, y2 = cy0 - vy / zb * F;
       if ((x1 < -50 && x2 < -50) || (x1 > W + 50 && x2 > W + 50)) return;
@@ -124,15 +128,13 @@
       var s = segs[i2];
       if (s.zmin - camZ > VIEW) break;
       if (s.zmax - camZ < near) continue;
-      emit(s[0], s[1], s[2], s[3], s[4], s[5], s[6], false);
-      if (s[1] > .01 || s[4] > .01) emit(s[0], s[1], s[2], s[3], s[4], s[5], s[6], true);
+      emit(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
     }
     for (b = 0; b < NB; b++) {
       var arr = buckets[b]; if (!arr.length) continue;
       var a = (b + .5) / NB;
       ctx.beginPath();
       for (var k = 0; k < arr.length; k += 4) { ctx.moveTo(arr[k], arr[k + 1]); ctx.lineTo(arr[k + 2], arr[k + 3]); }
-      if (b > NB * .55) { ctx.strokeStyle = 'rgba(255,59,48,' + (a * .14).toFixed(3) + ')'; ctx.lineWidth = 3; ctx.stroke(); }
       ctx.strokeStyle = 'rgba(255,70,55,' + Math.min(1, a * .95).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.stroke();
     }
   }
@@ -159,17 +161,24 @@
     if (barEl) barEl.style.transform = 'scaleY(' + p.toFixed(4) + ')';
   }
 
-  var running = false, visible = true;
+  var running = false, visible = true, lastTs = 0, slow = 0, fast = 0;
   function loop(ts) {
-    time = ts || 0;
-    camZ += (targetZ - camZ) * (reduce ? 1 : .085);
-    mx += (tmx - mx) * .06;
+    readScroll();
+    var dt = lastTs ? Math.min(64, ts - lastTs) : 16; lastTs = ts; time = ts || 0;
+    // frame-rate independent smoothing (same feel at 60 and 120 Hz)
+    var k = reduce ? 1 : 1 - Math.pow(1 - .09, dt / 16.67);
+    camZ += (targetZ - camZ) * k;
+    mx += (tmx - mx) * (1 - Math.pow(1 - .06, dt / 16.67));
     frame(); updatePanels();
-    if (visible && (Math.abs(targetZ - camZ) > .01 || Math.abs(tmx - mx) > .001)) requestAnimationFrame(loop); else running = false;
+    // quality governor: if frames keep taking >24 ms, render fewer pixels
+    if (dt > 24) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 1); }
+    if (slow > 12 && quality > .6) { quality = Math.max(.6, quality - .2); slow = 0; resize(); }
+    var moving = Math.abs(targetZ - camZ) > .01 || Math.abs(tmx - mx) > .001;
+    if (visible && moving) requestAnimationFrame(loop); else { running = false; lastTs = 0; }
   }
   function kick() { if (!running) { running = true; requestAnimationFrame(loop); } }
 
-  window.addEventListener('scroll', function () { readScroll(); kick(); }, { passive: true });
+  window.addEventListener('scroll', kick, { passive: true });
   window.addEventListener('resize', function () { resize(); readScroll(); kick(); });
   window.addEventListener('pointermove', function (e) { tmx = (e.clientX / window.innerWidth - .5) * 2; kick(); }, { passive: true });
   if ('IntersectionObserver' in window) {
