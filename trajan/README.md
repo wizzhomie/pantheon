@@ -243,7 +243,27 @@ jobs:
 ```
 
 `allow-inconclusive: "true"` and `paths:` (the changed files, so `when_paths` gates are planned
-against the change) are the two inputs worth passing; `python-version` defaults to 3.12.
+against the change) are the two inputs worth passing.
+
+The action uses the Python the job already has: it does not run `actions/setup-python` itself,
+because switching interpreters after the project's dependencies were installed is how a check
+ends up in an environment where its own test runner is missing. Set up Python and install the
+project's deps first, then use the action.
+
+A real run — a temporary public repository, the workflow above, then one commit with a broken
+assertion on purpose:
+
+```text
+20261205T064521: 1 checks in 0.0s -> .trajan/runs/20261205T064521-trajan-default
+  passed         tests
+verdict: PASS
+  checks-passed: every required check passed and nothing was left unresolved
+
+# the next commit, one assertion changed from == 4 to == 5:
+  failed         tests  (exit 1, expected 0)
+verdict: HOLD
+  check-failed: required check tests failed: exit 1, expected 0
+```
 
 ### Claude Code — a stop gate
 

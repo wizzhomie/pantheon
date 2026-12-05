@@ -31,10 +31,6 @@ inputs:
       pass, and a green job would say otherwise.
     required: false
     default: "false"
-  python-version:
-    description: "Python version for the runner."
-    required: false
-    default: "3.12"
 
 outputs:
   verdict:
@@ -50,11 +46,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: ${{ inputs.python-version }}
-
     - name: Install trajan
       shell: bash
       run: python -m pip install --disable-pip-version-check "${GITHUB_ACTION_PATH}"
