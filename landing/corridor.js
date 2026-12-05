@@ -245,6 +245,66 @@
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(function (en) { visible = en[0].isIntersecting; if (visible) kick(); }, { rootMargin: '100px' }).observe(wrap);
   }
+
+  // ---- stepped scrolling: inside the corridor one gesture moves to the next station ----
+  var stops = [0].concat(panels.map(function (el) { return parseFloat(el.getAttribute('data-at')); }).filter(function (a) { return a > .05; })).sort(function (a, b) { return a - b; });
+  var animating = false, endT = 0, lastWheel = 0, wasPinned = false;
+  function pinned() { var r = wrap.getBoundingClientRect(); return r.top <= 2 && r.bottom >= window.innerHeight - 2; }
+  function curP() { var r = wrap.getBoundingClientRect(), total = r.height - window.innerHeight; return total > 0 ? Math.min(1, Math.max(0, -r.top / total)) : 0; }
+  function yFor(p) { var r = wrap.getBoundingClientRect(); return r.top + window.scrollY + p * (r.height - window.innerHeight); }
+  function nextStop(dir) {
+    var p = curP(), i;
+    if (dir > 0) { for (i = 0; i < stops.length; i++) if (stops[i] > p + .012) return stops[i]; }
+    else { for (i = stops.length - 1; i >= 0; i--) if (stops[i] < p - .012) return stops[i]; }
+    return null;                       // no further station: let the page scroll on
+  }
+  function goTo(p) {
+    var y0 = window.scrollY, y1 = yFor(p), t0 = performance.now(), dur = reduce ? 200 : 1100;
+    animating = true;
+    (function step(now) {
+      var t = Math.min(1, (now - t0) / dur), e = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      window.scrollTo(0, y0 + (y1 - y0) * e);
+      if (t < 1) requestAnimationFrame(step); else { animating = false; endT = performance.now(); lastWheel = endT; }
+    })(t0);
+  }
+  window.addEventListener('wheel', function (e) {
+    if (e.ctrlKey || !e.deltaY) return;
+    if (!animating && !pinned()) return;
+    var now = performance.now(), dir = e.deltaY > 0 ? 1 : -1;
+    if (animating) { e.preventDefault(); lastWheel = now; return; }
+    var quiet = now - lastWheel > 140, settling = !quiet && now - endT < 1500;
+    lastWheel = now;
+    if (settling) { e.preventDefault(); return; }          // swallow trackpad inertia after a step
+    var tgt = nextStop(dir);
+    if (tgt === null) return;                              // leaving the corridor: native scroll
+    e.preventDefault();
+    if (Math.abs(e.deltaY) < 4) return;
+    goTo(tgt);
+  }, { passive: false });
+  var ty = 0, stepped = false;
+  window.addEventListener('touchstart', function (e) { ty = e.touches[0].clientY; stepped = false; }, { passive: true });
+  window.addEventListener('touchmove', function (e) {
+    if (!animating && !pinned()) return;
+    var dy = ty - e.touches[0].clientY;
+    if (animating || stepped) { if (e.cancelable) e.preventDefault(); return; }
+    if (Math.abs(dy) < 6) return;
+    var tgt = nextStop(dy > 0 ? 1 : -1);
+    if (tgt === null) return;
+    if (e.cancelable) e.preventDefault();
+    if (Math.abs(dy) > 36) { stepped = true; goTo(tgt); }
+  }, { passive: false });
+  window.addEventListener('keydown', function (e) {
+    var t = e.target && e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+    var dir = (e.key === 'ArrowDown' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) ? 1 : (e.key === 'ArrowUp' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) ? -1 : 0;
+    if (!dir || (!animating && !pinned())) return;
+    if (animating) { e.preventDefault(); return; }
+    var tgt = nextStop(dir); if (tgt === null) return;
+    e.preventDefault(); goTo(tgt);
+  });
+  window.addEventListener('scroll', function () {        // arriving by normal scrolling: ignore the momentum that carried us in
+    var pn = pinned(); if (pn && !wasPinned && !animating) { endT = performance.now(); lastWheel = endT; } wasPinned = pn;
+  }, { passive: true });
+
   if (gl) initGL();
   resize(); readScroll(); camZ = targetZ; kick();
 })();
