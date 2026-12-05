@@ -301,6 +301,14 @@ lives in the user's cache, keyed by project and session, and resets when `trajan
 This is a **soft barrier**: it happens after the model has already spent the tokens, it can be
 bypassed, and it does not replace the gate in CI.
 
+Run live on 2026-12-05 (Claude Code 2.1.337, haiku, a project whose test fails on purpose): the
+agent reported the failure and tried to finish, and the turn did not end — the transcript carries
+`Stop hook feedback: trajan verify says HOLD … 1 checks … failed tests`, with the run directory it
+can open. It tried once more, was returned once more, and after the second return the hook let the
+turn end and said so (`trajan: HOLD after 2 returns; allowing the turn to end`). The agent read the
+report and quoted it back: the block is a verdict with evidence, not a blind refusal. The session
+cost 0.8 ¢.
+
 ### pre-commit
 
 The hook at the repository root runs `trajan verify` through the project's own environment
