@@ -47,7 +47,7 @@ a{color:#b59a93;text-decoration:none}a:hover{color:#f2e4dc}
 <div style="position: relative; min-height: 100vh; background: #050203; color: #f2e4dc; font-family: 'Minion Pro', 'Minion 3', 'Crimson Pro', Georgia, serif; overflow: hidden; overflow: clip">
 
   <!-- HUD top bar -->
-  <div style="position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 14px 32px; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: #b59a93; border-bottom: 1px solid rgba(255,59,48,.35)">
+  <div id="topbar" style="position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 14px 32px; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: #b59a93; border-bottom: 1px solid rgba(255,59,48,.35)">
     <div style="display: flex; align-items: center; gap: 12px; color: #f2e4dc">
       <div style="width: 14px; height: 14px; background: #ff3b30; clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%); filter: drop-shadow(0 0 6px #ff3b30)"></div>
       PANTHEON <span style="color: #ff3b30">//</span> TRAJAN
@@ -57,14 +57,14 @@ a{color:#b59a93;text-decoration:none}a:hover{color:#f2e4dc}
   </div>
 
   <!-- HERO -->
-  <div style="position: relative; z-index: 2; min-height: 560px; overflow: hidden">
+  <div class="hero" style="position: relative; z-index: 2; min-height: 560px; height: calc(100vh - 44px); height: calc(100svh - 44px); display: flex; align-items: center; justify-content: center; overflow: hidden">
     <div class="heroimg" style="position: absolute; top: -230px; left: 0; right: 0; line-height: 0">
       <img src="assets/dome.png" alt="Dithered red-phosphor view of the Pantheon dome and oculus in Rome" style="width: 100%; height: auto; display: block">
     </div>
     <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 40%; z-index: 2; pointer-events: none; background: linear-gradient(transparent, #050203 92%)"></div>
     <div style="position: absolute; inset: 0; z-index: 3; pointer-events: none; background: radial-gradient(ellipse 90% 80% at 50% 25%, transparent 55%, rgba(0,0,0,.65))"></div>
 
-    <div class="log" style="position: absolute; z-index: 4; left: 32px; top: 150px; width: 210px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; line-height: 1.7; letter-spacing: .06em; color: #ff6b5e; white-space: pre-line">PANTHEON/BOX ........ UP
+    <div class="log" style="position: absolute; z-index: 4; left: 32px; top: 50%; transform: translateY(-50%); width: 210px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; line-height: 1.7; letter-spacing: .06em; color: #ff6b5e; white-space: pre-line">PANTHEON/BOX ........ UP
 contract       accepted
 preflight      bug is live
 architecture   sound
@@ -74,14 +74,14 @@ trajan         verifying
 ▌▌▌▌▌▌▌▌░░░░░░░░░░░░
 <span style="color: #a88d86">illustrative · not a live log</span></div>
 
-    <div class="log" style="position: absolute; z-index: 4; right: 32px; top: 154px; width: 210px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; line-height: 1.7; letter-spacing: .06em; color: #ff6b5e; text-align: right; white-space: pre-line">I   CAESAR · who writes
+    <div class="log" style="position: absolute; z-index: 4; right: 32px; top: 50%; transform: translateY(-50%); width: 210px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; line-height: 1.7; letter-spacing: .06em; color: #ff6b5e; text-align: right; white-space: pre-line">I   CAESAR · who writes
 II  AURELIUS · design
 III TRAJAN · works
 —————————————
 RIGID IN CONTROL
 FLEXIBLE IN EXECUTION</div>
 
-    <div style="position: relative; z-index: 4; padding-top: 150px; padding-bottom: 52px; text-align: center">
+    <div id="herotxt" style="position: relative; z-index: 4; padding: 0 20px; text-align: center">
       <h1 style="margin: 0; font-weight: 600; font-size: clamp(34px, 6vw, 88px); line-height: 1; letter-spacing: .1em; padding-left: .1em; color: #050203; text-shadow: -1.5px 0 0 #ff3b30, 1.5px 0 0 #ff3b30, 0 -1.5px 0 #ff3b30, 0 1.5px 0 #ff3b30, -1.5px -1.5px 0 #ff3b30, 1.5px -1.5px 0 #ff3b30, -1.5px 1.5px 0 #ff3b30, 1.5px 1.5px 0 #ff3b30, 0 0 34px rgba(255,59,48,.4)">PANTHEON</h1>
       <div style="margin-top: 10px; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: .3em; text-transform: uppercase; color: #ff6b5e">A personal AI engineering harness</div>
       <p style="margin: 16px auto 0; max-width: 560px; font-size: 19px; line-height: 1.45; font-style: italic; color: #e6d6cd">A box per project, three contours around it, and one rule: a claim is not evidence.</p>
@@ -92,19 +92,8 @@ FLEXIBLE IN EXECUTION</div>
     </div>
   </div>
 
-  <!-- STATS STRIP -->
-  <div style="position: relative; z-index: 2; padding: 10px 32px 0" class="sec">
-    <div style="display: flex; flex-wrap: wrap; border: 1px solid rgba(255,59,48,.55); background: #0a0405">
-      <div style="flex: 1 1 200px; padding: 15px 18px; border-right: 1px solid rgba(255,59,48,.25)"><div style="font-size: 38px; font-weight: 600; color: #ff3b30; line-height: 1">3 / 3</div><div style="margin-top: 6px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: #b59a93">planted defects held</div></div>
-      <div style="flex: 1 1 200px; padding: 15px 18px; border-right: 1px solid rgba(255,59,48,.25)"><div style="font-size: 38px; font-weight: 600; color: #ff3b30; line-height: 1">0 / 4</div><div style="margin-top: 6px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: #b59a93">clean changes blocked</div></div>
-      <div style="flex: 1 1 200px; padding: 15px 18px; border-right: 1px solid rgba(255,59,48,.25)"><div style="font-size: 38px; font-weight: 600; line-height: 1">25</div><div style="margin-top: 6px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: #b59a93">benchmark cases</div></div>
-      <div style="flex: 1 1 200px; padding: 15px 18px"><div style="font-size: 38px; font-weight: 600; line-height: 1">693</div><div style="margin-top: 6px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: #b59a93">tests behind the verifier</div></div>
-    </div>
-    <div style="margin-top: 10px; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #8d6e68">Figures from the project README · live run of 26 November</div>
-  </div>
-
   <!-- CORRIDOR: scroll walks the camera down a live wireframe colonnade -->
-  <div id="corridor" style="position: relative; z-index: 2; height: 560vh; margin-top: 90px; border-top: 1px solid rgba(255,59,48,.35)">
+  <div id="corridor" style="position: relative; z-index: 2; height: 560vh; margin-top: 0; border-top: 1px solid rgba(255,59,48,.35)">
     <div style="position: sticky; top: 0; height: 100vh; overflow: hidden; background: #050203">
       <canvas id="corridor-canvas" style="position: absolute; inset: 0; width: 100%; height: 100%; display: block" role="img" aria-label="A wireframe colonnade seen from inside; scrolling moves the viewer down the corridor toward a glowing door"></canvas>
       <div style="position: absolute; inset: 0; z-index: 3; pointer-events: none; background: radial-gradient(ellipse 75% 75% at 50% 54%, transparent 45%, rgba(5,2,3,.8))"></div>
@@ -226,5 +215,12 @@ FLEXIBLE IN EXECUTION</div>
   </div>
 </div>
 
-<script src="corridor.js?v=4"></script>
+<script>
+(function(){ /* hero fills the first screen below the menu; text block sits on the true screen centre */
+  var bar=document.getElementById('topbar'), hero=document.querySelector('.hero'), txt=document.getElementById('herotxt');
+  function fit(){ var nb=bar.offsetHeight, vh=window.innerHeight; hero.style.height=Math.max(520, vh-nb)+'px'; txt.style.paddingBottom=nb+'px'; }
+  fit(); window.addEventListener('resize',fit);
+})();
+</script>
+<script src="corridor.js?v=5"></script>
 </body></html>
