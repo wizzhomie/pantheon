@@ -13,10 +13,11 @@
     hero.style.height = Math.max(520, vh - nb) + 'px';
     txt.style.paddingBottom = nb + 'px';
     txt.style.transform = '';
-    if (window.innerWidth > 1200 && L && h1) {
-      var lr = L.getBoundingClientRect(), hr = h1.getBoundingClientRect();
-      var d = (lr.top + lr.height / 2) - (hr.top + hr.height / 2);
-      txt.style.transform = 'translateY(' + Math.round(d) + 'px)';
+    // wide screens: both side readouts start at the top edge of the PANTHEON title
+    if (window.innerWidth > 1200 && h1) {
+      var hr = h1.getBoundingClientRect(), top = hero.getBoundingClientRect().top, fs = parseFloat(getComputedStyle(h1).fontSize);
+      var y = Math.round(hr.top - top + fs * 0.17 - 3);
+      [L, R].forEach(function (el) { if (el) { el.style.transform = 'none'; el.style.top = y + 'px'; } });
     }
   }
   fit(); window.addEventListener('resize', fit);
