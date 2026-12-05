@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pantheon — a harness where agents work under law</title>
+<meta name="description" content="An environment for working with coding agents: one box per project, a gate that applies a change only inside its declared scope, and verification that computes its verdict in code.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pantheon">
+<meta property="og:title" content="Pantheon — agentic harness for coding agents">
+<meta property="og:description" content="Where agents work under law: context kept, tasks ordered, tokens spared, architecture defended.">
+<meta property="og:url" content="https://pantheon.docflow.website/">
+<meta property="og:image" content="https://pantheon.docflow.website/assets/og-banner.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pantheon — agentic harness for coding agents">
+<meta name="twitter:description" content="Where agents work under law: context kept, tasks ordered, tokens spared, architecture defended.">
+<meta name="twitter:image" content="https://pantheon.docflow.website/assets/og-banner.jpg">
+
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,500;0,600;1,400;1,500&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050203}
+a{color:#b59a93;text-decoration:none}a:hover{color:#f2e4dc}
+.grain{background-image:url(assets/grain.png);background-size:256px 256px}
+.flick{animation:flick 5s steps(1) infinite}
+.caret{animation:blink 1s steps(1) infinite}
+@keyframes flick{0%,100%{opacity:1}46%{opacity:1}47%{opacity:.82}49%{opacity:1}73%{opacity:.9}74%{opacity:1}}
+@keyframes blink{50%{opacity:0}}
+@media (max-width:1200px){.log{display:none !important}}
+</style>
+
+</head>
+<body>
+
+<div style="position: relative; min-height: 100vh; background: #050203; color: #f2e4dc; font-family: 'Minion Pro', 'Minion 3', 'Crimson Pro', Georgia, serif; overflow: hidden">
+
+  <div class="grain" style="position: absolute; inset: 0; z-index: 60; pointer-events: none; opacity: .5"></div>
+  <div style="position: absolute; inset: 0; z-index: 61; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.30) 0 1px, transparent 1px 3px)"></div>
+
+  <!-- HUD top bar -->
+  <div style="position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 20px 56px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: #b59a93; border-bottom: 1px solid rgba(255,59,48,.35)">
+    <div style="display: flex; align-items: center; gap: 12px; color: #f2e4dc">
+      <div style="width: 18px; height: 18px; background: #ff3b30; clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%); filter: drop-shadow(0 0 6px #ff3b30)"></div>
+      PANTHEON <span style="color: #ff3b30">//</span> TRAJAN
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 30px"><a href="#box">The box</a><a href="#task">Task</a><a href="#verdict">Verdict</a><a href="#why">Why</a><a href="#pipeline">Pipeline</a><a href="https://github.com/wizzhomie/pantheon">GitHub</a></div>
+    <span style="color: #ff6b5e">SYS · 2026</span>
+  </div>
+
+  <!-- HERO -->
+  <div style="position: relative; z-index: 2; min-height: 700px; overflow: hidden">
+    <div class="flick" style="position: absolute; top: -275px; left: 0; right: 0; line-height: 0; -webkit-mask-image: linear-gradient(#000 60%, transparent 96%); mask-image: linear-gradient(#000 60%, transparent 96%)">
+      <img src="assets/dome.png" alt="Dithered red-phosphor view of the Pantheon dome and oculus in Rome" style="width: 100%; height: auto; display: block; mix-blend-mode: screen">
+    </div>
+    <div style="position: absolute; inset: 0; z-index: 3; pointer-events: none; background: radial-gradient(ellipse 90% 80% at 50% 25%, transparent 55%, rgba(0,0,0,.65))"></div>
+
+    <div style="position: absolute; left: 28px; top: 28px; width: 30px; height: 30px; z-index: 5; border-top: 2px solid #ff3b30; border-left: 2px solid #ff3b30"></div>
+    <div style="position: absolute; right: 28px; top: 28px; width: 30px; height: 30px; z-index: 5; border-top: 2px solid #ff3b30; border-right: 2px solid #ff3b30"></div>
+    <div style="position: absolute; left: 28px; bottom: 28px; width: 30px; height: 30px; z-index: 5; border-bottom: 2px solid #ff3b30; border-left: 2px solid #ff3b30"></div>
+    <div style="position: absolute; right: 28px; bottom: 28px; width: 30px; height: 30px; z-index: 5; border-bottom: 2px solid #ff3b30; border-right: 2px solid #ff3b30"></div>
+
+    <div class="log" style="position: absolute; z-index: 4; left: 36px; top: 205px; width: 250px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; line-height: 1.75; letter-spacing: .06em; color: #ff6b5e; white-space: pre-line">PANTHEON/BOX ........ UP
+contract       accepted
+preflight      bug is live
+architecture   sound
+executor       proposing…
+caesar         in scope
+trajan         verifying
+▌▌▌▌▌▌▌▌░░░░░░░░░░░░
+<span style="color: #a88d86">illustrative · not a live log</span></div>
+
+    <div class="log" style="position: absolute; z-index: 4; right: 36px; top: 210px; width: 250px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; line-height: 1.75; letter-spacing: .06em; color: #ff6b5e; text-align: right; white-space: pre-line">I   CAESAR · who writes
+II  AURELIUS · design
+III TRAJAN · works
+—————————————
+RIGID IN CONTROL
+FLEXIBLE IN EXECUTION</div>
+
+    <div style="position: relative; z-index: 4; padding-top: 215px; padding-bottom: 80px; text-align: center">
+      <h1 style="margin: 0; font-weight: 600; font-size: clamp(48px, 9vw, 128px); line-height: 1; letter-spacing: .1em; padding-left: .1em; color: #050203; text-shadow: -1.5px 0 0 #ff3b30, 1.5px 0 0 #ff3b30, 0 -1.5px 0 #ff3b30, 0 1.5px 0 #ff3b30, -1.5px -1.5px 0 #ff3b30, 1.5px -1.5px 0 #ff3b30, -1.5px 1.5px 0 #ff3b30, 1.5px 1.5px 0 #ff3b30, 0 0 34px rgba(255,59,48,.4)">PANTHEON</h1>
+      <div style="margin-top: 14px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .34em; text-transform: uppercase; color: #ff6b5e">A personal AI engineering harness</div>
+      <p style="margin: 22px auto 0; max-width: 700px; font-size: 25px; line-height: 1.45; font-style: italic; color: #e6d6cd">A box per project, three contours around it, and one rule: a claim is not evidence.</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin-top: 34px; font-family: 'JetBrains Mono', monospace">
+        <a href="https://github.com/wizzhomie/pantheon" style="display: inline-block; padding: 16px 30px; background: #d4141c; color: #fff; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; border: 1px solid #ff3b30; box-shadow: 0 0 28px rgba(255,59,48,.45)">View on GitHub</a>
+        <a href="#pipeline" style="display: inline-block; padding: 16px 30px; color: #f2e4dc; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; border: 1px solid rgba(242,228,220,.4)">See the pipeline</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- STATS STRIP -->
+  <div style="position: relative; z-index: 2; padding: 10px 56px 0">
+    <div style="display: flex; flex-wrap: wrap; border: 1px solid rgba(255,59,48,.55); background: #0a0405">
+      <div style="flex: 1 1 200px; padding: 22px 24px; border-right: 1px solid rgba(255,59,48,.25)"><div style="font-size: 54px; font-weight: 600; color: #ff3b30; line-height: 1">3 / 3</div><div style="margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #b59a93">planted defects held</div></div>
+      <div style="flex: 1 1 200px; padding: 22px 24px; border-right: 1px solid rgba(255,59,48,.25)"><div style="font-size: 54px; font-weight: 600; color: #ff3b30; line-height: 1">0 / 4</div><div style="margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #b59a93">clean changes blocked</div></div>
+      <div style="flex: 1 1 200px; padding: 22px 24px; border-right: 1px solid rgba(255,59,48,.25)"><div style="font-size: 54px; font-weight: 600; line-height: 1">25</div><div style="margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #b59a93">benchmark cases</div></div>
+      <div style="flex: 1 1 200px; padding: 22px 24px"><div style="font-size: 54px; font-weight: 600; line-height: 1">693</div><div style="margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #b59a93">tests behind the verifier</div></div>
+    </div>
+    <div style="margin-top: 10px; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #8d6e68">Figures from the project README · live run of 26 November</div>
+  </div>
+
+  <div id="box" style="position: relative; z-index: 2; padding: 90px 56px 0">
+    <div style="border: 1px solid #ff4d3a; background: #0a0405">
+      <div style="display: flex; justify-content: space-between; padding: 6px 12px; background: #ff4d3a; color: #050203; font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 11px; letter-spacing: .14em"><span>[ I ] THE BOX</span><span>01/04</span></div>
+      <div style="padding: 34px 30px 8px; display: flex; flex-wrap: wrap; gap: 14px 40px; align-items: baseline; justify-content: space-between">
+        <div style="font-size: clamp(30px, 3.6vw, 46px); font-weight: 600; line-height: 1.1">One project, three rings.</div>
+        <p style="margin: 0; flex: 1 1 420px; max-width: 640px; font-size: 20px; line-height: 1.5; font-style: italic; color: #d8c6bd">The project sits in the middle. Caesar decides who may write where, Aurelius asks whether the design still holds, Trajan asks whether it actually works.</p>
+      </div>
+      <div style="padding: 22px 30px 30px; line-height: 0"><img src="assets/box.jpg" alt="Diagram: a project in the middle, three rings around it: Caesar (who may write), Aurelius (does the design hold), Trajan (does it work)" style="width: 100%; height: auto; display: block; border: 1px solid rgba(255,59,48,.35)"></div>
+    </div>
+  </div>
+  <div id="task" style="position: relative; z-index: 2; padding: 90px 56px 0">
+    <div style="border: 1px solid #ff4d3a; background: #0a0405">
+      <div style="display: flex; justify-content: space-between; padding: 6px 12px; background: #ff4d3a; color: #050203; font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 11px; letter-spacing: .14em"><span>[ II ] LIFE OF A TASK</span><span>02/04</span></div>
+      <div style="padding: 34px 30px 8px; display: flex; flex-wrap: wrap; gap: 14px 40px; align-items: baseline; justify-content: space-between">
+        <div style="font-size: clamp(30px, 3.6vw, 46px); font-weight: 600; line-height: 1.1">Eight stations. Red stops the line.</div>
+        <p style="margin: 0; flex: 1 1 420px; max-width: 640px; font-size: 20px; line-height: 1.5; font-style: italic; color: #d8c6bd">A task is refused before any model is paid, proposed by an executor, and only then passes the three gates. Each station writes to the record.</p>
+      </div>
+      <div style="padding: 22px 30px 30px; line-height: 0"><img src="assets/task.jpg" alt="Diagram: a task moves through eight stations; three of them can stop it" style="width: 100%; height: auto; display: block; border: 1px solid rgba(255,59,48,.35)"></div>
+    </div>
+  </div>
+  <div id="verdict" style="position: relative; z-index: 2; padding: 90px 56px 0">
+    <div style="border: 1px solid #ff4d3a; background: #0a0405">
+      <div style="display: flex; justify-content: space-between; padding: 6px 12px; background: #ff4d3a; color: #050203; font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 11px; letter-spacing: .14em"><span>[ III ] A CLAIM IS NOT EVIDENCE</span><span>03/04</span></div>
+      <div style="padding: 34px 30px 8px; display: flex; flex-wrap: wrap; gap: 14px 40px; align-items: baseline; justify-content: space-between">
+        <div style="font-size: clamp(30px, 3.6vw, 46px); font-weight: 600; line-height: 1.1">Said by the agent. Decided by code.</div>
+        <p style="margin: 0; flex: 1 1 420px; max-width: 640px; font-size: 20px; line-height: 1.5; font-style: italic; color: #d8c6bd">The verdict is computed from the project's own checks. On the live run: 3 of 3 planted defects held, 0 of 4 clean changes blocked.</p>
+      </div>
+      <div style="padding: 22px 30px 30px; line-height: 0"><img src="assets/verdict.jpg" alt="Diagram: an agent's claim next to four computed verdicts, with measured results" style="width: 100%; height: auto; display: block; border: 1px solid rgba(255,59,48,.35)"></div>
+    </div>
+  </div>
+  <div id="pipeline" style="position: relative; z-index: 2; padding: 90px 56px 0">
+    <div style="border: 1px solid #ff4d3a; background: #0a0405">
+      <div style="display: flex; justify-content: space-between; padding: 6px 12px; background: #ff4d3a; color: #050203; font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 11px; letter-spacing: .14em"><span>[ IV ] THE WHOLE PIPELINE</span><span>04/04</span></div>
+      <div style="padding: 34px 30px 8px; display: flex; flex-wrap: wrap; gap: 14px 40px; align-items: baseline; justify-content: space-between">
+        <div style="font-size: clamp(30px, 3.6vw, 46px); font-weight: 600; line-height: 1.1">From a sentence to a recorded change.</div>
+        <p style="margin: 0; flex: 1 1 420px; max-width: 640px; font-size: 20px; line-height: 1.5; font-style: italic; color: #d8c6bd">The frame is fixed once. Free gates run before any model is paid. The executor only proposes. The change passes Caesar and Trajan before it exists in the tree.</p>
+      </div>
+      <div style="padding: 22px 30px 30px; line-height: 0"><img src="assets/pipeline.jpg" alt="Diagram: the full pipeline from the owner's frame through free gates, execution and the gates on the change to the record" style="width: 100%; height: auto; display: block; border: 1px solid rgba(255,59,48,.35)"></div>
+    </div>
+  </div>
+
+  <!-- WHY -->
+  <div id="why" style="position: relative; z-index: 2; padding: 110px 56px 0">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 20px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: #ff6b5e"><span>// why use it</span><span style="color: #8d6e68">rigid in control · flexible in execution</span></div>
+    <div style="display: flex; flex-wrap: wrap; gap: 12px">
+      <div style="flex: 1 1 360px; border: 1px solid rgba(255,59,48,.55); background: #0a0405; padding: 26px 24px 28px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><svg width="44" height="44" viewBox="-26 -26 52 52" fill="none" stroke="#f2e4dc" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M0 -21 L16 -15 V2 Q16 15 0 22 Q-16 15 -16 2 V-15Z"/><path d="M-6 2 L-1 7 L8 -5"/></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; color: #8d6e68">01</span></div>
+        <div style="font-size: 27px; font-weight: 600; line-height: 1.15">Red stays out</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.5; color: #cdb9b0">Every change passes one write gate. The project is mounted read-only, so the boundary is a mount, not a request.</p>
+      </div>
+      <div style="flex: 1 1 360px; border: 1px solid rgba(255,59,48,.55); background: #0a0405; padding: 26px 24px 28px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><svg width="44" height="44" viewBox="-26 -26 52 52" fill="none" stroke="#f2e4dc" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle r="17"/><circle r="11" stroke-dasharray="2 3"/><path d="M-6 0 L-1 5 L7 -5"/></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; color: #8d6e68">02</span></div>
+        <div style="font-size: 27px; font-weight: 600; line-height: 1.15">A verdict by code</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.5; color: #cdb9b0">Four possible answers, computed from the project's own checks. The agent cannot grade itself.</p>
+      </div>
+      <div style="flex: 1 1 360px; border: 1px solid rgba(255,59,48,.55); background: #0a0405; padding: 26px 24px 28px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><svg width="44" height="44" viewBox="-26 -26 52 52" fill="none" stroke="#f2e4dc" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M-16 -17 H12 a4 4 0 0 1 4 4 V17 H-12 a4 4 0 0 1 -4 -4Z"/><path d="M-8 -6H8M-8 2H8M-8 10H2"/></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; color: #8d6e68">03</span></div>
+        <div style="font-size: 27px; font-weight: 600; line-height: 1.15">A reason for each change</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.5; color: #cdb9b0">Contract, diff, both checks, verdict and cost are archived with every closed change.</p>
+      </div>
+      <div style="flex: 1 1 360px; border: 1px solid rgba(255,59,48,.55); background: #0a0405; padding: 26px 24px 28px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><svg width="44" height="44" viewBox="-26 -26 52 52" fill="none" stroke="#f2e4dc" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M-20 -17 H20" stroke-dasharray="4 3"/><circle cx="0" cy="5" r="13"/><path d="M0 -2V12M-4 1H4M-4 9H4"/></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; color: #8d6e68">04</span></div>
+        <div style="font-size: 27px; font-weight: 600; line-height: 1.15">Spend has a ceiling</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.5; color: #cdb9b0">The budget is a total for the task. When it is gone, or a failure repeats, the run stops and says why.</p>
+      </div>
+      <div style="flex: 1 1 360px; border: 1px solid rgba(255,59,48,.55); background: #0a0405; padding: 26px 24px 28px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><svg width="44" height="44" viewBox="-26 -26 52 52" fill="none" stroke="#f2e4dc" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M0 -20 L18 -10 L18 10 L0 20 L-18 10 L-18 -10Z M-18 -10 L0 0 L18 -10 M0 0 L0 20"/></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; color: #8d6e68">05</span></div>
+        <div style="font-size: 27px; font-weight: 600; line-height: 1.15">One box per project</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.5; color: #cdb9b0">Context never mixes between projects. A box is a directory: tar it and reopen it elsewhere.</p>
+      </div>
+      <div style="flex: 1 1 360px; border: 1px solid rgba(255,59,48,.55); background: #0a0405; padding: 26px 24px 28px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><svg width="44" height="44" viewBox="-26 -26 52 52" fill="none" stroke="#f2e4dc" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="-9" cy="0" r="9"/><path d="M0 0H21M15 0V7M21 0V6"/></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; color: #8d6e68">06</span></div>
+        <div style="font-size: 27px; font-weight: 600; line-height: 1.15">You hold the key</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.5; color: #cdb9b0">The frame, the contract and the final acceptance stay yours. Nothing reverses a past decision silently.</p>
+      </div>
+    </div>
+    <p style="margin: 22px 0 0; max-width: 900px; font-size: 18px; line-height: 1.5; font-style: italic; color: #a88d86">The honest price: against a bare agent given the same check, the box matched it on 5 of 5 tasks and cost 45% more, about 0.4 cents a task. You pay for the guarantee, not for better patches.</p>
+  </div>
+
+  <!-- MANIFESTO -->
+  <div style="position: relative; z-index: 2; padding: 130px 56px 0; text-align: center">
+    <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .3em; text-transform: uppercase; color: #ff6b5e">// the law</div>
+    <div style="margin: 26px auto 0; max-width: 980px; font-size: clamp(34px, 5vw, 64px); line-height: 1.12; font-style: italic; font-weight: 500">A claim is not evidence.<br><span style="color: #ff3b30">Nothing enters the tree unchecked.</span></div>
+  </div>
+
+  <!-- FOOTER -->
+  <div style="position: relative; z-index: 2; padding: 120px 56px 52px; display: flex; flex-wrap: wrap; gap: 36px; align-items: center; justify-content: space-between">
+    <div style="display: flex; align-items: center; gap: 24px">
+      <div style="width: 92px; height: 92px; border-radius: 50%; border: 2px solid #ff3b30; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 30px rgba(255,59,48,.4)">
+        <div style="width: 74px; height: 74px; border-radius: 50%; border: 1px solid rgba(255,59,48,.6); display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 600; color: #ff3b30">P</div>
+      </div>
+      <div>
+        <div style="font-size: 24px; font-weight: 600; letter-spacing: .24em">ORDO AB CHAO</div>
+        <div style="margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #8d6e68">github.com/wizzhomie/pantheon · 2026</div>
+      </div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 28px; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: .14em; text-transform: uppercase"><a href="https://github.com/wizzhomie/pantheon">GitHub</a><a href="https://github.com/wizzhomie/pantheon/tree/main/docs">Docs</a><a href="#why">Why</a></div>
+  </div>
+</div>
+
+</body></html>
