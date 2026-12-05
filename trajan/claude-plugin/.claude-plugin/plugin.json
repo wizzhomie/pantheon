@@ -1,0 +1,8 @@
+{
+  "name": "trajan",
+  "description": "A stop gate for Claude Code: the turn does not end while trajan verify says HOLD or INCONCLUSIVE.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Pantheon"
+  }
+}

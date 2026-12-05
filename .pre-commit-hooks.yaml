@@ -1,0 +1,15 @@
+# The deterministic layer as a pre-commit hook: the checks the project already declares,
+# run before a commit exists. No model, no key, no network of its own.
+#
+# `language: system` on purpose: the hook uses the project's own toolchain (its pytest, its
+# linter), because a hook venv would not have them and a missing tool would look like a pass.
+# `trajan verify` is the CLI the whole contract is built on; `trajan run` executes checks but
+# does not turn a check that could not run into an INCONCLUSIVE verdict.
+- id: trajan
+  name: trajan verify
+  description: Run the project's declared checks and block the commit unless the verdict is PASS.
+  entry: trajan verify --repo .
+  language: system
+  pass_filenames: false
+  always_run: true
+  require_serial: true

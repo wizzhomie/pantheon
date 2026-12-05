@@ -85,6 +85,7 @@ from .verify import (
     read_policy,
     run_policy,
 )
+from .verify.policy_template import write_starter_policy
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -243,8 +244,16 @@ def _build_parser() -> argparse.ArgumentParser:
     check = subcommands.add_parser("check", help="validate a config and its dataset, run nothing")
     check.add_argument("--config", required=True, type=Path, metavar="PATH")
 
-    init = subcommands.add_parser("init", help="write a starter config and dataset")
+    init = subcommands.add_parser(
+        "init",
+        help="write the verification policy for this repository (and, with --eval, a starter)",
+    )
     init.add_argument("--dir", type=Path, default=Path("."), help="where to write the files")
+    init.add_argument(
+        "--eval",
+        action="store_true",
+        help="also write the eval starter (trajan.toml plus a one-case dataset)",
+    )
 
     inspect = subcommands.add_parser(
         "inspect", help="describe a repository: stack, checks, layout, entry points"
@@ -330,6 +339,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-cache",
         action="store_true",
         help="call the reviewer even when the same question is already cached",
+    )
+    verify.add_argument(
+        "--allow-inconclusive",
+        action="store_true",
+        help=(
+            "treat INCONCLUSIVE as success (exit 0); by default it is not green, because a run "
+            "that could not answer is not a pass"
+        ),
     )
     verify.add_argument(
         "--request",
@@ -548,6 +565,13 @@ def _look_label(review: ReviewOutcome) -> str:
     return ""
 
 
+def _verdict_warning(status: str) -> str | None:
+    """The line a CI log needs when the exit code alone would overstate the result."""
+    if status == "pass_with_conditions":
+        return "warning: PASS WITH CONDITIONS — shippable, but the conditions above are unresolved"
+    return None
+
+
 def _run_verify(args: argparse.Namespace) -> int:
     repo = Path(args.repo)
     request = _request_from_args(args, repo)
@@ -584,7 +608,18 @@ def _run_verify(args: argparse.Namespace) -> int:
     for reason in report.verdict.reasons:
         print(f"  {reason.code}: {reason.detail}")
     print(f"report: {target / 'report.json'} and {target / 'report.md'}")
-    return exit_code_for(report)
+    status = report.verdict.status
+    warning = _verdict_warning(status)
+    if warning is not None:
+        print(warning, file=sys.stderr)
+    code = exit_code_for(report)
+    if status == "inconclusive" and args.allow_inconclusive:
+        print(
+            "warning: INCONCLUSIVE accepted as success because --allow-inconclusive was given",
+            file=sys.stderr,
+        )
+        return EXIT_OK
+    return code
 
 
 def _run_learn(args: argparse.Namespace) -> int:
@@ -853,17 +888,32 @@ def _run_check(args: argparse.Namespace) -> int:
 
 
 def _run_init(args: argparse.Namespace) -> int:
+    """Prepare a repository for verification: write the policy its own tools imply.
+
+    The eval starter is opt-in (``--eval``): a repository that only wants ``trajan verify``
+    should not be handed a config naming modules it does not have.
+    """
     target: Path = args.dir
     target.mkdir(parents=True, exist_ok=True)
     config_path = target / "trajan.toml"
     dataset_path = target / "dataset.jsonl"
-    if config_path.exists():
+    policy_path = target / ".trajan" / "policy.toml"
+    if policy_path.exists():
+        raise ValueError(f"{policy_path} already exists; not overwriting it")
+    if args.eval and config_path.exists():
         raise ValueError(f"{config_path} already exists; not overwriting it")
-    config_path.write_text(CONFIG_TEMPLATE, encoding="utf-8")
-    if not dataset_path.exists():
-        dataset_path.write_text(DATASET_TEMPLATE, encoding="utf-8")
-    print(f"wrote {config_path} and {dataset_path}; edit the module names, then: ")
-    print(f"  trajan check --config {config_path}")
+    profile = detect_profile(target)
+    tools = [(tool.name, tool.command) for tool in profile.tools]
+    write_starter_policy(policy_path, tools)
+    found = ", ".join(sorted(name for name, _ in tools)) or "none"
+    print(f"wrote {policy_path} from the tools it found: {found}")
+    if args.eval:
+        config_path.write_text(CONFIG_TEMPLATE, encoding="utf-8")
+        if not dataset_path.exists():
+            dataset_path.write_text(DATASET_TEMPLATE, encoding="utf-8")
+        print(f"wrote {config_path} and {dataset_path}; edit the module names, then:")
+        print(f"  trajan check --config {config_path}")
+    print(f"next: trajan verify --repo {target}")
     return EXIT_OK
 
 

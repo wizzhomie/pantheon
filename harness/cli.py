@@ -2029,7 +2029,13 @@ def _connector_dsh(args: argparse.Namespace, root: Path) -> int:
     on a project that happens to have a ``connectors`` package of its own, which is what every
     DocFlow box has.
     """
-    from connectors.dsh_hermes import bridge
+    try:
+        from connectors.dsh_hermes import bridge
+    except ImportError as exc:
+        raise ValueError(
+            "the dsh connector is a personal surface and is not part of this repository; "
+            "see connectors/README.md"
+        ) from exc
 
     box = boxes.find_box(root, args.name, Path.cwd())
     bridge.serve(box, args.host, args.port, args.upstream, args.summary_model)

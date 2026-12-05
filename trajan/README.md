@@ -16,6 +16,40 @@ by what the coding agent said about its own work.
 
 ---
 
+## Start in three commands
+
+```sh
+pip install "git+https://github.com/wizzhomie/pantheon@main#subdirectory=trajan"
+trajan init
+trajan verify
+```
+
+`init` reads the repository and writes `.trajan/policy.toml` from the checks it already has
+(pytest, ruff, mypy, black, flake8, and their Node, Go and Cargo equivalents). `verify` runs
+those checks and decides a verdict in code. No model, no API key, no network of its own.
+
+The real output on a small repository with one pytest test — the whole run, not a cleaned-up
+excerpt:
+
+```text
+$ trajan init
+wrote .trajan/policy.toml from the tools it found: pytest
+next: trajan verify --repo .
+
+$ trajan verify --repo .
+20261205T062840-trajan-default: 1 checks in 0.3s -> <repo>/.trajan/runs/20261205T062840-trajan-default
+  passed         tests
+verdict: PASS
+  checks-passed: every required check passed and nothing was left unresolved
+report: <repo>/.trajan/runs/20261205T062840-trajan-default/report.json
+        and <repo>/.trajan/runs/20261205T062840-trajan-default/report.md
+```
+
+> **Warning.** `trajan verify` runs the commands the policy declares, which means it executes
+> code from the repository under test: its tests, its linter, its type checker. Run it where you
+> would run those anyway, in the environment where they are installed, and read the policy
+> before the first run — it is the project's file, not trajan's.
+
 ## Why
 
 An AI agent finishes a task and reports: done, tests pass, requirements met, no regressions.
@@ -42,7 +76,7 @@ conclude from what it saw — including saying "I could not check this".
 | It is | It isn't |
 |---|---|
 | An independent verification loop around a project: context → plan → evidence → findings → verdict | A coding agent, an IDE, or a CI platform |
-| A library and a CLI (`pip install -e .` for now, not on PyPI) | A service, a dashboard, or a multi-tenant platform |
+| A library and a CLI (`pip install` from git today; the distribution is `pantheon-trajan`, not on PyPI yet) | A service, a dashboard, or a multi-tenant platform |
 | A universal core: the same mechanics for any repository | A collection of hardcoded rules about specific projects |
 | Measured against planted defects, with its own evaluation loop | A prompt library, or a wrapper around one vendor SDK |
 
@@ -150,7 +184,8 @@ trajan bench --suite examples/holdout --reviewer trajan.review.scripted:from_env
 trajan bench --suite examples/devset --reviewer ...        # the suite tuning is allowed on
 trajan learn --repo .                      # what the recorded runs argue should change, and why
 trajan learn --repo . --approve <id> --note "why"     # record the decision on a proposal
-trajan init --dir ./qa                     # starter config plus a one-case dataset
+trajan init                                # write .trajan/policy.toml from the tools it finds
+trajan init --dir ./qa --eval              # also the eval starter, config plus a one-case dataset
 trajan check --config trajan.toml          # validate config and dataset, run nothing
 trajan eval  --config trajan.toml --out reports/guarded.json --markdown reports/guarded.md
 trajan record --config trajan.toml         # live model, answers written to the cassette
@@ -168,6 +203,100 @@ directory. The exit code is `0` for `PASS` / `PASS WITH CONDITIONS`, `1` for `HO
 `INCONCLUSIVE` — a pipeline can stop on it without parsing prose. On this repository, `make verify`
 gives `PASS` with three checks in a few seconds, under the limits its own policy declares, and
 without a model call.
+
+## The exit code is the contract
+
+| Verdict | Exit | What a pipeline does |
+|---|---|---|
+| `PASS` | `0` | green |
+| `PASS WITH CONDITIONS` | `0`, plus a warning on stderr | green with a follow-up; the report names it |
+| `HOLD` | `1` | red: a required check failed |
+| `INCONCLUSIVE` | `2` | red by default: the run could not answer |
+
+`INCONCLUSIVE` is not green on purpose. A run whose required checks did not run — a missing tool,
+a budget that ran out, a reviewer that failed — has no evidence, and a green badge would be the
+claim this project exists to refuse. `--allow-inconclusive` exists for the pipeline that wants that
+trade knowingly, and the command says so in its warning.
+
+## In CI and in the editor
+
+Three surfaces, one CLI: each of them only calls `trajan verify` and reads its exit code. None of
+them carries a verification rule of its own.
+
+### GitHub Actions
+
+[`action.yml`](action.yml) is a composite action: it installs the package, writes a starter policy
+when the repository has none, runs `trajan verify`, and puts the verdict and the report into the
+job summary. No secrets — the deterministic layer only.
+
+```yaml
+name: trajan
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: wizzhomie/pantheon/trajan@main
+```
+
+`allow-inconclusive: "true"` and `paths:` (the changed files, so `when_paths` gates are planned
+against the change) are the two inputs worth passing; `python-version` defaults to 3.12.
+
+### Claude Code — a stop gate
+
+The plugin in [`claude-plugin/`](claude-plugin/) registers one `Stop` hook: when the agent tries to
+finish its turn, the hook runs `trajan verify` in the project and reads the exit code. On `HOLD` or
+`INCONCLUSIVE` the turn continues with the verdict as the reason; on `PASS` it ends.
+
+```sh
+claude --plugin-dir /path/to/pantheon/trajan/claude-plugin
+```
+
+Without the plugin, the same hook is a fragment of `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /path/to/pantheon/trajan/claude-plugin/scripts/stop.py",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The hook returns at most three times (`TRAJAN_HOOK_MAX_RETURNS`), then lets the turn end and says
+so in the transcript: a defect the agent cannot fix must not become an infinite loop. The counter
+lives in the user's cache, keyed by project and session, and resets when `trajan verify` passes.
+This is a **soft barrier**: it happens after the model has already spent the tokens, it can be
+bypassed, and it does not replace the gate in CI.
+
+### pre-commit
+
+The hook at the repository root runs `trajan verify` through the project's own environment
+(`language: system` on purpose: the project's pytest and linter are the ones the policy names):
+
+```yaml
+repos:
+  - repo: https://github.com/wizzhomie/pantheon
+    rev: <commit sha>          # pin it; a moving ref is not a gate
+    hooks:
+      - id: trajan
+```
+
+The hook writes its evidence into `.trajan/runs/`; add that directory to `.gitignore` (or commit
+the reports deliberately, as this repository does), otherwise pre-commit reports the new files as
+a modification the hook made.
 
 `trajan learn` is the other half: the loop not only verifies, it proposes **what** to verify. It
 reads the decided runs, finds an optional check that failed in runs that shipped anyway, and

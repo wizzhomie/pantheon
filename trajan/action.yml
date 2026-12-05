@@ -1,0 +1,131 @@
+name: "trajan verify"
+description: >-
+  Run a repository's declared checks and publish the verdict. No model, no API key,
+  no secrets: this action is the deterministic layer only.
+author: "Pantheon"
+
+branding:
+  icon: "check-circle"
+  color: "red"
+
+inputs:
+  layer:
+    description: >-
+      checks runs the deterministic layer only. review (a model call) is not available in this
+      action on purpose: a public action that spends money from a secret is not a gate.
+    required: false
+    default: "checks"
+  policy:
+    description: "Path to the verification policy, relative to the repository."
+    required: false
+    default: ".trajan/policy.toml"
+  paths:
+    description: >-
+      Changed paths for the plan, space separated (for example the files reported by
+      `git diff --name-only` against the base branch). Empty runs every check.
+    required: false
+    default: ""
+  allow-inconclusive:
+    description: >-
+      Treat INCONCLUSIVE as success. Off by default: a run that could not answer is not a
+      pass, and a green job would say otherwise.
+    required: false
+    default: "false"
+  python-version:
+    description: "Python version for the runner."
+    required: false
+    default: "3.12"
+
+outputs:
+  verdict:
+    description: "PASS, PASS WITH CONDITIONS, HOLD or INCONCLUSIVE."
+    value: ${{ steps.verify.outputs.verdict }}
+  exit-code:
+    description: "0 for PASS and PASS WITH CONDITIONS, 1 for HOLD, 2 for INCONCLUSIVE."
+    value: ${{ steps.verify.outputs.exit-code }}
+  run-id:
+    description: "The directory the report was written to, relative to the repository."
+    value: ${{ steps.verify.outputs.run-id }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install trajan
+      shell: bash
+      run: python -m pip install --disable-pip-version-check "${GITHUB_ACTION_PATH}"
+
+    - name: Prepare the policy when the repository has none
+      shell: bash
+      env:
+        TRAJAN_POLICY: ${{ inputs.policy }}
+        TRAJAN_LAYER: ${{ inputs.layer }}
+      run: |
+        set -euo pipefail
+        if [ "${TRAJAN_LAYER}" != "checks" ]; then
+          echo "::error::trajan: this action runs layer=checks only; layer=${TRAJAN_LAYER} needs a reviewer and a key"
+          exit 1
+        fi
+        if [ ! -f "${GITHUB_WORKSPACE}/${TRAJAN_POLICY}" ]; then
+          echo "no policy at ${TRAJAN_POLICY}; writing a starter from the tools this runner can see"
+          trajan init --dir "${GITHUB_WORKSPACE}"
+          echo "::warning::trajan wrote ${TRAJAN_POLICY} for this run; commit it to make the gate stable"
+        fi
+
+    - name: Verify
+      id: verify
+      shell: bash
+      env:
+        TRAJAN_POLICY: ${{ inputs.policy }}
+        TRAJAN_PATHS: ${{ inputs.paths }}
+        TRAJAN_ALLOW_INCONCLUSIVE: ${{ inputs.allow-inconclusive }}
+      run: |
+        set -uo pipefail
+
+        args=(verify --repo "${GITHUB_WORKSPACE}" --policy "${TRAJAN_POLICY}")
+        if [ -n "${TRAJAN_PATHS}" ]; then
+          read -r -a changed <<< "${TRAJAN_PATHS}"
+          args+=(--paths "${changed[@]}")
+        fi
+        if [ "${TRAJAN_ALLOW_INCONCLUSIVE}" = "true" ]; then
+          args+=(--allow-inconclusive)
+        fi
+
+        set +e
+        output=$(trajan "${args[@]}" 2>&1)
+        code=$?
+        set -e
+        printf '%s\n' "${output}"
+
+        verdict=$(printf '%s\n' "${output}" | sed -n 's/^verdict: //p' | head -n 1)
+        run_dir=$(printf '%s\n' "${output}" | sed -n 's/^report: \(.*\)\/report\.json and .*/\1/p' | head -n 1)
+        report=""
+        case "${run_dir}" in
+          /*) report="${run_dir}/report.md" ;;
+          "") ;;
+          *) report="${GITHUB_WORKSPACE}/${run_dir}/report.md" ;;
+        esac
+
+        {
+          echo "## trajan: ${verdict:-no verdict}"
+          echo
+          if [ -n "${report}" ] && [ -f "${report}" ]; then
+            sed -n '1,200p' "${report}"
+          else
+            echo '```'
+            printf '%s\n' "${output}"
+            echo '```'
+          fi
+        } >> "${GITHUB_STEP_SUMMARY}"
+
+        {
+          echo "verdict=${verdict}"
+          echo "exit-code=${code}"
+          echo "run-id=${run_dir}"
+        } >> "${GITHUB_OUTPUT}"
+
+        exit "${code}"

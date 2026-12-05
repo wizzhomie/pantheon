@@ -62,12 +62,12 @@ def test_check_command_accepts_the_example(capsys: pytest.CaptureFixture[str]) -
 
 
 def test_init_writes_a_starter_and_does_not_overwrite(tmp_path: Path) -> None:
-    assert main(["init", "--dir", str(tmp_path)]) == 0
+    assert main(["init", "--dir", str(tmp_path), "--eval"]) == 0
     config_path = tmp_path / "trajan.toml"
     assert config_path.is_file()
     assert (tmp_path / "dataset.jsonl").is_file()
     # A second run must not silently replace an edited file.
-    assert main(["init", "--dir", str(tmp_path)]) == 1
+    assert main(["init", "--dir", str(tmp_path), "--eval"]) == 1
 
 
 def test_unknown_key_is_rejected() -> None:

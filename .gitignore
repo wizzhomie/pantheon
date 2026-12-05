@@ -7,3 +7,6 @@ memory/
 
 # A venv for tools the harness calls but does not depend on (import-linter, and later others).
 .tools-venv/
+
+# The owner's own DSH bridge: a personal surface, see connectors/README.md.
+connectors/dsh_hermes/

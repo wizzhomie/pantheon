@@ -11,10 +11,19 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from connectors.dsh_hermes import bridge
+# The dsh bridge is a personal surface and lives outside the public repository
+# (connectors/README.md); a clone without it skips these tests instead of failing to import.
+if TYPE_CHECKING:
+    from connectors.dsh_hermes import bridge
+else:
+    bridge = pytest.importorskip(
+        "connectors.dsh_hermes.bridge",
+        reason="the dsh connector is not in the public repository",
+    )
 from harness import box as boxes
 from harness import container
 
