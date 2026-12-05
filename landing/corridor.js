@@ -1,0 +1,179 @@
+/* Pantheon colonnade: a live wireframe corridor driven by scroll.
+   Plain canvas 2D, no dependencies. Camera z follows scroll progress. */
+(function () {
+  var wrap = document.getElementById('corridor');
+  if (!wrap) return;
+  var cv = document.getElementById('corridor-canvas');
+  var ctx = cv.getContext('2d');
+  var panels = Array.prototype.slice.call(wrap.querySelectorAll('[data-at]'));
+  var depthEl = document.getElementById('corridor-depth');
+  var barEl = document.getElementById('corridor-bar');
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---- scene -----------------------------------------------------------
+  var AISLE = 3.4, H = 6.2, STEP = 5, COUNT = 25, Z0 = 6, ZEND = Z0 + STEP * (COUNT - 1) + 14;
+  var TRAVEL = ZEND - 16;           // camera travels 0..TRAVEL
+  var VIEW = 78;                    // draw distance
+  var segs = [];                    // static world segments: [x1,y1,z1,x2,y2,z2,weight]
+  function S(a, b, w) { segs.push([a[0], a[1], a[2], b[0], b[1], b[2], w || 1]); }
+  function ring(cx, cy, cz, r, n, plane, w) {
+    var prev = null;
+    for (var i = 0; i <= n; i++) {
+      var t = i / n * Math.PI * 2, c = Math.cos(t) * r, s = Math.sin(t) * r;
+      var p = plane === 'xz' ? [cx + c, cy, cz + s] : [cx + c, cy + s, cz];
+      if (prev) S(prev, p, w); prev = p;
+    }
+  }
+  function box(x1, y1, z1, x2, y2, z2, w) {
+    var P = [[x1,y1,z1],[x2,y1,z1],[x2,y1,z2],[x1,y1,z2],[x1,y2,z1],[x2,y2,z1],[x2,y2,z2],[x1,y2,z2]];
+    [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(function (e) { S(P[e[0]], P[e[1]], w); });
+  }
+  function column(cx, cz) {
+    box(cx - .65, 0, cz - .65, cx + .65, .3, cz + .65, .8);
+    ring(cx, .38, cz, .62, 20, 'xz', .8); ring(cx, .52, cz, .54, 20, 'xz', .8);
+    var FL = 12, yb = .6, yt = 5.3, rb = .46, rt = .37;
+    for (var k = 0; k < FL; k++) {
+      var a = k / FL * Math.PI * 2;
+      S([cx + Math.cos(a) * rb, yb, cz + Math.sin(a) * rb], [cx + Math.cos(a) * rt, yt, cz + Math.sin(a) * rt], .7);
+    }
+    ring(cx, yb, cz, rb, 20, 'xz', .8); ring(cx, 3.0, cz, .415, 20, 'xz', .5); ring(cx, yt, cz, rt, 20, 'xz', .8);
+    ring(cx, 5.45, cz, .46, 20, 'xz', .8);
+    [-1, 1].forEach(function (sx) { [-1, 1].forEach(function (sz) { ring(cx + sx * .52, 5.52, cz + sz * .56, .17, 14, 'xy', .9); }); });
+    box(cx - .72, 5.62, cz - .72, cx + .72, 5.82, cz + .72, .9);
+  }
+  var cols = [];
+  for (var i = 0; i < COUNT; i++) {
+    var z = Z0 + i * STEP;
+    cols.push(z);
+    column(-AISLE, z); column(AISLE, z);
+    // cross beam over the aisle
+    S([-AISLE, 6.5, z], [AISLE, 6.5, z], 1); S([-AISLE, 5.85, z], [AISLE, 5.85, z], .6);
+  }
+  // long entablature + ceiling + floor lines (cut into STEP pieces so depth fade works)
+  for (var z2 = Z0 - STEP; z2 < ZEND; z2 += STEP) {
+    [-AISLE, AISLE].forEach(function (x) {
+      [[5.85, -.6], [5.85, .6], [6.5, -.6], [6.5, .6]].forEach(function (p) { S([x + p[1], p[0], z2], [x + p[1], p[0], z2 + STEP], .9); });
+    });
+    [-AISLE * .5, 0, AISLE * .5].forEach(function (x) { S([x, 6.5, z2], [x, 6.5, z2 + STEP], .5); });
+    [-AISLE * 1.4, -AISLE * .7, -AISLE * .35, 0, AISLE * .35, AISLE * .7, AISLE * 1.4].forEach(function (x) { S([x, 0, z2], [x, 0, z2 + STEP], .35); });
+    S([-AISLE * 1.4, 0, z2], [AISLE * 1.4, 0, z2], .35);
+  }
+  // door at the end
+  var DOOR = ZEND;
+  S([-1.5, 0, DOOR], [-1.5, 4.2, DOOR], 1.4); S([1.5, 0, DOOR], [1.5, 4.2, DOOR], 1.4);
+  S([-1.5, 4.2, DOOR], [1.5, 4.2, DOOR], 1.4);
+  box(-AISLE - 1, 0, DOOR - 1.2, AISLE + 1, 6.5, DOOR, .5);
+
+  // ---- render ----------------------------------------------------------
+  var W = 0, Hh = 0, dpr = 1, F = 1;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var r = cv.getBoundingClientRect();
+    W = r.width; Hh = r.height;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr);
+    F = 0.5 * Math.max(Hh, W * .78) / Math.tan(31 * Math.PI / 180);
+  }
+  var NB = 14;
+  var camZ = 0, targetZ = 0, mx = 0, tmx = 0, time = 0;
+
+  function frame() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#050203'; ctx.fillRect(0, 0, W, Hh);
+    var cx0 = W / 2, cy0 = Hh * .54;
+    var camX = mx * .5, camY = 1.7 + Math.sin(time * .0011) * .03 + Math.sin(camZ * 1.3) * .015;
+    var near = .25;
+
+    // door glow (behind lines)
+    var dz = DOOR - camZ;
+    if (dz > near) {
+      var dxp = cx0 + (0 - camX) / dz * F, dyp = cy0 - (2.1 - camY) / dz * F, dw = 1.5 / dz * F, dh = 2.1 / dz * F;
+      var p = Math.min(1, Math.max(0, 1 - dz / 90)), pulse = .85 + .15 * Math.sin(time * .003);
+      var g = ctx.createRadialGradient(dxp, dyp, 0, dxp, dyp, Math.max(dw, dh) * (3 + 6 * p));
+      g.addColorStop(0, 'rgba(255,59,48,' + (.55 * pulse) + ')'); g.addColorStop(.25, 'rgba(255,59,48,.18)'); g.addColorStop(1, 'rgba(255,59,48,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);
+      ctx.fillStyle = 'rgba(255,90,70,' + (.75 * pulse) + ')'; ctx.fillRect(dxp - dw, dyp - dh, dw * 2, dh * 2);
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    // buckets by alpha: [pass][bucket] -> path coords
+    var buckets = [], b;
+    for (b = 0; b < NB * 2; b++) buckets.push([]);
+    function emit(ax, ay, az, bx, by, bz, w, mirror) {
+      var za = az - camZ, zb = bz - camZ;
+      if (za < near && zb < near) return;
+      var ya = mirror ? -ay : ay, yb2 = mirror ? -by : by;
+      var ux = ax - camX, vx = bx - camX, uy = ya - camY, vy = yb2 - camY;
+      if (za < near) { var t = (near - za) / (zb - za); ux += (vx - ux) * t; uy += (vy - uy) * t; za = near; }
+      else if (zb < near) { var t2 = (near - zb) / (za - zb); vx += (ux - vx) * t2; vy += (uy - vy) * t2; zb = near; }
+      var zm = (za + zb) * .5; if (zm > VIEW) return;
+      var fade = Math.pow(1 - zm / VIEW, 1.3) * w * (mirror ? .28 : 1);
+      var bi = Math.min(NB - 1, Math.floor(fade * NB)); if (bi < 0) return;
+      var x1 = cx0 + ux / za * F, y1 = cy0 - uy / za * F, x2 = cx0 + vx / zb * F, y2 = cy0 - vy / zb * F;
+      if ((x1 < -50 && x2 < -50) || (x1 > W + 50 && x2 > W + 50)) return;
+      buckets[bi].push(x1, y1, x2, y2);
+    }
+    for (var i2 = 0; i2 < segs.length; i2++) {
+      var s = segs[i2];
+      // cheap cull by distance range
+      var zmin = Math.min(s[2], s[5]), zmax = Math.max(s[2], s[5]);
+      if (zmax - camZ < near || zmin - camZ > VIEW) continue;
+      emit(s[0], s[1], s[2], s[3], s[4], s[5], s[6], false);
+      if (s[1] > .01 || s[4] > .01) emit(s[0], s[1], s[2], s[3], s[4], s[5], s[6], true);
+    }
+    for (b = 0; b < NB; b++) {
+      var arr = buckets[b]; if (!arr.length) continue;
+      var a = (b + .5) / NB;
+      ctx.beginPath();
+      for (var k = 0; k < arr.length; k += 4) { ctx.moveTo(arr[k], arr[k + 1]); ctx.lineTo(arr[k + 2], arr[k + 3]); }
+      ctx.strokeStyle = 'rgba(255,59,48,' + (a * .16).toFixed(3) + ')'; ctx.lineWidth = 3.2; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,70,55,' + Math.min(1, a * .95).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    // far fog
+    ctx.globalCompositeOperation = 'source-over';
+    var fg = ctx.createRadialGradient(cx0, cy0, 0, cx0, cy0, Math.max(W, Hh) * .75);
+    fg.addColorStop(.45, 'rgba(5,2,3,0)'); fg.addColorStop(1, 'rgba(5,2,3,.78)');
+    ctx.fillStyle = fg; ctx.fillRect(0, 0, W, Hh);
+  }
+
+  // ---- scroll + panels --------------------------------------------------
+  var progress = 0;
+  function readScroll() {
+    var r = wrap.getBoundingClientRect();
+    var total = r.height - window.innerHeight;
+    progress = total > 0 ? Math.min(1, Math.max(0, -r.top / total)) : 0;
+    targetZ = progress * TRAVEL;
+  }
+  function updatePanels() {
+    var p = TRAVEL ? camZ / TRAVEL : 0;
+    panels.forEach(function (el) {
+      var at = parseFloat(el.getAttribute('data-at')), span = parseFloat(el.getAttribute('data-span') || '.09');
+      var d = Math.abs(p - at) / span, o = d >= 1 ? 0 : (d < .55 ? 1 : 1 - (d - .55) / .45);
+      el.style.opacity = o.toFixed(3);
+      el.style.transform = 'translateY(' + ((p < at ? 1 : -1) * (1 - o) * 26).toFixed(1) + 'px)';
+      el.style.pointerEvents = o > .6 ? 'auto' : 'none';
+      el.style.visibility = o < .01 ? 'hidden' : 'visible';
+    });
+    if (depthEl) depthEl.textContent = String(Math.round(camZ)).padStart(3, '0') + ' m';
+    if (barEl) barEl.style.transform = 'scaleY(' + p.toFixed(4) + ')';
+  }
+
+  var running = false, visible = true;
+  function loop(ts) {
+    time = ts || 0;
+    camZ += (targetZ - camZ) * (reduce ? 1 : .085);
+    mx += (tmx - mx) * .06;
+    frame(); updatePanels();
+    if (visible && (Math.abs(targetZ - camZ) > .01 || Math.abs(tmx - mx) > .001 || !reduce)) requestAnimationFrame(loop); else running = false;
+  }
+  function kick() { if (!running) { running = true; requestAnimationFrame(loop); } }
+
+  window.addEventListener('scroll', function () { readScroll(); kick(); }, { passive: true });
+  window.addEventListener('resize', function () { resize(); readScroll(); kick(); });
+  window.addEventListener('pointermove', function (e) { tmx = (e.clientX / window.innerWidth - .5) * 2; kick(); }, { passive: true });
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(function (en) { visible = en[0].isIntersecting; if (visible) kick(); }, { rootMargin: '100px' }).observe(wrap);
+  }
+  resize(); readScroll(); camZ = targetZ; kick();
+})();
