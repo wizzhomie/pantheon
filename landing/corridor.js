@@ -219,6 +219,7 @@
     });
     if (depthEl) depthEl.textContent = String(Math.round(camZ)).padStart(3, '0') + ' m';
     if (barEl) barEl.style.transform = 'scaleY(' + p.toFixed(4) + ')';
+    if (typeof paintDots === 'function') paintDots(p);
   }
 
   var running = false, visible = true, lastTs = 0, slow = 0, fast = 0;
@@ -259,13 +260,24 @@
     return null;                       // no further station: let the page scroll on
   }
   function goTo(p) {
-    var y0 = window.scrollY, y1 = yFor(p), t0 = performance.now(), dur = reduce ? 200 : 1100;
+    var y0 = window.scrollY, y1 = yFor(p), t0 = performance.now(), dur = reduce ? 200 : 950;
     animating = true;
     (function step(now) {
       var t = Math.min(1, (now - t0) / dur), e = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       window.scrollTo(0, y0 + (y1 - y0) * e);
       if (t < 1) requestAnimationFrame(step); else { animating = false; endT = performance.now(); lastWheel = endT; }
     })(t0);
+  }
+  var dotsEl = document.getElementById('corridor-dots'), dots = [];
+  if (dotsEl) stops.forEach(function (s, i) {
+    var b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Go to station ' + (i + 1));
+    b.style.cssText = 'width:14px;height:14px;padding:0;border:1px solid #ff3b30;background:#050203;border-radius:0;transform:rotate(45deg);cursor:pointer;transition:background .25s,box-shadow .25s';
+    b.addEventListener('click', function () { if (!animating) goTo(s); });
+    dotsEl.appendChild(b); dots.push(b);
+  });
+  function paintDots(p) {
+    var best = 0, bd = 9; stops.forEach(function (s, i) { var d = Math.abs(s - p); if (d < bd) { bd = d; best = i; } });
+    dots.forEach(function (b, i) { var on = i === best; b.style.background = on ? '#ff3b30' : '#050203'; b.style.boxShadow = on ? '0 0 12px #ff3b30' : 'none'; });
   }
   window.addEventListener('wheel', function (e) {
     if (e.ctrlKey || !e.deltaY) return;
