@@ -32,6 +32,7 @@ import ast
 import fnmatch
 import hashlib
 import json
+import re
 import tomllib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -106,6 +107,11 @@ SKIP_DIRS = frozenset(
     }
 )
 """Directories never read as project modules: not code, or not the project's own code."""
+
+DECISION_GLOB = "docs/*adr*.md"
+"""Where a project keeps its decision log, when it keeps one as one document of ``## ADR-n.``."""
+DECISION_HEADING = re.compile(r"^## (ADR-\d+)\.\s*(.+?)\s*$", re.MULTILINE)
+SOURCE_FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*\.py\b")
 
 STAMP = "%Y%m%dT%H%M%SZ"
 BRIEF_CHARS = 600
@@ -381,7 +387,11 @@ def build(
     entities.extend(_unit_entities(project, units))
     claims.extend(_identity_claims(project, units))
     claims.extend(_import_claims(project, units, warnings))
-    for batch in (_model_claims(project, warnings), _context_claims(project, warnings)):
+    for batch in (
+        _model_claims(project, warnings),
+        _context_claims(project, warnings),
+        _decision_claims(project, units),
+    ):
         entities.extend(_new_entities(entities, batch.entities))
         claims.extend(batch.items)
     claims.extend(_archive_claims(box, entities, cutoff, excepted))
@@ -716,6 +726,61 @@ def _context_claims(project: Path, warnings: list[str]) -> _Batch:
                     digest=digest,
                 )
             )
+    return batch
+
+
+def _decision_claims(project: Path, units: dict[str, Path]) -> _Batch:
+    """The decision log as named things, and the modules each decision itself names.
+
+    A decision is read from its heading; a module is tied to it only when the decision's own
+    text names the file, by its path or by a file name that only one module has. That is prose
+    with an address, so it is a *claim*: it can be found and shown, and it binds nothing. A
+    decision that names no file ties to nothing: a principle is not a place, and no tie is
+    invented to fill the line.
+    """
+    batch = _Batch()
+    by_path = {_relative(project, path): name for name, path in units.items()}
+    by_name: dict[str, list[str]] = {}
+    for relative, name in by_path.items():
+        by_name.setdefault(relative.rsplit("/", 1)[-1], []).append(name)
+    for log in sorted(project.glob(DECISION_GLOB)):
+        try:
+            text = log.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        relative_log = _relative(project, log)
+        digest = digest_of(text)
+        found = list(DECISION_HEADING.finditer(text))
+        for index, heading in enumerate(found):
+            end = found[index + 1].start() if index + 1 < len(found) else len(text)
+            identifier = heading.group(1)
+            batch.entity(
+                Entity(
+                    id=identifier,
+                    kind="decision",
+                    title=heading.group(2),
+                    paths=(relative_log,),
+                    source="prose",
+                )
+            )
+            named: set[str] = set()
+            for mention in SOURCE_FILE.findall(text[heading.end() : end]):
+                if mention in by_path:
+                    named.add(by_path[mention])
+                elif len(by_name.get(mention, [])) == 1:
+                    named.add(by_name[mention][0])
+            for module in sorted(named):
+                batch.add(
+                    Claim(
+                        subject=module,
+                        relation="described_in",
+                        target=identifier,
+                        source="prose",
+                        path=relative_log,
+                        anchor=identifier,
+                        digest=digest,
+                    )
+                )
     return batch
 
 
@@ -1056,6 +1121,13 @@ def impact(index: Index, paths: tuple[str, ...]) -> dict[str, Any]:
             }
         ),
         "requirements": requirements_for(index, ids),
+        "decisions": sorted(
+            {
+                claim.target
+                for claim in index.claims
+                if claim.relation == "described_in" and claim.subject in ids
+            }
+        ),
         "changes": sorted(
             {
                 claim.subject
@@ -1101,6 +1173,7 @@ def render_impact(answer: dict[str, Any]) -> list[str]:
         ("entities", "entities"),
         ("requirements", "requirements served"),
         ("constraints", "constraints over them"),
+        ("decisions", "decisions that name them"),
         ("dependants", "modules importing them"),
         ("changes", "closed changes"),
     ):

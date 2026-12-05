@@ -191,6 +191,39 @@ def test_a_relative_import_inside_a_package_is_a_fact(tmp_path: Path) -> None:
     }
 
 
+def test_a_decision_is_named_and_tied_only_to_the_files_it_names(tmp_path: Path) -> None:
+    log = (
+        "# Decisions\n\n"
+        "## ADR-001. The value is set in one place\n\n"
+        "**Accepted.** It lives in `a.py`; the example in `elsewhere.py` is not this project.\n\n"
+        "## ADR-002. A principle, not a place\n\n"
+        "**Accepted.** Nothing here names a file.\n"
+    )
+    box = make_box(tmp_path, {"docs/05-adr.md": log})
+    index, _ = knowledge.build(box)
+    decisions = {entity.id: entity for entity in index.entities if entity.kind == "decision"}
+    assert set(decisions) == {"ADR-001", "ADR-002"}
+    assert decisions["ADR-001"].title == "The value is set in one place"
+    ties = [
+        (claim.subject, claim.target, claim.evidence)
+        for claim in index.claims
+        if claim.relation == "described_in"
+    ]
+    assert ties == [("a", "ADR-001", "claim")]
+    assert knowledge.impact(index, ("a.py",))["decisions"] == ["ADR-001"]
+    assert knowledge.impact(index, ("b.py",))["decisions"] == []
+
+
+def test_a_decision_log_that_changed_makes_its_ties_stale(tmp_path: Path) -> None:
+    box = make_box(
+        tmp_path, {"docs/05-adr.md": "## ADR-001. One place\n\nIt lives in `a.py`.\n"}
+    )
+    index, _ = knowledge.build(box)
+    assert knowledge.stale(index, box.project) == ()
+    (box.project / "docs" / "05-adr.md").write_text("## ADR-001. Moved\n", encoding="utf-8")
+    assert [claim.target for claim in knowledge.stale(index, box.project)] == ["ADR-001"]
+
+
 def test_two_builds_over_one_tree_are_one_answer(tmp_path: Path) -> None:
     box = make_box(tmp_path, {".pantheon/knowledge.toml": MODEL})
     archive(box)
