@@ -64,7 +64,7 @@ a{color:#b59a93;text-decoration:none}a:hover{color:#f2e4dc}
     <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 40%; z-index: 2; pointer-events: none; background: linear-gradient(transparent, #050203 92%)"></div>
     <div style="position: absolute; inset: 0; z-index: 3; pointer-events: none; background: radial-gradient(ellipse 90% 80% at 50% 25%, transparent 55%, rgba(0,0,0,.65))"></div>
 
-    <div class="log" style="position: absolute; z-index: 4; left: 32px; top: 50%; transform: translateY(-50%); width: 210px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; line-height: 1.7; letter-spacing: .06em; color: #ff6b5e; white-space: pre-line">PANTHEON/BOX ........ UP
+    <div class="log" id="log-l" aria-hidden="true" style="position: absolute; z-index: 4; left: 32px; top: 50%; transform: translateY(-50%); width: 210px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; line-height: 1.7; letter-spacing: .06em; color: #ff6b5e; white-space: pre; min-height: 17em">PANTHEON/BOX ........ UP
 contract       accepted
 preflight      bug is live
 architecture   sound
@@ -72,9 +72,10 @@ executor       proposing…
 caesar         in scope
 trajan         verifying
 ▌▌▌▌▌▌▌▌░░░░░░░░░░░░
+verdict        PASS
 <span style="color: #a88d86">illustrative · not a live log</span></div>
 
-    <div class="log" style="position: absolute; z-index: 4; right: 32px; top: 50%; transform: translateY(-50%); width: 210px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; line-height: 1.7; letter-spacing: .06em; color: #ff6b5e; text-align: right; white-space: pre-line">I   CAESAR · who writes
+    <div class="log" id="log-r" aria-hidden="true" style="position: absolute; z-index: 4; right: 32px; top: 50%; transform: translateY(-50%); width: 210px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; line-height: 1.7; letter-spacing: .06em; color: #ff6b5e; text-align: right; white-space: pre">I   CAESAR · who writes
 II  AURELIUS · design
 III TRAJAN · works
 —————————————
@@ -215,12 +216,6 @@ FLEXIBLE IN EXECUTION</div>
   </div>
 </div>
 
-<script>
-(function(){ /* hero fills the first screen below the menu; text block sits on the true screen centre */
-  var bar=document.getElementById('topbar'), hero=document.querySelector('.hero'), txt=document.getElementById('herotxt');
-  function fit(){ var nb=bar.offsetHeight, vh=window.innerHeight; hero.style.height=Math.max(520, vh-nb)+'px'; txt.style.paddingBottom=nb+'px'; }
-  fit(); window.addEventListener('resize',fit);
-})();
-</script>
-<script src="corridor.js?v=5"></script>
+<script src="hero.js?v=1"></script>
+<script src="corridor.js?v=6"></script>
 </body></html>
