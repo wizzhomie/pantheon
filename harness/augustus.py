@@ -1327,6 +1327,28 @@ def _baseline(
     return base
 
 
+def _refused_before_start(
+    box_root: Path,
+    stamp: datetime,
+    task: Task,
+    directory: Path,
+    detail: str,
+    *,
+    rail: rails.Check | None = None,
+) -> Dispatch:
+    """A task turned away before any contour ran: one event, one note, nothing paid for."""
+    _event(box_root, stamp, "task.refused", task, detail)
+    return Dispatch(
+        task=task,
+        state="refused",
+        stages=(),
+        directory=directory,
+        notes=[detail],
+        exit_code=1,
+        rails=rail,
+    )
+
+
 def dispatch(
     box: boxes.Box,
     task: Task,
@@ -1371,70 +1393,35 @@ def dispatch(
     parked = _parked(box.root, task.id)
     if parked is not None:
         reason = str(parked.get("why") or "no reason recorded")
-        detail = (
+        return _refused_before_start(
+            box.root,
+            stamp,
+            task,
+            directory,
             f"the task is parked ({reason}): it does not run. `pantheon amend` writes a "
-            "successor that names it; parking is not a pause button"
-        )
-        _event(box.root, stamp, "task.refused", task, detail)
-        return Dispatch(
-            task=task,
-            state="refused",
-            stages=(),
-            directory=directory,
-            notes=[detail],
-            exit_code=1,
+            "successor that names it; parking is not a pause button",
         )
     readiness = intake(task)
     if not readiness.ready:
-        detail = (
+        return _refused_before_start(
+            box.root,
+            stamp,
+            task,
+            directory,
             "the task is not handed on: "
             + "; ".join(readiness.refusals)
             + ". The contract is read before the work — `pantheon intake` shows the same five "
-            "points — so nothing was asked and nothing was paid for"
-        )
-        _event(box.root, stamp, "task.refused", task, detail)
-        return Dispatch(
-            task=task,
-            state="refused",
-            stages=(),
-            directory=directory,
-            notes=[detail],
-            exit_code=1,
+            "points — so nothing was asked and nothing was paid for",
         )
     blocked = refusal(task, routes, driven=driven)
     if blocked is not None:
-        _event(box.root, stamp, "task.refused", task, blocked)
-        return Dispatch(
-            task=task,
-            state="refused",
-            stages=(),
-            directory=directory,
-            notes=[blocked],
-            exit_code=1,
-        )
+        return _refused_before_start(box.root, stamp, task, directory, blocked)
     gap = spec.check(box, task)
     if gap is not None:
-        _event(box.root, stamp, "task.refused", task, gap)
-        return Dispatch(
-            task=task,
-            state="refused",
-            stages=(),
-            directory=directory,
-            notes=[gap],
-            exit_code=1,
-        )
+        return _refused_before_start(box.root, stamp, task, directory, gap)
     rail = rails.check(box, milestone=task.milestone, outside=task.outside_plan)
     if rail.refusal is not None:
-        _event(box.root, stamp, "task.refused", task, rail.refusal)
-        return Dispatch(
-            task=task,
-            state="refused",
-            stages=(),
-            directory=directory,
-            notes=[rail.refusal],
-            exit_code=1,
-            rails=rail,
-        )
+        return _refused_before_start(box.root, stamp, task, directory, rail.refusal, rail=rail)
     stages, extended = _with_write_gate(route(task, routes), task)
     notes: list[str] = list(notes_prefix)
     if resumed_from is not None:
