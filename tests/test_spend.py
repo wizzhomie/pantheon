@@ -9,6 +9,7 @@ inventing a number.
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -97,6 +98,8 @@ def test_a_ledger_that_cannot_be_read_is_a_named_gap(tmp_path: Path) -> None:
 
 def make_session(path: Path, events: list[dict[str, object]]) -> Path:
     """A session log the way the harness writes one: one JSON object per line, zstd-compressed."""
+    if shutil.which("zstd") is None:
+        pytest.skip("`zstd` is not installed: a session log cannot be made")
     path.parent.mkdir(parents=True, exist_ok=True)
     body = "\n".join(json.dumps(event) for event in events) + "\n"
     raw = path.with_suffix("")
