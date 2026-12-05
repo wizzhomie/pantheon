@@ -642,7 +642,7 @@ def _import_claims(
         digest = digest_of(source)
         seen: set[str] = set()
         for node in ast.walk(tree):
-            for target in _imported(node, name, known):
+            for target in _imported(node, name, known, path.name == "__init__.py"):
                 if target == name or target in seen:
                     continue
                 seen.add(target)
@@ -660,8 +660,12 @@ def _import_claims(
     return claims
 
 
-def _imported(node: ast.AST, name: str, known: set[str]) -> list[str]:
-    """The project's own modules one import statement reaches."""
+def _imported(node: ast.AST, name: str, known: set[str], is_package: bool = False) -> list[str]:
+    """The project's own modules one import statement reaches.
+
+    A relative import starts from the package the file sits in: for a module that is the
+    directory above it, for an ``__init__`` file it is the package itself.
+    """
     found: list[str] = []
     if isinstance(node, ast.Import):
         for alias in node.names:
@@ -669,7 +673,9 @@ def _imported(node: ast.AST, name: str, known: set[str]) -> list[str]:
     elif isinstance(node, ast.ImportFrom):
         base = node.module or ""
         if node.level:
-            package = name.split(".")[:-node.level] if "." in name else []
+            parts = name.split(".")
+            home = parts if is_package else parts[:-1]
+            package = home[: max(len(home) - (node.level - 1), 0)]
             base = ".".join([*package, base]).strip(".")
         for alias in node.names:
             candidate = f"{base}.{alias.name}" if base else alias.name

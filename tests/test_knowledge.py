@@ -192,6 +192,31 @@ def test_a_relative_import_inside_a_package_is_a_fact(tmp_path: Path) -> None:
     }
 
 
+def test_a_package_init_imports_from_the_package_itself(tmp_path: Path) -> None:
+    """In ``pkg/__init__.py`` the dot is ``pkg``; in ``pkg/mod.py`` it is also ``pkg``."""
+    box = make_box(
+        tmp_path,
+        {
+            "pkg/__init__.py": "from . import core\n",
+            "pkg/core.py": "VALUE = 1\n",
+            "pkg/sub/__init__.py": "from .leaf import VALUE\nfrom .. import core\n",
+            "pkg/sub/leaf.py": "VALUE = 1\n",
+        },
+    )
+    index, _ = knowledge.build(box)
+    edges = {
+        (claim.subject, claim.target)
+        for claim in index.claims
+        if claim.relation == "depends_on" and claim.subject.startswith("pkg")
+    }
+    assert edges == {
+        ("pkg", "pkg.core"),
+        ("pkg.sub", "pkg.sub.leaf"),
+        ("pkg.sub", "pkg.core"),
+        ("pkg.sub", "pkg"),  # `from .. import core` also reaches the package it names
+    }
+
+
 def test_a_decision_is_named_and_tied_only_to_the_files_it_names(tmp_path: Path) -> None:
     log = (
         "# Decisions\n\n"
