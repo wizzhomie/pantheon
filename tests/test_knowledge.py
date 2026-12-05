@@ -165,6 +165,32 @@ def test_imports_between_own_modules_are_facts(tmp_path: Path) -> None:
     assert imports[0].path == "b.py"
 
 
+def test_a_relative_import_inside_a_package_is_a_fact(tmp_path: Path) -> None:
+    """``from . import x`` and ``from .x import y`` are the usual way a package imports itself."""
+    box = make_box(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/core.py": "VALUE = 1\n",
+            "pkg/user.py": "from . import core\n",
+            "pkg/other.py": "from .core import VALUE\n",
+            "pkg/sub/__init__.py": "",
+            "pkg/sub/deep.py": "from .. import core\n",
+        },
+    )
+    index, _ = knowledge.build(box)
+    edges = {
+        (claim.subject, claim.target)
+        for claim in index.claims
+        if claim.relation == "depends_on" and claim.target == "pkg.core"
+    }
+    assert edges == {
+        ("pkg.user", "pkg.core"),
+        ("pkg.other", "pkg.core"),
+        ("pkg.sub.deep", "pkg.core"),
+    }
+
+
 def test_two_builds_over_one_tree_are_one_answer(tmp_path: Path) -> None:
     box = make_box(tmp_path, {".pantheon/knowledge.toml": MODEL})
     archive(box)

@@ -607,8 +607,7 @@ def _imported(node: ast.AST, name: str, known: set[str]) -> list[str]:
         base = node.module or ""
         if node.level:
             package = name.split(".")[:-node.level] if "." in name else []
-            if node.level > 1:
-                base = ".".join([*package, base]).strip(".")
+            base = ".".join([*package, base]).strip(".")
         for alias in node.names:
             candidate = f"{base}.{alias.name}" if base else alias.name
             found.extend(_resolve(candidate, known))
