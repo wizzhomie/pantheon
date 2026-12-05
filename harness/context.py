@@ -272,7 +272,7 @@ def _knowledge(box: boxes.Box, patterns: tuple[str, ...]) -> tuple[str, str]:
     Absent index means the project has not asked for one: the block then says nothing about it
     rather than looking like a project with nothing to say.
     """
-    index = knowledge.read(box)
+    index = knowledge.current(box)
     if index is None:
         return "", ""
     return knowledge.one_line(index, patterns, KNOWLEDGE_CHARS), index.digest

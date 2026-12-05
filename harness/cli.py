@@ -1448,7 +1448,7 @@ def _know_build(args: argparse.Namespace, root: Path) -> int:
 
 def _know_status(args: argparse.Namespace, root: Path) -> int:
     box = boxes.find_box(root, args.name, Path.cwd())
-    index = knowledge.read(box)
+    index = knowledge.current(box)
     if index is None:
         if args.json:
             print(json.dumps({"built": False}, indent=2))
@@ -1464,7 +1464,7 @@ def _know_status(args: argparse.Namespace, root: Path) -> int:
 
 def _know_brief(args: argparse.Namespace, root: Path) -> int:
     box = boxes.find_box(root, args.name, Path.cwd())
-    index = knowledge.read(box)
+    index = knowledge.current(box)
     if index is None:
         print("knowledge: nothing built yet — `pantheon know build` reads the sources")
         return EXIT_CANNOT
@@ -1478,7 +1478,7 @@ def _know_brief(args: argparse.Namespace, root: Path) -> int:
 
 def _know_impact(args: argparse.Namespace, root: Path) -> int:
     box = boxes.find_box(root, args.name, Path.cwd())
-    index = knowledge.read(box)
+    index = knowledge.current(box)
     if index is None:
         print("knowledge: nothing built yet — `pantheon know build` reads the sources")
         return EXIT_CANNOT

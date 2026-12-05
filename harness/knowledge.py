@@ -47,6 +47,8 @@ MODEL_FILE = Path(".pantheon") / "knowledge.toml"
 DIRECTORY = Path("tabularium") / "knowledge"
 INDEX_FILE = DIRECTORY / "knowledge.json"
 BUILDS_DIR = DIRECTORY / "builds"
+TREE_FILE = DIRECTORY / "tree"
+"""What the last build saw of the tree: the word ``pinned`` when that build was a replay."""
 ARCHITECTURE_FILE = Path(".pantheon") / "architecture.toml"
 CONTEXT_FILE = Path(".trajan") / "context.toml"
 POLICY_FILE = Path(".trajan") / "policy.toml"
@@ -112,6 +114,8 @@ DECISION_GLOB = "docs/*adr*.md"
 """Where a project keeps its decision log, when it keeps one as one document of ``## ADR-n.``."""
 DECISION_HEADING = re.compile(r"^## (ADR-\d+)\.\s*(.+?)\s*$", re.MULTILINE)
 SOURCE_FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*\.py\b")
+
+PINNED = "pinned\n"
 
 STAMP = "%Y%m%dT%H%M%SZ"
 BRIEF_CHARS = 600
@@ -408,6 +412,8 @@ def build(
         )
     )
     path = write(box, index)
+    pinned = cutoff is not None or bool(excepted)
+    atomic.write_text(box.root / TREE_FILE, PINNED if pinned else fingerprint(box) + "\n")
     record = Build(
         when=started,
         project=index.project,
@@ -417,6 +423,53 @@ def build(
     )
     _write_build(box, index, record)
     return index, record
+
+
+def fingerprint(box: boxes.Box) -> str:
+    """A cheap summary of everything a build reads: which files, how big, last written when.
+
+    Size and time and not the bytes: a build is a second, and a needless one is harmless, while
+    reading every file on every question would make the freshness check the cost it removes.
+    """
+    project = box.project
+    paths = set(python_units(project).values())
+    for relative in (MODEL_FILE, ARCHITECTURE_FILE, CONTEXT_FILE, POLICY_FILE):
+        paths.add(project / relative)
+    paths.update(project.glob(DECISION_GLOB))
+    archive = box.root / "archivum"
+    if archive.is_dir():
+        paths.update(archive.rglob("entry.json"))
+    marks: list[str] = []
+    for path in sorted(paths):
+        try:
+            seen = path.stat()
+        except OSError:
+            continue
+        marks.append(f"{path}\t{seen.st_size}\t{seen.st_mtime_ns}")
+    return digest_of("\n".join(marks))
+
+
+def current(box: boxes.Box) -> Index | None:
+    """The answer for the tree as it is now: rebuilt when the tree moved since the last build.
+
+    A box that never built one has not asked for a graph, so none is made. A build that was a
+    replay is pinned on purpose and is read as it is. If the rebuild fails the last answer is
+    returned: a graph a little old is still marked stale where it matters, and a question
+    should not turn into an error.
+    """
+    index = read(box)
+    if index is None:
+        return None
+    try:
+        marked = (box.root / TREE_FILE).read_text(encoding="utf-8")
+    except OSError:
+        return index
+    if marked == PINNED or marked.strip() == fingerprint(box):
+        return index
+    try:
+        return build(box)[0]
+    except (OSError, boxes.HarnessError):
+        return index
 
 
 def write(box: boxes.Box, index: Index) -> Path:

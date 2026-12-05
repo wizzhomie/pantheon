@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -222,6 +223,69 @@ def test_a_decision_log_that_changed_makes_its_ties_stale(tmp_path: Path) -> Non
     assert knowledge.stale(index, box.project) == ()
     (box.project / "docs" / "05-adr.md").write_text("## ADR-001. Moved\n", encoding="utf-8")
     assert [claim.target for claim in knowledge.stale(index, box.project)] == ["ADR-001"]
+
+
+def _count_builds(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count how often a question made the graph build; the build itself runs as before."""
+    calls: list[int] = []
+    real = knowledge.build
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(knowledge, "build", counting)
+    return calls
+
+
+def test_a_question_does_not_make_a_graph_nobody_asked_for(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    assert knowledge.current(box) is None
+    assert knowledge.read(box) is None
+
+
+def test_an_unchanged_tree_is_not_built_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    knowledge.build(box)
+    calls = _count_builds(monkeypatch)
+    assert knowledge.current(box) is not None
+    assert knowledge.current(box) is not None
+    assert calls == []
+
+
+def test_a_module_added_after_the_build_is_in_the_next_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A changed source is caught by its digest; a new file has none, so the tree is compared."""
+    box = make_box(tmp_path)
+    knowledge.build(box)
+    calls = _count_builds(monkeypatch)
+    (box.project / "fresh.py").write_text("import a\n", encoding="utf-8")
+    index = knowledge.current(box)
+    assert index is not None
+    assert "fresh" in {entity.id for entity in index.entities}
+    assert ("fresh", "a") in {
+        (claim.subject, claim.target) for claim in index.claims if claim.relation == "depends_on"
+    }
+    assert calls == [1]
+    assert knowledge.current(box) is not None
+    assert calls == [1]
+
+
+def test_a_replay_build_is_read_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cutoff build is a measurement: rebuilding it would put the future back into the past."""
+    box = make_box(tmp_path)
+    knowledge.build(box, history_until=datetime(2026, 11, 24, tzinfo=UTC))
+    calls = _count_builds(monkeypatch)
+    (box.project / "fresh.py").write_text("import a\n", encoding="utf-8")
+    index = knowledge.current(box)
+    assert index is not None
+    assert "fresh" not in {entity.id for entity in index.entities}
+    assert calls == []
 
 
 def test_two_builds_over_one_tree_are_one_answer(tmp_path: Path) -> None:
