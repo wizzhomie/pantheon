@@ -4,7 +4,7 @@
   var wrap = document.getElementById('corridor');
   if (!wrap) return;
   var cv = document.getElementById('corridor-canvas');
-  var ctx = cv.getContext('2d');
+  var ctx = cv.getContext('2d', { alpha: false, desynchronized: true });
   var panels = Array.prototype.slice.call(wrap.querySelectorAll('[data-at]'));
   var depthEl = document.getElementById('corridor-depth');
   var barEl = document.getElementById('corridor-bar');
@@ -64,10 +64,14 @@
   S([-1.5, 4.2, DOOR], [1.5, 4.2, DOOR], 1.4);
   box(-AISLE - 1, 0, DOOR - 1.2, AISLE + 1, 6.5, DOOR, .5);
 
+  segs.forEach(function (s) { s.zmin = Math.min(s[2], s[5]); s.zmax = Math.max(s[2], s[5]); });
+  segs.sort(function (a, b) { return a.zmin - b.zmin; });
+  var FADE = []; for (var fi = 0; fi <= 200; fi++) FADE.push(Math.pow(1 - fi / 200, 1.3));
+
   // ---- render ----------------------------------------------------------
   var W = 0, Hh = 0, dpr = 1, F = 1;
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     var r = cv.getBoundingClientRect();
     W = r.width; Hh = r.height;
     cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr);
@@ -108,17 +112,18 @@
       if (za < near) { var t = (near - za) / (zb - za); ux += (vx - ux) * t; uy += (vy - uy) * t; za = near; }
       else if (zb < near) { var t2 = (near - zb) / (za - zb); vx += (ux - vx) * t2; vy += (uy - vy) * t2; zb = near; }
       var zm = (za + zb) * .5; if (zm > VIEW) return;
-      var fade = Math.pow(1 - zm / VIEW, 1.3) * w * (mirror ? .28 : 1);
+      var fade = FADE[(zm / VIEW * 200) | 0] * w * (mirror ? .28 : 1);
       var bi = Math.min(NB - 1, Math.floor(fade * NB)); if (bi < 0) return;
       var x1 = cx0 + ux / za * F, y1 = cy0 - uy / za * F, x2 = cx0 + vx / zb * F, y2 = cy0 - vy / zb * F;
       if ((x1 < -50 && x2 < -50) || (x1 > W + 50 && x2 > W + 50)) return;
       buckets[bi].push(x1, y1, x2, y2);
     }
-    for (var i2 = 0; i2 < segs.length; i2++) {
+    var lo = 0, hi = segs.length, lim = camZ - 6;
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (segs[mid].zmin < lim) lo = mid + 1; else hi = mid; }
+    for (var i2 = lo; i2 < segs.length; i2++) {
       var s = segs[i2];
-      // cheap cull by distance range
-      var zmin = Math.min(s[2], s[5]), zmax = Math.max(s[2], s[5]);
-      if (zmax - camZ < near || zmin - camZ > VIEW) continue;
+      if (s.zmin - camZ > VIEW) break;
+      if (s.zmax - camZ < near) continue;
       emit(s[0], s[1], s[2], s[3], s[4], s[5], s[6], false);
       if (s[1] > .01 || s[4] > .01) emit(s[0], s[1], s[2], s[3], s[4], s[5], s[6], true);
     }
@@ -127,14 +132,9 @@
       var a = (b + .5) / NB;
       ctx.beginPath();
       for (var k = 0; k < arr.length; k += 4) { ctx.moveTo(arr[k], arr[k + 1]); ctx.lineTo(arr[k + 2], arr[k + 3]); }
-      ctx.strokeStyle = 'rgba(255,59,48,' + (a * .16).toFixed(3) + ')'; ctx.lineWidth = 3.2; ctx.stroke();
+      if (b > NB * .55) { ctx.strokeStyle = 'rgba(255,59,48,' + (a * .14).toFixed(3) + ')'; ctx.lineWidth = 3; ctx.stroke(); }
       ctx.strokeStyle = 'rgba(255,70,55,' + Math.min(1, a * .95).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.stroke();
     }
-    // far fog
-    ctx.globalCompositeOperation = 'source-over';
-    var fg = ctx.createRadialGradient(cx0, cy0, 0, cx0, cy0, Math.max(W, Hh) * .75);
-    fg.addColorStop(.45, 'rgba(5,2,3,0)'); fg.addColorStop(1, 'rgba(5,2,3,.78)');
-    ctx.fillStyle = fg; ctx.fillRect(0, 0, W, Hh);
   }
 
   // ---- scroll + panels --------------------------------------------------
@@ -165,7 +165,7 @@
     camZ += (targetZ - camZ) * (reduce ? 1 : .085);
     mx += (tmx - mx) * .06;
     frame(); updatePanels();
-    if (visible && (Math.abs(targetZ - camZ) > .01 || Math.abs(tmx - mx) > .001 || !reduce)) requestAnimationFrame(loop); else running = false;
+    if (visible && (Math.abs(targetZ - camZ) > .01 || Math.abs(tmx - mx) > .001)) requestAnimationFrame(loop); else running = false;
   }
   function kick() { if (!running) { running = true; requestAnimationFrame(loop); } }
 
