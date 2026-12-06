@@ -25,6 +25,11 @@ note() { printf '      %s\n' "$*"; }
 run()  { printf '+ %s\n' "$*"; "$@"; }
 FAILED=0
 
+for value in "$AGENT" "$OWNER" "$BOX"; do
+  [[ "$value" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "refusing a name that is not a plain identifier: $value" >&2; exit 2; }
+done
+STATE="${PANTHEON_AGENT_STATE:-/home/$OWNER/.pantheon-agents/$BOX}"
+
 check() {
   say "== check (read-only)"
   [[ -n "$CLAUDE_BIN" ]] && ok "claude: $CLAUDE_BIN ($("$CLAUDE_BIN" --version 2>&1 | head -1))" || bad "claude is not installed"
@@ -47,8 +52,9 @@ create() {
   run sudo chmod 750 "/home/$AGENT"
   for role in "${ROLES[@]}"; do
     run sudo -u "$AGENT" mkdir -p "/home/$AGENT/agents/$BOX/$role"
+    run mkdir -p "$STATE/$role"   # the caller's side: session id and lock (see agents.state_of)
   done
-  local rule="$OWNER ALL=($AGENT) NOPASSWD: $CLAUDE_BIN"
+  local rule="$OWNER ALL=($AGENT) CWD=* NOPASSWD: $CLAUDE_BIN"
   printf '+ write /etc/sudoers.d/%s: %s\n' "$AGENT" "$rule"
   local tmp; tmp="$(mktemp)"; printf '%s\n' "$rule" >"$tmp"
   sudo visudo -cf "$tmp" >/dev/null
@@ -59,70 +65,73 @@ create() {
   say "Then: deploy/agent-user.sh check && deploy/agent-user.sh probe"
 }
 
-as_agent() { # run claude as the agent with a short environment, like harness/agents.py does
-  sudo -n -u "$AGENT" env -i PATH=/usr/bin:/bin HOME="/home/$AGENT" LANG=C.UTF-8 \
-    "$CLAUDE_BIN" "$@"
+# The command line below is the one harness/agents.py builds for a role with run_as: the same
+# sudo flags, no env -i, no bash -c. If the narrow sudo rule is wrong, this is where it shows.
+agent_claude() { # $1 = role, then claude's own arguments
+  local role="$1"; shift
+  sudo -n -H -u "$AGENT" -D "/home/$AGENT/agents/$BOX/$role" -- "$CLAUDE_BIN" "$@"
 }
 
-probe() {
-  say "== probe: two calls as $AGENT on the subscription (a few tokens each)"
-  local home="/home/$AGENT/agents/$BOX/orchestrator" out1 out2 sid1 sid2
-  out1="$(mktemp)"; out2="$(mktemp)"
-  ( cd /tmp && sudo -n -u "$AGENT" env -i PATH=/usr/bin:/bin HOME="/home/$AGENT" LANG=C.UTF-8 \
-      bash -c "cd '$home' && '$CLAUDE_BIN' -p 'Reply with exactly the word: pong' \
-        --output-format stream-json --verbose --include-partial-messages --permission-prompts none" ) >"$out1" || true
-  sid1="$(python3 - "$out1" <<'PY'
+result_of() { # print one field of the stream's result event
+  python3 - "$1" "$2" <<'PY'
 import json, sys
 for line in open(sys.argv[1]):
     try: e = json.loads(line)
     except ValueError: continue
     if e.get("type") == "result":
-        print(e.get("session_id", ""))
+        print(e.get(sys.argv[2], ""))
 PY
-)"
-  [[ -n "$sid1" ]] && ok "first call answered; session $sid1" || { bad "first call returned no result"; head -c 400 "$out1"; return; }
-  ( cd /tmp && sudo -n -u "$AGENT" env -i PATH=/usr/bin:/bin HOME="/home/$AGENT" LANG=C.UTF-8 \
-      bash -c "cd '$home' && '$CLAUDE_BIN' -p 'What single word did I ask you to reply with?' --resume '$sid1' \
-        --output-format stream-json --verbose --include-partial-messages --permission-prompts none" ) >"$out2" || true
+}
+
+probe() {
+  say "== probe: two calls as $AGENT on the subscription (a few tokens each)"
+  local flags=(--output-format stream-json --verbose --include-partial-messages --permission-prompts none)
+  local out1 out2 sid1 sid2
+  out1="$(mktemp)"; out2="$(mktemp)"
+  agent_claude orchestrator -p 'Reply with exactly the word: pong' "${flags[@]}" >"$out1" || true
+  sid1="$(result_of "$out1" session_id)"
+  if [[ -z "$sid1" ]]; then bad "first call returned no result"; head -c 600 "$out1"; rm -f "$out1" "$out2"; return; fi
+  ok "first call answered; session $sid1"
+  agent_claude orchestrator -p 'What single word did I ask you to reply with?' --resume "$sid1" "${flags[@]}" >"$out2" || true
   python3 - "$out1" "$out2" <<'PY'
 import json, sys
 for label, path in (("first", sys.argv[1]), ("second", sys.argv[2])):
-    kinds, result = [], None
+    events = []
     for line in open(path):
-        try: e = json.loads(line)
-        except ValueError: continue
-        kinds.append(e.get("type"))
-        if e.get("type") == "result": result = e
+        try: events.append(json.loads(line))
+        except ValueError: pass
+    result = next((e for e in events if e.get("type") == "result"), None)
     if result is None:
-        print(f"      {label}: no result event; event types seen: {sorted(set(map(str, kinds)))}"); continue
-    keys = sorted(result)
-    print(f"      {label}: result keys = {keys}")
-    print(f"      {label}: session_id = {result.get('session_id')}, is_error = {result.get('is_error')}")
-    print(f"      {label}: usage = {json.dumps(result.get('usage'))}")
+        print(f"      {label}: no result; event types: {sorted({str(e.get('type')) for e in events})}"); continue
+    print(f"      {label}: result keys = {sorted(result)}")
+    print(f"      {label}: is_error = {result.get('is_error')}, usage = {json.dumps(result.get('usage'))}")
     print(f"      {label}: total_cost_usd = {result.get('total_cost_usd')}  (an estimate on a subscription)")
-    print(f"      {label}: text = {str(result.get('result'))[:120]!r}")
-    init = [json.loads(l) for l in open(path) if '"subtype": "init"' in l or '"subtype":"init"' in l]
-    if init: print(f"      {label}: init keys = {sorted(init[0])}")
+    init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
+    if init: print(f"      {label}: init keys = {sorted(init)}")
 PY
-  sid2="$(python3 - "$out2" <<'PY'
-import json, sys
-for line in open(sys.argv[1]):
-    try: e = json.loads(line)
-    except ValueError: continue
-    if e.get("type") == "result": print(e.get("session_id", ""))
-PY
-)"
+  sid2="$(result_of "$out2" session_id)"
   [[ "$sid2" == "$sid1" ]] && ok "the second call continued the same session" || bad "session changed: $sid1 -> $sid2"
   grep -qi "pong" "$out2" && ok "the second call remembered the first" || bad "the second call did not recall 'pong'"
   rm -f "$out1" "$out2"
 
   say "== leak checks: what the agent user must NOT be able to do"
+  # A control first: if sudo itself fails, every "cannot" below would pass for the wrong reason.
+  if sudo -n -u "$AGENT" test -r "/home/$AGENT"; then ok "control: the agent can read its own home"; else bad "control failed: sudo to $AGENT does not work, the checks below mean nothing"; return; fi
   local target
-  for target in "/home/$OWNER/.ssh" "/home/$OWNER/.claude" "/home/$OWNER/pantheon/castra/$BOX/cella/.env"; do
+  for target in "/home/$OWNER/.ssh" "/home/$OWNER/.claude" \
+                "/home/$OWNER/pantheon/castra/$BOX/cella/.env" \
+                "/home/$OWNER/pantheon/castra/$BOX/cella/auth.json" \
+                "/home/$OWNER/pantheon/castra/$BOX/cella/profiles/aurelius/.env"; do
+    if [[ ! -e "$target" ]]; then note "skipped (not there): $target"; continue; fi
     if sudo -n -u "$AGENT" test -r "$target" 2>/dev/null; then bad "agent can read $target"; else ok "agent cannot read $target"; fi
   done
   if sudo -n -u "$AGENT" test -w "/home/$OWNER/$BOX" 2>/dev/null; then bad "agent can write the project /home/$OWNER/$BOX"; else ok "agent cannot write the project"; fi
-  note "(the agent is allowed to READ the project later, by an ACL: not part of this probe)"
+  if [[ -S /var/run/docker.sock ]]; then
+    if sudo -n -u "$AGENT" test -w /var/run/docker.sock 2>/dev/null; then bad "agent can use the docker socket (root on the host)"; else ok "agent cannot use the docker socket"; fi
+  fi
+  local groups; groups="$(id -nG "$AGENT")"
+  if [[ " $groups " == *" docker "* || " $groups " == *" sudo "* || " $groups " == *" adm "* ]]; then bad "agent groups include a privileged one: $groups"; else ok "agent groups: $groups"; fi
+  note "(the agent is given READ access to the project later, by an ACL: not part of this probe)"
 }
 
 case "${1:-check}" in

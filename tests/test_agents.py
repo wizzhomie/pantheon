@@ -167,15 +167,56 @@ def test_tools_and_the_other_user_travel_in_the_command(tmp_path: Path) -> None:
     custom = spec(
         tmp_path,
         run_as="pantheon-agent",
+        state=tmp_path / "state",
         model="opus",
         allowed_tools=("Read", "Bash(ssh *)"),
         disallowed_tools=("Edit", "Write"),
     )
     command = agents.argv(custom, "hi", "sess-9")
-    assert command[:5] == ["sudo", "-n", "-u", "pantheon-agent", "--"]
+    assert command[:6] == ["sudo", "-n", "-H", "-u", "pantheon-agent", "-D"]
+    assert command[6] == str(tmp_path / "home") and command[7] == "--"
     assert command[command.index("--allowedTools") + 1 :][:2] == ["Read", "Bash(ssh *)"]
     assert "Edit" in command and command[command.index("--model") + 1] == "opus"
     assert command[command.index("--resume") + 1] == "sess-9"
+
+
+SUDO = '''#!/usr/bin/env python3
+import os, sys
+args = sys.argv[1:]
+with open(os.environ["CLAUDE_CONFIG_DIR"] + "/sudo.txt", "w") as out:
+    out.write(" ".join(args[: args.index("--")]) + "\\n" + os.getcwd() + "\\n")
+os.execv(args[args.index("--") + 1], args[args.index("--") + 1 :])
+'''
+
+
+def test_an_agent_with_its_own_user_never_touches_its_home_from_the_caller(
+    tmp_path: Path, fake: Path
+) -> None:
+    """The home is the agent user's: session and lock live where the caller can write."""
+    sudo = tmp_path / "sudo"
+    sudo.write_text(SUDO, encoding="utf-8")
+    sudo.chmod(sudo.stat().st_mode | stat.S_IXUSR)
+    home = tmp_path / "agent-home"  # not created: the caller could not enter it
+    custom = spec(tmp_path, run_as="pantheon-agent", home=home, state=tmp_path / "state")
+    turn = agents.ask(
+        custom, "hi", environ=environ(tmp_path), claude=str(fake), sudo=str(sudo)
+    )
+    assert turn.session_id == "sess-1"
+    assert not home.exists()
+    assert agents.read_session(tmp_path / "state") == "sess-1"
+    flags, working = (tmp_path / "config" / "sudo.txt").read_text(encoding="utf-8").splitlines()
+    assert flags == f"-n -H -u pantheon-agent -D {home}"
+    assert working == str(tmp_path / "state")
+
+
+def test_run_as_without_a_state_directory_is_refused(tmp_path: Path, fake: Path) -> None:
+    with pytest.raises(agents.AgentError, match="state"):
+        agents.ask(
+            spec(tmp_path, run_as="pantheon-agent"),
+            "hi",
+            environ=environ(tmp_path),
+            claude=str(fake),
+        )
 
 
 def test_an_absent_file_gives_no_agents_and_a_bad_one_is_named(tmp_path: Path) -> None:

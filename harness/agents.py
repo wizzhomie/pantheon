@@ -41,7 +41,7 @@ LOCK_FILE = ".turn.lock"
 ADAPTERS = frozenset({"hermes", "claude"})
 AUTHS = frozenset({"subscription", "api"})
 SPEC_KEYS = frozenset(
-    {"adapter", "auth", "home", "run_as", "model", "allowed_tools", "disallowed_tools"}
+    {"adapter", "auth", "home", "state", "run_as", "model", "allowed_tools", "disallowed_tools"}
 )
 TIMEOUT_SECONDS = 1800.0
 
@@ -86,6 +86,7 @@ class AgentSpec:
     adapter: str
     auth: str = "subscription"
     home: Path | None = None
+    state: Path | None = None
     run_as: str | None = None
     model: str | None = None
     allowed_tools: tuple[str, ...] = ()
@@ -147,11 +148,13 @@ def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
                 f"{AGENTS_FILE}: [agent.{role}] auth must be one of {sorted(AUTHS)}"
             )
         home = entry.get("home")
+        state = entry.get("state")
         specs[role] = AgentSpec(
             role=role,
             adapter=adapter,
             auth=auth,
             home=Path(home) if isinstance(home, str) else None,
+            state=Path(state) if isinstance(state, str) else None,
             run_as=entry.get("run_as") if isinstance(entry.get("run_as"), str) else None,
             model=entry.get("model") if isinstance(entry.get("model"), str) else None,
             allowed_tools=tuple(str(item) for item in entry.get("allowed_tools", ())),
@@ -184,14 +187,29 @@ def child_environment(spec: AgentSpec, environ: Mapping[str, str]) -> dict[str, 
 
 
 def home_of(spec: AgentSpec) -> Path:
+    """Where the agent works: its soul, its notes, its settings. Its own user's, if it has one."""
     if spec.home is None:
         raise AgentError(f"{spec.role}: no home declared in {AGENTS_FILE}")
     return spec.home
 
 
-def read_session(home: Path) -> str | None:
+def state_of(spec: AgentSpec) -> Path:
+    """Where the *caller* keeps the session id and the lock.
+
+    An agent run as its own OS user owns its home and the caller cannot write there, so the
+    two things the caller must write live in a directory the caller owns. Without ``run_as``
+    the home itself is the place.
+    """
+    if spec.state is not None:
+        return spec.state
+    if spec.run_as:
+        raise AgentError(f"{spec.role}: run_as needs a `state` directory the caller can write")
+    return home_of(spec)
+
+
+def read_session(state: Path) -> str | None:
     try:
-        data = json.loads((home / SESSION_FILE).read_text(encoding="utf-8"))
+        data = json.loads((state / SESSION_FILE).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     value = data.get("session_id") if isinstance(data, dict) else None
@@ -200,10 +218,17 @@ def read_session(home: Path) -> str | None:
 
 def reset(spec: AgentSpec) -> None:
     """Forget the session: the next message starts a conversation that remembers nothing."""
-    (home_of(spec) / SESSION_FILE).unlink(missing_ok=True)
+    (state_of(spec) / SESSION_FILE).unlink(missing_ok=True)
 
 
-def argv(spec: AgentSpec, text: str, session: str | None, *, claude: str = "claude") -> list[str]:
+def argv(
+    spec: AgentSpec,
+    text: str,
+    session: str | None,
+    *,
+    claude: str = "claude",
+    sudo: str = "sudo",
+) -> list[str]:
     """The one command. ``--bare`` is never here: it skips the subscription login."""
     command = [
         claude,
@@ -225,7 +250,12 @@ def argv(spec: AgentSpec, text: str, session: str | None, *, claude: str = "clau
     if spec.disallowed_tools:
         command += ["--disallowedTools", *spec.disallowed_tools]
     if spec.run_as:
-        command = ["sudo", "-n", "-u", spec.run_as, "--", *command]
+        # -H: the agent's own HOME, so its own login and settings; -D: its home as the working
+        # directory, because the caller cannot stand there to start it.
+        prefix = [sudo, "-n", "-H", "-u", spec.run_as]
+        if spec.home is not None:
+            prefix += ["-D", str(spec.home)]
+        command = [*prefix, "--", *command]
     return command
 
 
@@ -252,6 +282,7 @@ def ask(
     *,
     environ: Mapping[str, str] | None = None,
     claude: str = "claude",
+    sudo: str = "sudo",
     on_text: Callable[[str], None] | None = None,
     timeout: float = TIMEOUT_SECONDS,
 ) -> Turn:
@@ -264,20 +295,23 @@ def ask(
     source = os.environ if environ is None else environ
     guard_environment(spec, source)
     home = home_of(spec)
-    home.mkdir(parents=True, exist_ok=True)
-    with (home / LOCK_FILE).open("a") as lock:
+    state = state_of(spec)
+    state.mkdir(parents=True, exist_ok=True)
+    if not spec.run_as:
+        home.mkdir(parents=True, exist_ok=True)
+    with (state / LOCK_FILE).open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
             raise AgentBusy(
                 f"{spec.role}: another message is still being answered in this session"
             ) from error
-        session = read_session(home)
-        command = argv(spec, text, session, claude=claude)
+        session = read_session(state)
+        command = argv(spec, text, session, claude=claude, sudo=sudo)
         try:
             process = subprocess.Popen(
                 command,
-                cwd=home,
+                cwd=state if spec.run_as else home,
                 env=child_environment(spec, source),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -311,7 +345,7 @@ def ask(
     identifier = result.get("session_id")
     if not isinstance(identifier, str) or not identifier:
         raise AgentError(f"{spec.role}: the answer carries no session id, so it cannot continue")
-    (home / SESSION_FILE).write_text(
+    (state / SESSION_FILE).write_text(
         json.dumps({"session_id": identifier}) + "\n", encoding="utf-8"
     )
     cost = result.get("total_cost_usd")
