@@ -38,10 +38,19 @@ check() {
     [[ -n "${!name:-}" ]] && bad "$name is set in this shell (names only, value not shown)" || ok "$name is not set here"
   done
   if id "$AGENT" >/dev/null 2>&1; then
+    # The agent's home is closed to the owner (750), so the owner cannot look inside it. Ask
+    # as the agent where sudo allows; where it does not, say "cannot tell", not FAIL.
+    if sudo -n -u "$AGENT" true 2>/dev/null; then
+      for role in "${ROLES[@]}"; do
+        sudo -n -u "$AGENT" test -d "/home/$AGENT/agents/$BOX/$role" && ok "home for $role exists" || bad "home for $role is missing"
+      done
+      sudo -n -u "$AGENT" test -f "/home/$AGENT/.claude/.credentials.json" && ok "agent login present (path only)" || bad "agent is not logged in yet"
+    else
+      note "cannot look inside /home/$AGENT without sudo: the role homes and the login are not checked"
+    fi
     for role in "${ROLES[@]}"; do
-      [[ -d "/home/$AGENT/agents/$BOX/$role" ]] && ok "home for $role exists" || bad "home for $role is missing"
+      [[ -d "$STATE/$role" ]] && ok "state directory for $role exists" || bad "state directory for $role is missing: $STATE/$role"
     done
-    [[ -f "/home/$AGENT/.claude/.credentials.json" ]] && ok "agent login present (path only)" || bad "agent is not logged in yet"
   fi
   [[ -f "/etc/sudoers.d/$AGENT" ]] && ok "sudo rule present" || bad "sudo rule missing"
 }
