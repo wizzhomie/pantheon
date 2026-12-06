@@ -45,7 +45,7 @@ SHARED = Path("/usr/local/lib/pantheon")
 ROLES = ("orchestrator", "architect")
 NAMES = {"orchestrator": "Август · оркестратор", "architect": "Аврелий · архитектор"}
 PYTHON = "/opt/hermes/.venv/bin/python3"
-READS = ("help", "status", "records", "arch", "history", "spend", "list", "explain")
+READS = ("help", "status", "records", "arch", "history", "spend", "list", "explain", "stuck")
 READ_ONLY_DOOR: dict[str, dict[str, dict[str, str | None] | None]] = {
     "architect": {
         **dict.fromkeys(READS),

@@ -50,6 +50,7 @@ from . import (
     runner,
     sensitivity,
     spec,
+    stuck,
     study,
 )
 from . import box as boxes
@@ -291,9 +292,7 @@ def _parser() -> argparse.ArgumentParser:
         "--discard", default=None, metavar="TASK", help="record an attempt as abandoned"
     )
     flow_parser.add_argument("--reason", default=None, help="why it was queued or abandoned")
-    flow_parser.add_argument(
-        "--mark-read", action="store_true", help="mark every verdict as read"
-    )
+    flow_parser.add_argument("--mark-read", action="store_true", help="mark every verdict as read")
     flow_parser.add_argument("--by", default="owner", help="who is speaking in the record")
     flow_parser.add_argument("--routes", default=None, help="routing table for --next")
     flow_parser.add_argument("--trajan", default=None, help="the trajan checkout for --next")
@@ -323,13 +322,23 @@ def _parser() -> argparse.ArgumentParser:
     study_parser.add_argument("--json", action="store_true", help="the answer as one JSON object")
     study_parser.set_defaults(handler=_study)
 
+    stuck_parser = commands.add_parser(
+        "stuck",
+        help="where the box's work stops: each dispatch at the first stage it did not pass "
+        "(reads only)",
+    )
+    stuck_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    stuck_parser.add_argument(
+        "--days", type=int, default=None, help="only the dispatches of the last N days"
+    )
+    stuck_parser.add_argument("--json", action="store_true", help="the report as JSON")
+    stuck_parser.set_defaults(handler=_stuck)
+
     ledger_parser = commands.add_parser(
         "records",
         help="digest the box's finished tasks into one bounded list of <task>/<stamp> addresses",
     )
-    ledger_parser.add_argument(
-        "name", nargs="?", default=None, help=NAME_HELP
-    )
+    ledger_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
     ledger_parser.add_argument("--json", action="store_true", help="the digest as JSON")
     ledger_parser.set_defaults(handler=_records)
 
@@ -367,9 +376,7 @@ def _parser() -> argparse.ArgumentParser:
     know_brief.add_argument("paths", nargs="*", default=[], help="project-relative paths")
     know_brief.add_argument("--json", action="store_true", help="the brief with its selection")
     know_brief.set_defaults(handler=_know_brief)
-    know_impact = know_commands.add_parser(
-        "impact", help="what else moves when these paths move"
-    )
+    know_impact = know_commands.add_parser("impact", help="what else moves when these paths move")
     know_impact.add_argument("name", nargs="?", default=None, help=NAME_HELP)
     know_impact.add_argument("paths", nargs="*", default=[], help="project-relative paths")
     know_impact.add_argument("--json", action="store_true", help="the answer as JSON")
@@ -378,9 +385,7 @@ def _parser() -> argparse.ArgumentParser:
     campaign_parser = commands.add_parser(
         "campaign", help="a plan in the repository, and the verdict the code computes about it"
     )
-    campaign_parser.add_argument(
-        "name", nargs="?", default=None, help=NAME_HELP
-    )
+    campaign_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
     campaign_parser.add_argument(
         "--file",
         default=None,
@@ -567,9 +572,7 @@ def _parser() -> argparse.ArgumentParser:
         help="Augustus: write a successor task that names its parent, the reason and the diff",
     )
     amend.add_argument("name", nargs="?", default=None, help=NAME_HELP)
-    amend.add_argument(
-        "--task", required=True, help="the task id whose frozen record is amended"
-    )
+    amend.add_argument("--task", required=True, help="the task id whose frozen record is amended")
     amend.add_argument("--why", required=True, help="why the task grew: the successor's reason")
     amend.add_argument(
         "--add-path",
@@ -701,9 +704,7 @@ def _parser() -> argparse.ArgumentParser:
         help="how many breaks to apply",
     )
     mutate_parser.add_argument("--trajan", default=None, help="the trajan checkout to call")
-    mutate_parser.add_argument(
-        "--python", default=None, help="the interpreter that runs the check"
-    )
+    mutate_parser.add_argument("--python", default=None, help="the interpreter that runs the check")
     mutate_parser.add_argument("--json", action="store_true", help="the reading as one object")
     mutate_parser.set_defaults(handler=_mutate)
 
@@ -990,13 +991,21 @@ def _status(args: argparse.Namespace, root: Path) -> int:
                 link += f"  replaced by {task.replaced_by}"
             if task.parked is not None:
                 link += f"  parked: {task.parked}"
-            print(
-                f"task       {task.id}  {task.state}  {task.at}  {verify}{took}{read}{link}"
-            )
+            print(f"task       {task.id}  {task.state}  {task.at}  {verify}{took}{read}{link}")
         for unknown in tasks[-1].unknowns:
             print(f"unknown    {unknown}")
     else:
         print("tasks      none dispatched yet")
+    return 0
+
+
+def _stuck(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    report = stuck.collect(box, days=args.days)
+    if args.json:
+        print(json.dumps(stuck.as_json(report), indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(stuck.render(report)))
     return 0
 
 
@@ -1126,9 +1135,7 @@ def _arch(args: argparse.Namespace, root: Path) -> int:
     box = boxes.find_box(root, args.name, Path.cwd())
     model_path = Path(args.model) if args.model else box.project / aurelius.MODEL_FILE
     if args.facts:
-        facts = aurelius.snapshot(
-            box.root, box.project, model_path=model_path, tool=args.tool
-        )
+        facts = aurelius.snapshot(box.root, box.project, model_path=model_path, tool=args.tool)
         if args.json:
             print(
                 json.dumps(
@@ -1221,9 +1228,7 @@ def _rails(args: argparse.Namespace, root: Path) -> int:
         return 0
     if args.propose:
         delegations = tuple(_delegation(item) for item in args.delegate)
-        proposal = rails.propose(
-            box, by=args.proposer, note=args.note, delegations=delegations
-        )
+        proposal = rails.propose(box, by=args.proposer, note=args.note, delegations=delegations)
         if args.json:
             print(
                 json.dumps(
@@ -1320,9 +1325,7 @@ def _study(args: argparse.Namespace, root: Path) -> int:
             print("\n".join(study.render_all(box)))
         return 0
     research = study.read(box.project, args.run)
-    experiment = study.next_experiment(
-        research, study.latest(box, research.id), args.experiment
-    )
+    experiment = study.next_experiment(research, study.latest(box, research.id), args.experiment)
     outcome = study.run_experiment(box, research, experiment)
     if args.json:
         print(json.dumps(study.outcome_json(outcome), indent=2, ensure_ascii=False))
@@ -1762,9 +1765,7 @@ def _amend(args: argparse.Namespace, root: Path) -> int:
     for item in args.budget:
         key, separator, raw = item.partition("=")
         if not separator or not key.strip():
-            raise boxes.HarnessError(
-                "amend: --budget takes KEY=VALUE, e.g. --budget max_cents=8"
-            )
+            raise boxes.HarnessError("amend: --budget takes KEY=VALUE, e.g. --budget max_cents=8")
         try:
             value = int(raw)
         except ValueError as error:
