@@ -24,7 +24,9 @@ if "--resume" in args and args[args.index("--resume") + 1] != "sess-1":
     emit({"type": "result", "subtype": "error", "is_error": True,
           "result": "No conversation found with session ID", "session_id": ""})
     sys.exit(1)
-emit({"type": "system", "subtype": "init", "session_id": "sess-1"})
+emit({"type": "system", "subtype": "init", "session_id": "sess-1",
+      "apiKeySource": open(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "key_source")).read()
+      if os.path.exists(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "key_source")) else "none"})
 for piece in ("Hel", "lo"):
     emit({"type": "stream_event", "event": {"type": "content_block_delta",
           "delta": {"type": "text_delta", "text": piece}}})
@@ -249,3 +251,16 @@ def _project(tmp_path: Path) -> Path:
     project.mkdir()
     (project / "a.py").write_text("VALUE = 1\n", encoding="utf-8")
     return project
+
+
+def test_a_subscription_call_that_used_a_key_is_refused(tmp_path: Path, fake: Path) -> None:
+    env = environ(tmp_path)
+    (tmp_path / "config" / "key_source").write_text("ANTHROPIC_API_KEY", encoding="utf-8")
+    with pytest.raises(agents.AgentError, match="did not go on the subscription"):
+        agents.ask(spec(tmp_path), "hi", environ=env, claude=str(fake))
+    assert not (tmp_path / "home" / agents.SESSION_FILE).exists()
+
+
+def test_the_subscription_turn_names_its_key_source(tmp_path: Path, fake: Path) -> None:
+    turn = agents.ask(spec(tmp_path), "hi", environ=environ(tmp_path), claude=str(fake))
+    assert turn.key_source == "none"

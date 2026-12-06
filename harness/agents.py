@@ -45,6 +45,10 @@ SPEC_KEYS = frozenset(
 )
 TIMEOUT_SECONDS = 1800.0
 
+SUBSCRIPTION_KEY_SOURCE = "none"
+"""What `claude` reports as `apiKeySource` when the login, not a key, pays for the call. Seen on
+a Pro login (2.1.337): `none`. Any other value on a subscription route is a refusal, not a guess."""
+
 OUTRANKING = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
@@ -102,6 +106,7 @@ class Turn:
     tokens: dict[str, int] = field(default_factory=dict)
     estimate_usd: float | None = None
     route: str = "subscription"
+    key_source: str | None = None
 
     def bill(self) -> dict[str, object]:
         """Tokens always; money only where the route has a price. A subscription has none."""
@@ -320,12 +325,16 @@ def ask(
         except OSError as error:
             raise AgentError(f"{spec.role}: cannot start `{claude}`: {error}") from error
         result: dict[str, object] | None = None
+        key_source: str | None = None
         try:
             assert process.stdout is not None
             for line in process.stdout:
                 event = _event(line)
                 if event is None:
                     continue
+                if event.get("type") == "system" and event.get("subtype") == "init":
+                    source = event.get("apiKeySource")
+                    key_source = source if isinstance(source, str) else None
                 piece = _delta(event)
                 if piece and on_text is not None:
                     on_text(piece)
@@ -342,6 +351,12 @@ def ask(
     if result.get("is_error") or process.returncode not in (0, None):
         message = str(result.get("result") or stderr or "unknown error").strip()
         raise AgentError(f"{spec.role}: {message[:400]}")
+    if spec.auth == "subscription" and key_source != SUBSCRIPTION_KEY_SOURCE:
+        raise AgentError(
+            f"{spec.role}: the call did not go on the subscription "
+            f"(key source {key_source!r}, expected {SUBSCRIPTION_KEY_SOURCE!r}): "
+            "it may have been paid by a key; check the login and the environment"
+        )
     identifier = result.get("session_id")
     if not isinstance(identifier, str) or not identifier:
         raise AgentError(f"{spec.role}: the answer carries no session id, so it cannot continue")
@@ -355,6 +370,7 @@ def ask(
         tokens=_tokens(result.get("usage")),
         estimate_usd=float(cost) if isinstance(cost, (int, float)) else None,
         route=spec.auth,
+        key_source=key_source,
     )
 
 
