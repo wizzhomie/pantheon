@@ -2874,3 +2874,82 @@ so. Roles are still billed and recorded by the host, so the record of who spent 
 **What it is not.** It is not a second orchestrator inside the box: the box asks for a step and
 reads its answer, and the answer is written by the host into the box's home. It does not widen what
 a role may do — the brief, the report format and the fence are the same ones the host uses.
+
+---
+
+## ADR-096. The box's persistent agents are adapters: Claude on a subscription, as its own OS user
+
+**Proposed 2026-12-06.** Awaiting the owner's acceptance. The owner's aim: Pantheon is a box that
+works with whichever model the person has — Claude, Codex, DeepSeek — on a subscription or on an
+API key, and a person installs it, picks a model and connects it as simply as possible. Hermes is a
+means, not the aim: if it needs props, it can be replaced by scripts and hooks made universal.
+
+**What the code already says.** The executor protocol (a task on stdin, a patch and a bill on
+stdout) never named a model; `claude -p` on a subscription is one of the executors it lists. What
+is bound to Hermes is a narrower layer: the *conversational* agents — the orchestrator and the
+architect, who live as persistent sessions — and the roles. In code that is `container.py`
+(the image, the profiles, the key, the config, the architect's lock), `roles.py`, the page chat
+and agent, the doctrine mirror, the spend meter and the DSH bridge.
+
+**What the live box showed (DocFlow, 2026-12-06).** The two agents are the default profile
+(orchestrator, one session of 3 462 messages over four days) and the `aurelius` profile
+(architect, 120 messages). Their memory files are tiny (349 and 488 bytes); their life is the
+transcript, which Hermes already compresses at 150 000 tokens, so what they carry is already a
+summary plus a tail. `claude` 2.1.337 is installed on the host and logged in; no Anthropic API key
+exists anywhere in the environment, the compose files or the containers.
+
+**Decision.**
+
+1. **An agent adapter is the interface.** One call: *ask* a named role a message, optionally in a
+   named session; the answer is a stream and a bill. `hermes` is the first adapter and stays;
+   `claude` is the second; `codex` and a direct-API adapter follow only when the first two pass the
+   same checks. A box declares its adapter per role in `persona/agents.toml`.
+2. **Two kinds of role.** *Persistent* roles (orchestrator, architect) keep a session id and
+   continue it. *Brief* roles (Explorator, Artifex, Censor) stay as ADR-073 made them: an empty
+   start, a brief, notes, a report. This ADR does not touch the second kind.
+3. **The Claude adapter runs the unmodified `claude` binary with the owner's subscription login.**
+   It never sets or passes `ANTHROPIC_API_KEY` and refuses to start if one is in its environment
+   (a key outranks the subscription and would bill the API without a word); it never uses
+   `--bare`, which skips the login. The auth mode is declared (`subscription` or `api`), and the
+   spend meter marks a subscription route as unpriced, with tokens, as it already does.
+4. **The agents run as their own OS user,** not as the owner's. That user cannot read the
+   owner's `.ssh`, `.env` files, other boxes or `~/.claude`; it has its own login of the same
+   account, its own home per box and role, and the project mounted read-only by permissions. It
+   reaches the host only through the door of ADR-095. The architect's lock (ADR-067) is ported as
+   a Claude `PreToolUse` hook, with the same journal of refusals; the lock is the second line, the
+   user boundary is the first.
+5. **The role's instructions come from one source,** `persona/`: the soul, the doctrine and the
+   handoff are rendered into the file each agent reads (`SOUL.md`, `CLAUDE.md`, later `AGENTS.md`).
+6. **The window gets a second bridge,** next to the Hermes one, on its own port, answering to its
+   own model names. Nothing is switched off: the DeepSeek agents keep working until the Claude
+   ones pass acceptance, and going back costs a setting.
+7. **Continuity is a file, not a transcript.** A persistent agent leaves a `handoff.md` (ADR-074)
+   and the box's records are its memory. A Hermes session cannot be continued by Claude; the move
+   is a handoff plus the records, and it is said so.
+
+**The price, named.**
+
+- The two agents spend the subscription's usage limits, shared with the owner's own interactive
+  work. What happens at the limit for `claude -p` is not stated in the pages read; it is measured
+  before any cutover, not assumed.
+- Anthropic asks for "ordinary, individual usage" of a subscription and gives no number. Own
+  server, own scripts, the unmodified binary, no one else's requests routed through it: the pages
+  read do not forbid it. The terms have changed several times in 2026, so the auth mode is declared
+  and visible, and the day this stops holding the adapter is one setting away from an API key.
+- The agents lose the verbatim transcript. The cost is the quality of the handoff.
+- A second OS user, its permissions and its login are one more thing to keep right.
+- Each adapter needs its own bridge and its own conformance run. Two adapters before any third.
+
+**Acceptance before the cutover** (a record, not a feeling):
+
+1. A probe call under the agent user shows a subscription route and its token count.
+2. The Claude orchestrator and architect answer questions whose answers are only in the handoff
+   and the records (the open findings, the memory ceiling of the embedding model).
+3. One real task goes contract → Caesar → Trajan through the Claude orchestrator with a verdict
+   the code computed.
+4. A leak check: from the agent user, the owner's secrets and other boxes are unreadable and the
+   project is unwritable; the architect's refused attempts land in the journal.
+
+**Open, not decided here.** Codex: its subscription terms, headless mode and usage report are not
+yet read. Whether the agents should also run in a container. How the door names paths for an agent
+that is not in a box.
