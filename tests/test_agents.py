@@ -182,6 +182,26 @@ def test_tools_and_the_other_user_travel_in_the_command(tmp_path: Path) -> None:
     assert command[command.index("--resume") + 1] == "sess-9"
 
 
+def test_an_acting_agent_writes_and_runs_commands_without_a_prompt(tmp_path: Path) -> None:
+    """Headless, a prompt is a refusal: the acting tools are allowed, once each, by default."""
+    command = agents.argv(spec(tmp_path, allowed_tools=("Read", "Bash")), "hi", None)
+    allowed = command[command.index("--allowedTools") + 1 :]
+    assert allowed == ["Read", *agents.ACT_TOOLS]
+    talker = agents.argv(spec(tmp_path, act=False), "hi", None)
+    assert "--allowedTools" not in talker
+
+
+def test_act_is_read_from_the_file_and_must_be_a_bool(tmp_path: Path) -> None:
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    target = box.root / agents.AGENTS_FILE
+    head = 'schema_version = 1\n[agent.architect]\nadapter = "claude"\n'
+    target.write_text(head + "act = false\n", encoding="utf-8")
+    assert agents.read_specs(box)["architect"].act is False
+    target.write_text(head + 'act = "yes"\n', encoding="utf-8")
+    with pytest.raises(agents.AgentError, match="act must be true or false"):
+        agents.read_specs(box)
+
+
 SUDO = '''#!/usr/bin/env python3
 import os, sys
 args = sys.argv[1:]

@@ -52,11 +52,18 @@ SPEC_KEYS = frozenset(
         "tools",
         "lean",
         "guard",
+        "act",
         "allowed_tools",
         "disallowed_tools",
     }
 )
 TIMEOUT_SECONDS = 1800.0
+
+ACT_TOOLS = ("Bash", "Edit", "Write", "NotebookEdit")
+"""What an acting agent may do without a prompt. `claude -p` has no one to answer a prompt, so
+without these every write and every command is refused, the agent's own notes included (seen on
+2.1.337, 2026-12-06). Where a write may land is judged by the lock (`guard`) and, first, by the
+agent's own OS user; a `PreToolUse` deny still wins over this list."""
 
 SUBSCRIPTION_KEY_SOURCE = "none"
 """What `claude` reports as `apiKeySource` when the login, not a key, pays for the call. Seen on
@@ -115,6 +122,9 @@ class AgentSpec:
     guard: Path | None = None
     """The lock script (``harness/profiles/aurelius-guard.py``) installed where the agent can read
     it and not write it. Set, every tool call of the agent passes it first; unset, no hook."""
+    act: bool = True
+    """The agent writes and runs commands without a prompt (:data:`ACT_TOOLS`); false leaves
+    claude's own rule, which in a headless call means it only reads and talks."""
     allowed_tools: tuple[str, ...] = ()
     disallowed_tools: tuple[str, ...] = ()
 
@@ -187,6 +197,9 @@ def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
         lean = entry.get("lean", True)
         if not isinstance(lean, bool):
             raise AgentError(f"{AGENTS_FILE}: [agent.{role}] lean must be true or false")
+        act = entry.get("act", True)
+        if not isinstance(act, bool):
+            raise AgentError(f"{AGENTS_FILE}: [agent.{role}] act must be true or false")
         specs[role] = AgentSpec(
             role=role,
             adapter=adapter,
@@ -198,6 +211,7 @@ def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
             tools=tuple(tools) if tools is not None else None,
             lean=lean,
             guard=Path(guard) if guard else None,
+            act=act,
             allowed_tools=tuple(str(item) for item in entry.get("allowed_tools", ())),
             disallowed_tools=tuple(str(item) for item in entry.get("disallowed_tools", ())),
         )
@@ -307,8 +321,9 @@ def argv(
         command += ["--settings", _guard_settings(spec)]
     if spec.tools is not None:
         command += ["--tools", ",".join(spec.tools)]
-    if spec.allowed_tools:
-        command += ["--allowedTools", *spec.allowed_tools]
+    allowed = list(dict.fromkeys([*spec.allowed_tools, *(ACT_TOOLS if spec.act else ())]))
+    if allowed:
+        command += ["--allowedTools", *allowed]
     if spec.disallowed_tools:
         command += ["--disallowedTools", *spec.disallowed_tools]
     if spec.run_as:
@@ -390,8 +405,8 @@ def ask(
                 if event is None:
                     continue
                 if event.get("type") == "system" and event.get("subtype") == "init":
-                    source = event.get("apiKeySource")
-                    key_source = source if isinstance(source, str) else None
+                    reported = event.get("apiKeySource")
+                    key_source = reported if isinstance(reported, str) else None
                 piece = _delta(event)
                 if piece and on_text is not None:
                     on_text(piece)
