@@ -102,9 +102,7 @@ def test_a_shell_write_outside_his_home_is_blocked(tmp_path: Path) -> None:
         {"command": "echo hacked >> /opt/data/profiles/censor/config.yaml"},
     )
     blocked(tmp_path, "terminal", {"command": "rm -rf /opt/data/profiles/censor"})
-    blocked(
-        tmp_path, "terminal", {"command": "cp /etc/passwd /opt/data/profiles/censor/SOUL.md"}
-    )
+    blocked(tmp_path, "terminal", {"command": "cp /etc/passwd /opt/data/profiles/censor/SOUL.md"})
 
 
 def test_reading_the_project_and_writing_into_his_home_is_not_a_write_to_the_project(
@@ -251,3 +249,69 @@ def test_the_home_can_be_named_so_the_script_lives_where_the_agent_cannot_write(
 
     assert run(str(home / "note.md")).returncode == 0
     assert run(str(lock / "guard.py")).returncode == 2
+
+
+def run_desk(
+    tmp_path: Path, tool: str, inputs: dict[str, object]
+) -> subprocess.CompletedProcess[str]:
+    """The Claude architect's lock as the box installs it: a home and one desk named by --also."""
+    home = tmp_path / "agent-home"
+    desk = tmp_path / "box" / "claude" / "work" / "architect"
+    guard = tmp_path / "lock" / "guard.py"
+    if not guard.exists():
+        guard.parent.mkdir()
+        shutil.copy(SCRIPT, guard)
+    payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": inputs}
+    argv = [sys.executable, str(guard), "--claude", "--allow-shell", "--home", str(home)]
+    return subprocess.run(
+        [*argv, "--also", str(desk)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_desk_named_by_also_is_writable_and_nothing_beside_it(tmp_path: Path) -> None:
+    desk = tmp_path / "box" / "claude" / "work" / "architect"
+    beside = tmp_path / "box" / "claude" / "work" / "orchestrator" / "note.md"
+    assert run_desk(tmp_path, "Write", {"file_path": str(desk / "declared.json")}).returncode == 0
+    shell = run_desk(tmp_path, "Bash", {"command": f"mkdir -p {desk}/v2 && cp a.json {desk}/v2/"})
+    assert shell.returncode == 0, shell.stderr
+    refused = run_desk(tmp_path, "Write", {"file_path": str(beside)})
+    assert refused.returncode == 2 and "home and desk" in refused.stderr
+    assert run_desk(tmp_path, "Bash", {"command": "touch /work/project/x"}).returncode == 2
+    assert run_desk(tmp_path, "Bash", {"command": f"cp x {tmp_path}/tabularium/y"}).returncode == 2
+
+
+def test_a_path_only_mentioned_in_a_note_is_not_a_write(tmp_path: Path) -> None:
+    desk = tmp_path / "box" / "claude" / "work" / "architect"
+    heredoc = (
+        f"cat > {desk}/to-augustus.md <<'EOF'\n"
+        "Please put this into /work/project/.pantheon/declared.json > the old one.\n"
+        "Do not touch .env or docker compose.\n"
+        "EOF"
+    )
+    printed = f"printf 'cp draft.json /work/project/.pantheon/x\\n' >> {desk}/steps.md"
+    quoted = f'echo "a > /work/project/b; never .env" > {desk}/n.md'
+    for command in (heredoc, printed, quoted):
+        done = run_desk(tmp_path, "Bash", {"command": command})
+        assert done.returncode == 0, (command, done.stderr)
+    assert not (tmp_path / "agent-home" / "hooks" / "denied.jsonl").exists()
+
+
+def test_code_in_a_heredoc_is_still_judged(tmp_path: Path) -> None:
+    script = (
+        "python3 - <<'EOF'\n"
+        "from pathlib import Path\n"
+        "Path('/work/project/app.py').write_text('x')\n"
+        "EOF"
+    )
+    secret = "python3 - <<'EOF'\nprint(open('/work/project/.env').read())\nEOF"
+    nested = "bash -c 'rm -rf /work/project/app'"
+    substituted = "echo $(cat /work/project/.env) > /tmp/x"
+    for command in (script, secret, nested, substituted):
+        done = run_desk(tmp_path, "Bash", {"command": command})
+        assert done.returncode == 2, command
+    redirected = run_desk(tmp_path, "Bash", {"command": "echo x > ~/.ssh/authorized_keys"})
+    assert redirected.returncode == 2

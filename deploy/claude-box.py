@@ -45,21 +45,35 @@ SHARED = Path("/usr/local/lib/pantheon")
 ROLES = ("orchestrator", "architect")
 NAMES = {"orchestrator": "Август · оркестратор", "architect": "Аврелий · архитектор"}
 PYTHON = "/opt/hermes/.venv/bin/python3"
-READ_ONLY_DOOR = {
-    "architect": frozenset(
-        {"help", "status", "records", "arch", "history", "spend", "list", "explain"}
-    ),
+READS = ("help", "status", "records", "arch", "history", "spend", "list", "explain")
+READ_ONLY_DOOR: dict[str, dict[str, dict[str, str | None] | None]] = {
+    "architect": {
+        **dict.fromkeys(READS),
+        "know": {"status": None, "brief": None, "impact": None, "build": "--draft"},
+    },
 }
-"""The owner's decision (2026-12-06): the architect's door only reads. The list is held by the
-door script, which the agent cannot edit: a second line behind the host's forced command."""
+"""The owner's decisions (2026-12-06): the architect's door only reads, and he authors the
+declared knowledge graph, so `know` reads (status, brief, impact) and builds a draft from his
+desk without writing (`know build --draft`); a plain `know build` writes and is not his. A
+command maps to None (any action) or to its allowed actions, each with the flag it must carry.
+Held by the door script, which the agent cannot edit: a second line behind the host's command."""
 DOOR_SCRIPT = """#!{python}
 # The box's door for its Claude agents (ADR-095): one ssh call whose far end runs only
 # bin/pantheon-remote. The agent names the command, the door names the key.
 import os, shlex, sys
 ALLOWED = {allowed}
 words = sys.argv[1:] or ["help"]
-if ALLOWED is not None and words[0] not in ALLOWED:
-    sys.exit(f"door: this role's door only reads: {{', '.join(sorted(ALLOWED))}}")
+if ALLOWED is not None:
+    if words[0] not in ALLOWED:
+        sys.exit(f"door: this role's door only reads: {{', '.join(sorted(ALLOWED))}}")
+    actions = ALLOWED[words[0]]
+    if actions is not None:
+        action = words[1] if len(words) > 1 else ""
+        if action not in actions:
+            sys.exit(f"door: {{words[0]}} here takes only: {{', '.join(sorted(actions))}}")
+        flag = actions[action]
+        if flag and not any(w == flag or w.startswith(flag + "=") for w in words[2:]):
+            sys.exit(f"door: {{words[0]}} {{action}} here only with {{flag}}: it writes nothing")
 key = os.path.expanduser("~/.ssh/id_box")
 os.execvp("ssh", ["ssh", "-i", key, "-o", "BatchMode=yes", "-o",
                   "StrictHostKeyChecking=accept-new", "ubuntu@host.docker.internal",
@@ -77,8 +91,9 @@ WHERE = """## Where things are in this box
   the frame. The owner's secrets in it are closed to you.
 - `/opt/data/claude/facts/ARCHITECTURE-FACTS.md` — the latest architecture snapshot (the door's
   `arch` writes it in a closed part of the box; a copy lands here each time it changes).
-- `/opt/data/claude/work/{role}` — your desk inside the box, writable: a contract, a patch or a
-  note you want the box to act on goes here, because the door only takes files inside the box.
+- `/opt/data/claude/work/{role}` — your desk inside the box, writable: a contract, a patch, a
+  draft or a note you want the box to act on goes here, because the door only takes files
+  inside the box. Your home and this desk are the only places you write.
 - Your home is `{home}`: your `handoff.md` and your notes live there. If it has no
   `handoff.md` yet, read `predecessor/` there first: what the DeepSeek agent in this role left
   (its handoff, notes, memory). Take what still holds, say what you could not confirm, then
@@ -134,6 +149,15 @@ work, and again after the context was compacted. They are the rules this box fol
 """
 
 
+KNOW_NOTE = """
+`know` is yours to read the knowledge graph: `know status docflow`, `know brief docflow <paths>`,
+`know impact docflow <paths>`. You author the declared part: write a draft on your desk and check
+it with `know build docflow --draft /opt/data/claude/work/architect/<file>` — it shows gaps and
+warnings against the code and writes nothing. Your draft reaches the project through Augustus and
+the gates; the owner signs it. You do not write the project, its `.pantheon/`, the built graph
+or the verdicts."""
+
+
 def _told(box: boxes.Box, role: str, home: Path, shared: Path, out: Path) -> str:
     """What the role is told at session start: short enough to arrive whole."""
     soul = agents._soul(box.root, role)[0].strip()
@@ -141,6 +165,8 @@ def _told(box: boxes.Box, role: str, home: Path, shared: Path, out: Path) -> str
     if role in READ_ONLY_DOOR:
         allowed = ", ".join(sorted(READ_ONLY_DOOR[role]))
         limits = f"\nYour door only reads: {allowed}. Running and spending is Augustus's work."
+        if "know" in READ_ONLY_DOOR[role]:
+            limits += KNOW_NOTE
     where = WHERE.format(home=home, role=role, door=shared / f"door-{role}", door_limits=limits)
     parts = [soul, agents.LIVING.strip(), where.strip()]
     if role == "architect":
@@ -170,7 +196,7 @@ def render(path: Path, out: Path) -> dict[str, Path]:
         allowed = READ_ONLY_DOOR.get(role)
         (out / f"door-{role}").write_text(
             DOOR_SCRIPT.format(
-                python=PYTHON, allowed=repr(set(allowed)) if allowed is not None else "None"
+                python=PYTHON, allowed=repr(allowed) if allowed is not None else "None"
             ),
             encoding="utf-8",
         )
@@ -178,7 +204,8 @@ def render(path: Path, out: Path) -> dict[str, Path]:
             "SessionStart": [{"hooks": [{"type": "command", "command": f"cat {shared}/{role}.md"}]}]
         }
         if role == "architect":
-            guard = f"{PYTHON} {SHARED}/guard.py --claude --allow-shell --home {home}"
+            desk = f"/opt/data/claude/work/{role}"
+            guard = f"{PYTHON} {SHARED}/guard.py --claude --allow-shell --home {home} --also {desk}"
             lock = {"type": "command", "command": guard}
             hooks["PreToolUse"] = [{"matcher": "*", "hooks": [lock]}]
         settings = {"permissions": {"allow": list(agents.ACT_TOOLS)}, "hooks": hooks}
@@ -213,16 +240,16 @@ def render(path: Path, out: Path) -> dict[str, Path]:
       - "/home/{AGENT}:/home/{AGENT}"
       - "{CLAUDE_DIR}:/opt/claude:ro"
       - "{SHARED}:{SHARED}:ro"
-      - "{SHARED / box.name / 'passwd'}:/etc/passwd:ro"
-      - "{SHARED / box.name / 'group'}:/etc/group:ro"
+      - "{SHARED / box.name / "passwd"}:/etc/passwd:ro"
+      - "{SHARED / box.name / "group"}:/etc/group:ro"
       - "{box.project}:/work/project:ro"
       - "{box.root}:/opt/data:ro"
-      - "{box.root / 'claude' / 'work'}:/opt/data/claude/work"
-      - "{box.root / 'tabularium'}:/work/tabularium:ro"
-      - "{box.root / 'desk'}:/work/desk:ro"
-      - "{REPO_LIVE / 'harness'}:/work/harness:ro"
-      - "{REPO_LIVE / 'docs'}:/work/docs:ro"
-      - "{REPO_LIVE / 'trajan'}:/work/trajan:ro"
+      - "{box.root / "claude" / "work"}:/opt/data/claude/work"
+      - "{box.root / "tabularium"}:/work/tabularium:ro"
+      - "{box.root / "desk"}:/work/desk:ro"
+      - "{REPO_LIVE / "harness"}:/work/harness:ro"
+      - "{REPO_LIVE / "docs"}:/work/docs:ro"
+      - "{REPO_LIVE / "trajan"}:/work/trajan:ro"
     tmpfs:
       - "{_home(box, other)}:size=1m"
       - "/home/{AGENT}/DocFlow:size=1m"
@@ -241,9 +268,7 @@ def render(path: Path, out: Path) -> dict[str, Path]:
         f"{AGENT}:x:{agent.pw_uid}:{agent.pw_gid}::/home/{AGENT}:/bin/sh\n",
         encoding="utf-8",
     )
-    (out / "group").write_text(
-        f"root:x:0:\n{AGENT}:x:{agent.pw_gid}:\n", encoding="utf-8"
-    )
+    (out / "group").write_text(f"root:x:0:\n{AGENT}:x:{agent.pw_gid}:\n", encoding="utf-8")
     compose = (
         "# Written by deploy/claude-box.py (ADR-096): the box's Claude agents, by its Hermes.\n"
         f'name: "pantheon-{box.name}-claude"\n\nservices:\n' + "\n".join(services)
@@ -307,7 +332,9 @@ def main(argv: list[str]) -> int:
         for role in ROLES:
             logs = subprocess.run(
                 ["sudo", "-n", "docker", "logs", f"pantheon-{box.name}-claude-{role}-1"],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             found = re.findall(r"session_[A-Za-z0-9]+", logs.stdout + logs.stderr)
             if not found:
@@ -328,15 +355,48 @@ def main(argv: list[str]) -> int:
         names = [f"{role}{suffix}" for role in ROLES for suffix in (".md", ".json")]
         extra = ["rules.md"] if (staged / "rules.md").is_file() else []
         for role in ROLES:
-            _run("sudo", "-n", "install", "-m", "0755", "-o", "root", "-g", "root",
-                 str(staged / f"door-{role}"), str(target / f"door-{role}"))
+            _run(
+                "sudo",
+                "-n",
+                "install",
+                "-m",
+                "0755",
+                "-o",
+                "root",
+                "-g",
+                "root",
+                str(staged / f"door-{role}"),
+                str(target / f"door-{role}"),
+            )
         for name in [*names, "passwd", "group", *extra]:
             source = staged / name
-            _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
-                 str(source), str(target / source.name))
+            _run(
+                "sudo",
+                "-n",
+                "install",
+                "-m",
+                "0644",
+                "-o",
+                "root",
+                "-g",
+                "root",
+                str(source),
+                str(target / source.name),
+            )
         for suffix in (".path", ".service"):
-            _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
-                 str(staged / f"{facts}{suffix}"), f"/etc/systemd/system/{facts}{suffix}")
+            _run(
+                "sudo",
+                "-n",
+                "install",
+                "-m",
+                "0644",
+                "-o",
+                "root",
+                "-g",
+                "root",
+                str(staged / f"{facts}{suffix}"),
+                f"/etc/systemd/system/{facts}{suffix}",
+            )
         _run("sudo", "-n", "systemctl", "daemon-reload")
         _run("sudo", "-n", "systemctl", "enable", "--now", f"{facts}.path")
         _run("sudo", "-n", "systemctl", "start", f"{facts}.service")

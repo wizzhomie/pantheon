@@ -11,7 +11,9 @@ Rules of the role, not promises:
 1. **Everything may be read** — code, tests, history, docs, records, the database. The project,
    the decision registry, the `work/` slices and `/opt/data` are mounted read-only, so writing
    to them is impossible even without the hook.
-2. **Writing is allowed only into the profile's own home.** Any write outside it is a block.
+2. **Writing is allowed only into the profile's own home** and into the places `--also` names
+   (the Claude architect's desk in the box, where his drafts wait for Augustus). Any write
+   elsewhere is a block.
 3. **Secrets are an exception to "everything":** `.env`, tokens, keys, `~/.ssh` are neither
    read nor written.
 4. **Nothing that changes the project or someone else's life:** push, commit, reset, checkout,
@@ -27,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -41,7 +44,18 @@ def _home() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def _also() -> tuple[Path, ...]:
+    """Other places the role may write, each named by `--also DIR`. Nothing else is widened."""
+    found: list[Path] = []
+    args = sys.argv[1:]
+    for index, word in enumerate(args[:-1]):
+        if word == "--also":
+            found.append(Path(args[index + 1]).resolve())
+    return tuple(found)
+
+
 HOME = _home()
+ALSO = _also()
 JOURNAL = HOME / "hooks" / "denied.jsonl"
 
 # Tools that change files; the rest we skip without looking.
@@ -96,11 +110,6 @@ DANGEROUS = (
 WRITE_CALL = re.compile(
     r"(write_text|write_bytes|shutil\.copy|os\.remove|os\.unlink|os\.rename|open\s*\([^)]*,\s*['\"][wa]b?['\"])"
 )
-# Signs of a write in a command: if present, all paths in it are checked against "own home".
-WRITE_INTENT = re.compile(
-    r"(?:^|[|;&()\s])(?:>>|>|tee|cp|mv|rm|mkdir|touch|chmod|chown|ln|truncate|dd|install|patch)"
-    r"(?=\s|$)|sed\s+-i"
-)
 
 # The scout and the architect need to run commands: their hooks are called with this flag. It
 # does not widen write rights — only execution, and only for roles that cannot work without it.
@@ -126,12 +135,89 @@ def paths_in(value: object, found: list[str]) -> None:
 
 
 def outside(path: str) -> bool:
-    """Is this path outside the architect's own home?"""
+    """Is this path outside the architect's own home and the places `--also` names?"""
     try:
         resolved = Path(os.path.expanduser(path)).resolve()
     except (OSError, RuntimeError):
         return True
-    return HOME not in resolved.parents and resolved != HOME
+    return not any(root == resolved or root in resolved.parents for root in (HOME, *ALSO))
+
+
+# Programs whose heredoc is code, not data: its body is still judged.
+INTERPRETERS = ("python", "sh", "bash", "dash", "zsh", "node", "perl", "ruby", "php", "env")
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+SEPARATORS = frozenset({";", "|", "||", "&&", "&", "|&"})
+REDIRECTS = frozenset({">", ">>", ">|", "&>", "&>>"})
+DATA_PROGRAMS = frozenset({"echo", "printf"})
+SHELLS = frozenset({"sh", "bash", "dash", "zsh"})
+
+
+def split_command(command: str) -> tuple[list[str], list[str]]:
+    """The command as shell lines and code lines, with the text it only carries taken out.
+
+    The body of a heredoc fed to a program that does not run it (`cat <<EOF > note.md`) is data:
+    a path or a secret's name written *inside* a note is neither a write target nor a read. A
+    heredoc fed to an interpreter (`python3 - <<EOF`) is code and is kept as code lines, judged
+    by what code does (`write_text`, `open(..., 'w')`), not by shell syntax.
+    """
+    lines = command.split("\n")
+    shell: list[str] = []
+    code: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        shell.append(line)
+        index += 1
+        match = HEREDOC.search(line)
+        if match is None:
+            continue
+        segment = re.split(r"&&|\|\||;|\|", line[: match.start()])[-1]
+        words = shell_words(segment)
+        program = Path(words[0]).name if words else ""
+        is_code = program.startswith(INTERPRETERS)
+        while index < len(lines):
+            body = lines[index]
+            index += 1
+            if body.strip() == match.group(2):
+                break
+            if is_code:
+                code.append(body)
+    return shell, code
+
+
+def lexed(line: str) -> list[str] | None:
+    """Shell words of one line, quotes respected and operators split out; None if unsure."""
+    try:
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|<>")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        return list(lexer)
+    except ValueError:
+        return None
+
+
+def simple_commands(tokens: list[str]) -> list[tuple[list[str], list[str]]]:
+    """One line's simple commands, each as (its words, the files it redirects into)."""
+    found: list[tuple[list[str], list[str]]] = []
+    words: list[str] = []
+    into: list[str] = []
+    skip = False
+    for position, token in enumerate(tokens):
+        if skip:
+            skip = False
+            continue
+        if token in SEPARATORS:
+            found.append((words, into))
+            words, into = [], []
+        elif token in REDIRECTS:
+            following = tokens[position + 1] if position + 1 < len(tokens) else ""
+            if following and following not in SEPARATORS:
+                into.append(following)
+                skip = True
+        else:
+            words.append(token)
+    found.append((words, into))
+    return found
 
 
 def secret(path: str) -> bool:
@@ -198,6 +284,47 @@ def write_targets(command: str) -> list[str]:
     architect called that out: a false refusal teaches splitting the command, which is a way
     around the lock. The target of a write is the destination, so it is computed as one.
     """
+    shell, code = split_command(command)
+    targets: list[str] = []
+    for line in shell:
+        tokens = lexed(line)
+        if tokens is None:
+            targets.extend(rough_targets(line))
+            continue
+        for words, into in simple_commands(tokens):
+            targets.extend(into)
+            targets.extend(targets_of(words))
+            if len(words) > 2 and Path(words[0]).name in SHELLS and words[1] == "-c":
+                targets.extend(write_targets(words[2]))
+        if WRITE_CALL.search(line):
+            targets.extend(paths_of_text(line))
+    for line in code:
+        if WRITE_CALL.search(line):
+            targets.extend(paths_of_text(line))
+    return targets
+
+
+def targets_of(words: list[str]) -> list[str]:
+    """What one simple command writes, by the program's own rules (cp's last word, rm's all)."""
+    while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+        words = words[1:]
+    if not words:
+        return []
+    name = Path(words[0]).name
+    args = [word for word in words[1:] if not word.startswith("-")]
+    how = WRITE_NAMES.get(name)
+    if how == "last" and args:
+        return [args[-1]]
+    if how == "all":
+        return args
+    if name == "sed" and "-i" in words:
+        return args[1:] if len(args) > 1 else args
+    return []
+
+
+def rough_targets(command: str) -> list[str]:
+    """The first, cruder reading, for a line the lexer cannot split: it may refuse too much,
+    never too little."""
     targets: list[str] = []
     for match in re.finditer(r">>?\s*([^\s;&|]+)", command):
         targets.append(match.group(1))
@@ -217,6 +344,28 @@ def write_targets(command: str) -> list[str]:
         if WRITE_CALL.search(segment):
             targets.extend(paths_of_text(segment))
     return targets
+
+
+def read_words(command: str) -> list[str]:
+    """The words a command may read or write, for the secret check: everything but what
+    `echo`/`printf` only print, and but the bodies of data heredocs. A command substitution in
+    printed text still runs, so a line that has one is read whole."""
+    shell, code = split_command(command)
+    found: list[str] = []
+    for line in shell:
+        tokens = lexed(line)
+        if tokens is None or "$(" in line or "`" in line:
+            found.extend(shell_words(line))
+            continue
+        for words, into in simple_commands(tokens):
+            found.extend(into)
+            if words and Path(words[0]).name in DATA_PROGRAMS:
+                continue
+            found.extend(words)
+    for line in code:
+        found.extend(shell_words(line))
+        found.extend(paths_of_text(line))
+    return found
 
 
 def shell_words(command: str) -> list[str]:
@@ -250,15 +399,16 @@ def main() -> None:
     for path in found:
         if tool in WRITE_TOOLS and outside(path):
             deny(
-                f"The architect does not write outside his own home: {path}. "
+                f"The architect does not write outside his own home and desk: {path}. "
                 "The edit is made by Augustus through the gates (D67).",
                 tool,
                 path,
             )
     if tool in SHELL_TOOLS:
         command = command_of(payload)
-        lowered = command.lower()
-        for word in shell_words(command):
+        shell, code = split_command(command)
+        lowered = "\n".join([*shell, *code]).lower()
+        for word in read_words(command):
             if secret(word):
                 deny(
                     f"Secrets are closed to this role: {word}. Owner's decision 2026-11-30.",
@@ -282,14 +432,14 @@ def main() -> None:
                     tool,
                     command[:200],
                 )
-        if WRITE_INTENT.search(command) or WRITE_CALL.search(command):
-            for path in write_targets(command):
-                if outside(path):
-                    deny(
-                        f"The shell does not write outside his own home: {path}.",
-                        tool,
-                        path,
-                    )
+        # Every target is judged: the old pre-filter by words missed a quoted `'rm`.
+        for path in write_targets(command):
+            if outside(path):
+                deny(
+                    f"The shell does not write outside his own home and desk: {path}.",
+                    tool,
+                    path,
+                )
     sys.exit(0)
 
 
