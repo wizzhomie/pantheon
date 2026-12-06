@@ -4,6 +4,7 @@
 #   deploy/agent-user.sh check            read-only: what is there, what is missing
 #   deploy/agent-user.sh create           create the user, its homes and the one sudo rule
 #   deploy/agent-user.sh probe            two `claude -p` calls as the agent, and the leak checks
+#   deploy/agent-user.sh guard            install the lock script where the agent can read it and not write it
 #   deploy/agent-user.sh trim             five one-word calls: what each switch takes off the fixed cost
 #
 # `check` and `probe` change nothing except the agent's own session files. `create` needs sudo
@@ -199,11 +200,21 @@ PY
   note "A row that still shows the same skill/plugin counts means that switch did not remove them."
 }
 
+guard() {
+  local from="${PANTHEON_GUARD_SOURCE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/harness/profiles/aurelius-guard.py}"
+  local to="${PANTHEON_GUARD_PATH:-/usr/local/lib/pantheon/guard.py}"
+  [[ -f "$from" ]] || { say "no lock script at $from"; exit 2; }
+  say "== guard: $from -> $to (owned by root: the agent can run it, not edit it)"
+  run sudo install -D -m 0755 -o root -g root "$from" "$to"
+  say "Put this in persona/agents.toml for each role:  guard = \"$to\""
+}
+
 case "${1:-check}" in
   check) check ;;
   create) create ;;
   probe) probe ;;
   trim) trim ;;
-  *) say "usage: $0 check|create|probe|trim"; exit 2 ;;
+  guard) guard ;;
+  *) say "usage: $0 check|create|probe|trim|guard"; exit 2 ;;
 esac
 exit "$FAILED"

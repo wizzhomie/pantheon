@@ -27,6 +27,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shlex
 import subprocess
 import tomllib
 from collections.abc import Callable, Mapping
@@ -50,6 +51,7 @@ SPEC_KEYS = frozenset(
         "model",
         "tools",
         "lean",
+        "guard",
         "allowed_tools",
         "disallowed_tools",
     }
@@ -110,6 +112,9 @@ class AgentSpec:
     """No MCP servers, no skills, no slash commands: what the account loads by itself and a
     persistent agent never asked for. Measured on a Pro login (2.1.337): about 11k tokens of the
     26k a one-word call carries are skills and slash commands, 2k are MCP servers."""
+    guard: Path | None = None
+    """The lock script (``harness/profiles/aurelius-guard.py``) installed where the agent can read
+    it and not write it. Set, every tool call of the agent passes it first; unset, no hook."""
     allowed_tools: tuple[str, ...] = ()
     disallowed_tools: tuple[str, ...] = ()
 
@@ -176,6 +181,9 @@ def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
             isinstance(tools, list) and all(isinstance(item, str) for item in tools)
         ):
             raise AgentError(f"{AGENTS_FILE}: [agent.{role}] tools must be a list of names")
+        guard = entry.get("guard")
+        if guard is not None and not isinstance(guard, str):
+            raise AgentError(f"{AGENTS_FILE}: [agent.{role}] guard must be a path")
         lean = entry.get("lean", True)
         if not isinstance(lean, bool):
             raise AgentError(f"{AGENTS_FILE}: [agent.{role}] lean must be true or false")
@@ -189,6 +197,7 @@ def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
             model=entry.get("model") if isinstance(entry.get("model"), str) else None,
             tools=tuple(tools) if tools is not None else None,
             lean=lean,
+            guard=Path(guard) if guard else None,
             allowed_tools=tuple(str(item) for item in entry.get("allowed_tools", ())),
             disallowed_tools=tuple(str(item) for item in entry.get("disallowed_tools", ())),
         )
@@ -253,6 +262,20 @@ def reset(spec: AgentSpec) -> None:
     (state_of(spec) / SESSION_FILE).unlink(missing_ok=True)
 
 
+def _guard_settings(spec: AgentSpec) -> str:
+    """Settings that route every tool call through the lock, as inline JSON for ``--settings``.
+
+    The shell is allowed (both persistent roles run commands); the writes are still judged by
+    where they land: only the agent's own home.
+    """
+    assert spec.guard is not None
+    line = shlex.join(
+        ["python3", str(spec.guard), "--claude", "--allow-shell", "--home", str(home_of(spec))]
+    )
+    hook = {"matcher": "*", "hooks": [{"type": "command", "command": line}]}
+    return json.dumps({"hooks": {"PreToolUse": [hook]}}, separators=(",", ":"))
+
+
 def argv(
     spec: AgentSpec,
     text: str,
@@ -280,6 +303,8 @@ def argv(
     if spec.lean:
         command += ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
         command += ["--disable-slash-commands"]
+    if spec.guard is not None:
+        command += ["--settings", _guard_settings(spec)]
     if spec.tools is not None:
         command += ["--tools", ",".join(spec.tools)]
     if spec.allowed_tools:

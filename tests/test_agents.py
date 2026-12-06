@@ -288,3 +288,17 @@ def test_tools_and_lean_are_read_from_the_box(tmp_path: Path) -> None:
     )
     found = agents.read_specs(box)["architect"]
     assert found.tools == ("Read", "Grep") and found.lean is False
+
+
+def test_a_guard_routes_every_tool_call_through_the_lock(tmp_path: Path) -> None:
+    guard = tmp_path / "lock" / "guard.py"
+    command = agents.argv(spec(tmp_path, guard=guard), "hi", None)
+    settings = json.loads(command[command.index("--settings") + 1])
+    hook = settings["hooks"]["PreToolUse"][0]
+    assert hook["matcher"] == "*"
+    line = hook["hooks"][0]["command"]
+    assert str(guard) in line and "--claude" in line and f"--home {tmp_path / 'home'}" in line
+
+
+def test_no_guard_means_no_hook(tmp_path: Path) -> None:
+    assert "--settings" not in agents.argv(spec(tmp_path), "hi", None)

@@ -31,7 +31,17 @@ import sys
 import time
 from pathlib import Path
 
-HOME = Path(__file__).resolve().parent.parent
+
+def _home() -> Path:
+    """The role's own home: where `--home` says, else two levels above this script (Hermes)."""
+    if "--home" in sys.argv[1:]:
+        index = sys.argv.index("--home") + 1
+        if index < len(sys.argv):
+            return Path(sys.argv[index]).resolve()
+    return Path(__file__).resolve().parent.parent
+
+
+HOME = _home()
 JOURNAL = HOME / "hooks" / "denied.jsonl"
 
 # Tools that change files; the rest we skip without looking.

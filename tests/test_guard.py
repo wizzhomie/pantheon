@@ -225,3 +225,29 @@ def test_claude_adapter_closes_the_login_file_and_the_shell_writes(tmp_path: Pat
     assert login.returncode == 2 and "Secrets" in login.stderr
     assert push.returncode == 2 and push.stderr.strip()
     assert away.returncode == 2 and "outside his own home" in away.stderr
+
+
+def test_the_home_can_be_named_so_the_script_lives_where_the_agent_cannot_write(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "agent-home"
+    lock = tmp_path / "lock"
+    lock.mkdir()
+    shutil.copy(SCRIPT, lock / "guard.py")
+
+    def run(path: str) -> subprocess.CompletedProcess[str]:
+        payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Write",
+            "tool_input": {"file_path": path},
+        }
+        return subprocess.run(
+            [sys.executable, str(lock / "guard.py"), "--claude", "--home", str(home)],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert run(str(home / "note.md")).returncode == 0
+    assert run(str(lock / "guard.py")).returncode == 2
