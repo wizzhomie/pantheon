@@ -35,7 +35,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from harness import agents  # noqa: E402
+from harness import agents, doctrine  # noqa: E402
 from harness import box as boxes  # noqa: E402
 
 AGENT = os.environ.get("PANTHEON_AGENT_USER", "pantheon-agent")
@@ -93,6 +93,33 @@ def _image(box: boxes.Box) -> str:
     raise SystemExit(f"no image in {box.root / 'compose.yaml'}")
 
 
+INJECT_LIMIT = 9500
+"""Claude Code puts at most about 10 000 characters of a SessionStart hook into the context; a
+longer output is saved to a file and only a preview is shown (seen on 2.1.337: the orchestrator
+got the first 2 KB of its soul and nothing of where the project is). The injected text stays
+under this, and the box's rules, the long part, are a file the agent is told to read."""
+RULES_NOTE = """## The box's rules of orchestration
+
+They are long, so they are a file: read `{path}` at the start of every session, before any
+work, and again after the context was compacted. They are the rules this box follows.
+"""
+
+
+def _told(box: boxes.Box, role: str, home: Path, shared: Path, out: Path) -> str:
+    """What the role is told at session start: short enough to arrive whole."""
+    soul = agents._soul(box.root, role)[0].strip()
+    parts = [soul, agents.LIVING.strip(), WHERE.format(home=home, role=role).strip()]
+    if role in agents.DOCTRINE_ROLES:
+        rules = doctrine.text(box.root)
+        if rules is not None:
+            (out / "rules.md").write_text(rules, encoding="utf-8")
+            parts.append(RULES_NOTE.format(path=shared / "rules.md").strip())
+    text = "\n\n".join(parts) + "\n"
+    if len(text) > INJECT_LIMIT:
+        raise SystemExit(f"{role}: {len(text)} characters at session start, over {INJECT_LIMIT}")
+    return text
+
+
 def render(path: Path, out: Path) -> dict[str, Path]:
     """Write each role's instructions, settings and the compose file into ``out``."""
     box = _box(path)
@@ -101,10 +128,9 @@ def render(path: Path, out: Path) -> dict[str, Path]:
     services: list[str] = []
     for role in ("orchestrator", "architect"):
         home = _home(box, role)
-        where = WHERE.format(home=home, role=role)
-        text = agents.instructions(box.root, role).text + "\n" + where
-        (out / f"{role}.md").write_text(text, encoding="utf-8")
         shared = SHARED / box.name
+        text = _told(box, role, home, shared, out)
+        (out / f"{role}.md").write_text(text, encoding="utf-8")
         hooks: dict[str, object] = {
             "SessionStart": [{"hooks": [{"type": "command", "command": f"cat {shared}/{role}.md"}]}]
         }
@@ -116,6 +142,8 @@ def render(path: Path, out: Path) -> dict[str, Path]:
         (out / f"{role}.json").write_text(
             json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
+        other = next(name for name in ROLES if name != role)
+        """The other role's home is covered by an empty tmpfs: one uid, two private homes."""
         pinned = out / f"{role}.session"
         if pinned.is_file() and pinned.read_text(encoding="utf-8").strip():
             opening = f'"--session-id", "{pinned.read_text(encoding="utf-8").strip()}"'
@@ -148,6 +176,9 @@ def render(path: Path, out: Path) -> dict[str, Path]:
       - "{REPO_LIVE / 'harness'}:/work/harness:ro"
       - "{REPO_LIVE / 'docs'}:/work/docs:ro"
       - "{REPO_LIVE / 'trajan'}:/work/trajan:ro"
+    tmpfs:
+      - "{_home(box, other)}:size=1m"
+      - "/home/{AGENT}/DocFlow:size=1m"
     mem_limit: 2g
     cap_drop:
       - ALL
@@ -213,7 +244,8 @@ def main(argv: list[str]) -> int:
         target = SHARED / box.name
         _run("sudo", "-n", "install", "-d", "-m", "0755", "-o", "root", "-g", "root", str(target))
         names = [f"{role}{suffix}" for role in ROLES for suffix in (".md", ".json")]
-        for name in [*names, "passwd", "group"]:
+        extra = ["rules.md"] if (staged / "rules.md").is_file() else []
+        for name in [*names, "passwd", "group", *extra]:
             source = staged / name
             _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
                  str(source), str(target / source.name))
