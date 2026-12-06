@@ -52,7 +52,12 @@ check() {
       [[ -d "$STATE/$role" ]] && ok "state directory for $role exists" || bad "state directory for $role is missing: $STATE/$role"
     done
   fi
-  [[ -f "/etc/sudoers.d/$AGENT" ]] && ok "sudo rule present" || bad "sudo rule missing"
+  # /etc/sudoers.d is closed to the owner, so ask through sudo (and say so if that is not possible)
+  if sudo -n true 2>/dev/null; then
+    sudo -n test -f "/etc/sudoers.d/$AGENT" && ok "sudo rule present" || bad "sudo rule missing"
+  else
+    note "cannot look into /etc/sudoers.d without sudo: the rule is not checked"
+  fi
 }
 
 create() {
@@ -116,7 +121,17 @@ for label, path in (("first", sys.argv[1]), ("second", sys.argv[2])):
     print(f"      {label}: is_error = {result.get('is_error')}, usage = {json.dumps(result.get('usage'))}")
     print(f"      {label}: total_cost_usd = {result.get('total_cost_usd')}  (an estimate on a subscription)")
     init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
-    if init: print(f"      {label}: init keys = {sorted(init)}")
+    if init:
+        print(f"      {label}: init keys = {sorted(init)}")
+        for key in ("apiKeySource", "model", "permissionMode", "claude_code_version", "cwd"):
+            print(f"      {label}: init.{key} = {init.get(key)!r}")
+        for key in ("tools", "skills", "plugins", "slash_commands", "agents", "mcp_servers", "memory_paths"):
+            value = init.get(key)
+            names = [v.get("name", v) if isinstance(v, dict) else v for v in (value or [])]
+            print(f"      {label}: init.{key} = {len(names)} {names[:12]}")
+    print(f"      {label}: result.usage (raw) = {json.dumps(result.get('usage'))}")
+    print(f"      {label}: result.modelUsage models = {sorted((result.get('modelUsage') or {}))}")
+    print(f"      {label}: terminal_reason = {result.get('terminal_reason')}, permission_denials = {result.get('permission_denials')}")
 PY
   sid2="$(result_of "$out2" session_id)"
   [[ "$sid2" == "$sid1" ]] && ok "the second call continued the same session" || bad "session changed: $sid1 -> $sid2"
