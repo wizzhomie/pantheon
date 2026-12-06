@@ -36,6 +36,7 @@ AGENT = os.environ.get("PANTHEON_AGENT_USER", "pantheon-agent")
 CLAUDE_DIR = Path("/usr/lib/node_modules/@anthropic-ai/claude-code")
 SHARED = Path("/usr/local/lib/pantheon")
 """Root-owned: the agents read these and cannot change them."""
+ROLES = ("orchestrator", "architect")
 NAMES = {"orchestrator": "Август · оркестратор", "architect": "Аврелий · архитектор"}
 PYTHON = "/opt/hermes/.venv/bin/python3"
 """The image's python: the lock is a python script."""
@@ -46,7 +47,23 @@ WHERE = """## Where things are in this box
   needs them is run by the box on the host, not by you.
 - `/work/tabularium` — verdicts, `/work/desk` — the desk, `/work/harness`, `/work/docs`,
   `/work/trajan` — Pantheon itself and its decisions. All read-only.
-- Your home is `{home}`: your `handoff.md` and your notes live there, and only there can you write.
+- `/opt/data` — the box itself, read-only: tasks (`mandata`), records (`acta`, `archivum`),
+  the frame. The owner's secrets in it are closed to you.
+- `/opt/data/claude/work/{role}` — your desk inside the box, writable: a contract, a patch or a
+  note you want the box to act on goes here, because the door only takes files inside the box.
+- Your home is `{home}`: your `handoff.md` and your notes live there.
+
+## The door: how you make the box run something
+
+You do not run the product's checks with its keys yourself; the box does, on the host, and you
+read the answer. The door runs any `pantheon` command and nothing else:
+
+    ssh -i ~/.ssh/id_box -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+        ubuntu@host.docker.internal help
+
+`help` says what the door takes. Name files as you see them (`/opt/data/...`,
+`/work/project/...`); a file outside the box is refused. The verdict is computed on the host
+and written there: you read it, you do not write it.
 """
 
 
@@ -75,7 +92,8 @@ def render(path: Path, out: Path) -> dict[str, Path]:
     services: list[str] = []
     for role in ("orchestrator", "architect"):
         home = _home(box, role)
-        text = agents.instructions(box.root, role).text + "\n" + WHERE.format(home=home)
+        where = WHERE.format(home=home, role=role)
+        text = agents.instructions(box.root, role).text + "\n" + where
         (out / f"{role}.md").write_text(text, encoding="utf-8")
         shared = SHARED / box.name
         hooks: dict[str, object] = {
@@ -100,11 +118,17 @@ def render(path: Path, out: Path) -> dict[str, Path]:
     environment:
       - HOME=/home/{AGENT}
     stdin_open: true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - "/home/{AGENT}:/home/{AGENT}"
       - "{CLAUDE_DIR}:/opt/claude:ro"
       - "{SHARED}:{SHARED}:ro"
+      - "{SHARED / box.name / 'passwd'}:/etc/passwd:ro"
+      - "{SHARED / box.name / 'group'}:/etc/group:ro"
       - "{box.project}:/work/project:ro"
+      - "{box.root}:/opt/data:ro"
+      - "{box.root / 'claude' / 'work'}:/opt/data/claude/work"
       - "{box.root / 'tabularium'}:/work/tabularium:ro"
       - "{box.root / 'desk'}:/work/desk:ro"
       - "{REPO_LIVE / 'harness'}:/work/harness:ro"
@@ -119,6 +143,15 @@ def render(path: Path, out: Path) -> dict[str, Path]:
     restart: unless-stopped
 """
         )
+    # ssh refuses a uid without a passwd entry: the container gets one for the agent, and root.
+    (out / "passwd").write_text(
+        "root:x:0:0:root:/root:/bin/sh\n"
+        f"{AGENT}:x:{agent.pw_uid}:{agent.pw_gid}::/home/{AGENT}:/bin/sh\n",
+        encoding="utf-8",
+    )
+    (out / "group").write_text(
+        f"root:x:0:\n{AGENT}:x:{agent.pw_gid}:\n", encoding="utf-8"
+    )
     compose = (
         "# Written by deploy/claude-box.py (ADR-096): the box's Claude agents, by its Hermes.\n"
         f'name: "pantheon-{box.name}-claude"\n\nservices:\n' + "\n".join(services)
@@ -152,11 +185,11 @@ def main(argv: list[str]) -> int:
     if action == "up":
         target = SHARED / box.name
         _run("sudo", "-n", "install", "-d", "-m", "0755", "-o", "root", "-g", "root", str(target))
-        for role in ("orchestrator", "architect"):
-            for suffix in (".md", ".json"):
-                source = staged / f"{role}{suffix}"
-                _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
-                     str(source), str(target / source.name))
+        names = [f"{role}{suffix}" for role in ROLES for suffix in (".md", ".json")]
+        for name in [*names, "passwd", "group"]:
+            source = staged / name
+            _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
+                 str(source), str(target / source.name))
         _run("sudo", "-n", "docker", "compose", "-f", str(compose), "up", "-d")
     return 0
 
