@@ -264,3 +264,27 @@ def test_a_subscription_call_that_used_a_key_is_refused(tmp_path: Path, fake: Pa
 def test_the_subscription_turn_names_its_key_source(tmp_path: Path, fake: Path) -> None:
     turn = agents.ask(spec(tmp_path), "hi", environ=environ(tmp_path), claude=str(fake))
     assert turn.key_source == "none"
+
+
+def test_the_command_is_lean_by_default_and_names_its_tools(tmp_path: Path) -> None:
+    command = agents.argv(spec(tmp_path, tools=("Bash", "Read")), "hi", None)
+    assert "--disable-slash-commands" in command and "--strict-mcp-config" in command
+    assert command[command.index("--tools") + 1] == "Bash,Read"
+    assert command[command.index("--mcp-config") + 1] == '{"mcpServers":{}}'
+
+
+def test_a_box_can_ask_for_claudes_whole_set(tmp_path: Path) -> None:
+    command = agents.argv(spec(tmp_path, lean=False), "hi", None)
+    assert "--tools" not in command and "--disable-slash-commands" not in command
+    assert "--strict-mcp-config" not in command
+
+
+def test_tools_and_lean_are_read_from_the_box(tmp_path: Path) -> None:
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    (box.root / agents.AGENTS_FILE).write_text(
+        'schema_version = 1\n[agent.architect]\nadapter = "claude"\n'
+        'tools = ["Read", "Grep"]\nlean = false\n',
+        encoding="utf-8",
+    )
+    found = agents.read_specs(box)["architect"]
+    assert found.tools == ("Read", "Grep") and found.lean is False

@@ -41,7 +41,18 @@ LOCK_FILE = ".turn.lock"
 ADAPTERS = frozenset({"hermes", "claude"})
 AUTHS = frozenset({"subscription", "api"})
 SPEC_KEYS = frozenset(
-    {"adapter", "auth", "home", "state", "run_as", "model", "allowed_tools", "disallowed_tools"}
+    {
+        "adapter",
+        "auth",
+        "home",
+        "state",
+        "run_as",
+        "model",
+        "tools",
+        "lean",
+        "allowed_tools",
+        "disallowed_tools",
+    }
 )
 TIMEOUT_SECONDS = 1800.0
 
@@ -93,6 +104,12 @@ class AgentSpec:
     state: Path | None = None
     run_as: str | None = None
     model: str | None = None
+    tools: tuple[str, ...] | None = None
+    """The built-in tools the agent has at all; ``None`` leaves claude's own set (about 30)."""
+    lean: bool = True
+    """No MCP servers, no skills, no slash commands: what the account loads by itself and a
+    persistent agent never asked for. Measured on a Pro login (2.1.337): about 11k tokens of the
+    26k a one-word call carries are skills and slash commands, 2k are MCP servers."""
     allowed_tools: tuple[str, ...] = ()
     disallowed_tools: tuple[str, ...] = ()
 
@@ -154,6 +171,14 @@ def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
             )
         home = entry.get("home")
         state = entry.get("state")
+        tools = entry.get("tools")
+        if tools is not None and not (
+            isinstance(tools, list) and all(isinstance(item, str) for item in tools)
+        ):
+            raise AgentError(f"{AGENTS_FILE}: [agent.{role}] tools must be a list of names")
+        lean = entry.get("lean", True)
+        if not isinstance(lean, bool):
+            raise AgentError(f"{AGENTS_FILE}: [agent.{role}] lean must be true or false")
         specs[role] = AgentSpec(
             role=role,
             adapter=adapter,
@@ -162,6 +187,8 @@ def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
             state=Path(state) if isinstance(state, str) else None,
             run_as=entry.get("run_as") if isinstance(entry.get("run_as"), str) else None,
             model=entry.get("model") if isinstance(entry.get("model"), str) else None,
+            tools=tuple(tools) if tools is not None else None,
+            lean=lean,
             allowed_tools=tuple(str(item) for item in entry.get("allowed_tools", ())),
             disallowed_tools=tuple(str(item) for item in entry.get("disallowed_tools", ())),
         )
@@ -250,6 +277,11 @@ def argv(
         command += ["--resume", session]
     if spec.model:
         command += ["--model", spec.model]
+    if spec.lean:
+        command += ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
+        command += ["--disable-slash-commands"]
+    if spec.tools is not None:
+        command += ["--tools", ",".join(spec.tools)]
     if spec.allowed_tools:
         command += ["--allowedTools", *spec.allowed_tools]
     if spec.disallowed_tools:
