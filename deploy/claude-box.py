@@ -81,6 +81,51 @@ os.execvp("ssh", ["ssh", "-i", key, "-o", "BatchMode=yes", "-o",
 """
 """The image's python: the lock is a python script."""
 
+RECALL_BUDGET = 6000
+"""What the compaction hook may print. Claude Code keeps about 10 000 characters of one hook's
+output and replaces a longer one with a 2 KB preview; the role's own text arrives in another hook
+at the same moment, so this one stays well under the limit and points to the file for the rest."""
+KEEP = (
+    "the owner's preferences and decisions in this chat",
+    "the task in hand and its next step",
+    "the files and records it rests on",
+    "open questions, and who holds each",
+)
+"""What must outlive a compaction, whatever the summary kept (the "fact retrieval" of the Koog
+team: a fixed list of concepts beats a free retelling, which drops details and sends the agent
+exploring again)."""
+RECALL_SCRIPT = """#!{python}
+# After Claude Code compacts the context, the box gives the agent back what must not be lost:
+# a fixed list of what to keep, and the head of its own handoff.md. Installed root-owned.
+import sys
+from pathlib import Path
+home = Path(sys.argv[1])
+budget = {budget}
+keep = {keep!r}
+lines = ["## Your context was just compacted", "",
+         "Before the next step, make sure you still hold these four; the summary above may "
+         "have lost details. Take what is missing from your handoff below, or ask the owner: "
+         "do not guess.", ""]
+lines += [f"{{n}}. {{item}}" for n, item in enumerate(keep, 1)]
+handoff = home / "handoff.md"
+if not handoff.is_file():
+    lines += ["", f"There is no {{handoff}} yet: write one now, starting with these four."]
+    print("\\n".join(lines))
+    sys.exit(0)
+text = handoff.read_text(encoding="utf-8", errors="replace")
+room = budget - sum(len(line) + 1 for line in lines) - 300
+head, used = [], 0
+for line in text.splitlines():
+    if used + len(line) + 1 > room:
+        break
+    head.append(line)
+    used += len(line) + 1
+lines += ["", f"### {{handoff}}, the first {{used}} of {{len(text)}} characters", "", *head]
+if used < len(text):
+    lines += ["", f"The rest is in {{handoff}}: read it now, before the next step."]
+print("\\n".join(lines))
+"""
+
 WHERE = """## Where things are in this box
 
 - `/work/project` — the project, read-only. Its secrets (`.env`) are closed to you; work that
@@ -94,7 +139,8 @@ WHERE = """## Where things are in this box
 - `/opt/data/claude/work/{role}` — your desk inside the box, writable: a contract, a patch, a
   draft or a note you want the box to act on goes here, because the door only takes files
   inside the box. Your home and this desk are the only places you write.
-- Your home is `{home}`: your `handoff.md` and your notes live there. If it has no
+- Your home is `{home}`: your `handoff.md` and your notes live there. Begin `handoff.md` with
+  what must outlive a compaction ({keep}): after one, the box hands you back its head. If it has no
   `handoff.md` yet, read `predecessor/` there first: what the DeepSeek agent in this role left
   (its handoff, notes, memory). Take what still holds, say what you could not confirm, then
   write your own `handoff.md`.
@@ -167,7 +213,9 @@ def _told(box: boxes.Box, role: str, home: Path, shared: Path, out: Path) -> str
         limits = f"\nYour door only reads: {allowed}. Running and spending is Augustus's work."
         if "know" in READ_ONLY_DOOR[role]:
             limits += KNOW_NOTE
-    where = WHERE.format(home=home, role=role, door=shared / f"door-{role}", door_limits=limits)
+    where = WHERE.format(
+        home=home, role=role, door=shared / f"door-{role}", door_limits=limits, keep="; ".join(KEEP)
+    )
     parts = [soul, agents.LIVING.strip(), where.strip()]
     if role == "architect":
         parts.append(TO_ARCHITECT.strip())
@@ -188,6 +236,9 @@ def render(path: Path, out: Path) -> dict[str, Path]:
     out.mkdir(parents=True, exist_ok=True)
     agent = pwd.getpwnam(AGENT)
     services: list[str] = []
+    (out / "recall").write_text(
+        RECALL_SCRIPT.format(python=PYTHON, budget=RECALL_BUDGET, keep=KEEP), encoding="utf-8"
+    )
     for role in ("orchestrator", "architect"):
         home = _home(box, role)
         shared = SHARED / box.name
@@ -200,8 +251,12 @@ def render(path: Path, out: Path) -> dict[str, Path]:
             ),
             encoding="utf-8",
         )
+        recall = f"{PYTHON} {shared}/recall {home}"
         hooks: dict[str, object] = {
-            "SessionStart": [{"hooks": [{"type": "command", "command": f"cat {shared}/{role}.md"}]}]
+            "SessionStart": [
+                {"hooks": [{"type": "command", "command": f"cat {shared}/{role}.md"}]},
+                {"matcher": "compact", "hooks": [{"type": "command", "command": recall}]},
+            ]
         }
         if role == "architect":
             desk = f"/opt/data/claude/work/{role}"
@@ -354,7 +409,7 @@ def main(argv: list[str]) -> int:
         _run("sudo", "-n", "install", "-d", "-m", "0755", "-o", "root", "-g", "root", str(target))
         names = [f"{role}{suffix}" for role in ROLES for suffix in (".md", ".json")]
         extra = ["rules.md"] if (staged / "rules.md").is_file() else []
-        for role in ROLES:
+        for executable in [*(f"door-{role}" for role in ROLES), "recall"]:
             _run(
                 "sudo",
                 "-n",
@@ -365,8 +420,8 @@ def main(argv: list[str]) -> int:
                 "root",
                 "-g",
                 "root",
-                str(staged / f"door-{role}"),
-                str(target / f"door-{role}"),
+                str(staged / executable),
+                str(target / executable),
             )
         for name in [*names, "passwd", "group", *extra]:
             source = staged / name
