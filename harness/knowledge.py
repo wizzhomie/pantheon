@@ -300,9 +300,12 @@ def _entry_time(text: str) -> datetime | None:
 # --- the declared half ---------------------------------------------------------------------------
 
 
-def read_declaration(project: Path) -> Declaration | None:
-    """Load the declared model; an unknown key is an error, because nobody would enforce it."""
-    path = project / MODEL_FILE
+def read_declaration(project: Path, path: Path | None = None) -> Declaration | None:
+    """Load the declared model; an unknown key is an error, because nobody would enforce it.
+
+    ``path`` reads a draft instead of the project's own file: the same parser, the same refusals.
+    """
+    path = path if path is not None else project / MODEL_FILE
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -379,11 +382,47 @@ def build(
     cutoff = _as_utc(history_until)
     excepted = frozenset(history_except)
     started = when or datetime.now(UTC)
+    index = _assemble(box, read_declaration(box.project), started, cutoff, excepted)
+    path = write(box, index)
+    pinned = cutoff is not None or bool(excepted)
+    atomic.write_text(box.root / TREE_FILE, PINNED if pinned else fingerprint(box) + "\n")
+    record = Build(
+        when=started,
+        project=index.project,
+        digest=index.digest,
+        counts=index.counts(),
+        path=path,
+    )
+    _write_build(box, index, record)
+    return index, record
+
+
+def draft(box: boxes.Box, path: Path, when: datetime | None = None) -> Index:
+    """Build the answer as it would be with ``path`` as the declared model, and write nothing.
+
+    The architect authors the declared graph; it reaches the project through the orchestrator and
+    the gates, and the owner signs it. Before that a draft must be checked against the code as
+    it is — which gaps it closes, which warnings it raises — without replacing the box's own
+    build in ``tabularium/knowledge`` and without touching the project. Same reading, same
+    gaps; only the writes are left out.
+    """
+    if not path.is_file():
+        raise boxes.HarnessError(f"no draft at {path}")
+    return _assemble(box, read_declaration(box.project, path), when or datetime.now(UTC))
+
+
+def _assemble(
+    box: boxes.Box,
+    declared: Declaration | None,
+    started: datetime,
+    cutoff: datetime | None = None,
+    excepted: frozenset[str] = frozenset(),
+) -> Index:
+    """Every source read into one answer; what happens to it is the caller's business."""
     project = box.project
     warnings: list[str] = []
     entities: list[Entity] = []
     claims: list[Claim] = []
-    declared = read_declaration(project)
     if declared is not None:
         entities.extend(declared.entities)
         claims.extend(declared.claims)
@@ -400,7 +439,7 @@ def build(
         claims.extend(batch.items)
     claims.extend(_archive_claims(box, entities, cutoff, excepted))
     unique_entities, unique_claims = _unique(entities, claims)
-    index = _with_digest(
+    return _with_digest(
         Index(
             project=declared.name if declared else project.name,
             built_at=started.strftime(STAMP),
@@ -411,18 +450,6 @@ def build(
             warnings=tuple(warnings),
         )
     )
-    path = write(box, index)
-    pinned = cutoff is not None or bool(excepted)
-    atomic.write_text(box.root / TREE_FILE, PINNED if pinned else fingerprint(box) + "\n")
-    record = Build(
-        when=started,
-        project=index.project,
-        digest=index.digest,
-        counts=index.counts(),
-        path=path,
-    )
-    _write_build(box, index, record)
-    return index, record
 
 
 def fingerprint(box: boxes.Box) -> str:

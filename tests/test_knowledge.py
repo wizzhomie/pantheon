@@ -651,3 +651,55 @@ def test_a_pack_without_a_built_index_says_nothing_about_knowledge(tmp_path: Pat
     pack = context.build(box, "t-next", ("a.py",))
     assert "knowledge:" not in "\n".join(pack.lines)
     assert pack.json()["knowledge"] is None
+
+
+def _snapshot(root: Path) -> dict[str, tuple[int, int]]:
+    """Every file under a tree, by size and modification time: what a dry run must not move."""
+    return {
+        str(path.relative_to(root)): (path.stat().st_size, path.stat().st_mtime_ns)
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_a_draft_is_built_against_the_code_and_nothing_is_written(tmp_path: Path) -> None:
+    """The architect's dry run: gaps and warnings of the draft; the box and project unmoved."""
+    box = make_box(tmp_path)
+    knowledge.build(box)
+    draft = tmp_path / "desk" / "knowledge.toml"
+    write(draft.parent, {"knowledge.toml": MODEL})
+    before_box, before_project = _snapshot(box.root), _snapshot(box.project)
+    official = knowledge.read(box)
+    drafted = knowledge.draft(box, draft)
+    assert _snapshot(box.root) == before_box and _snapshot(box.project) == before_project
+    assert official is not None and official.declared is None
+    assert drafted.declared is not None and drafted.project == "probe"
+    assert any(
+        claim.relation == "implements" and claim.evidence == "intent" for claim in drafted.claims
+    )
+    assert knowledge.read(box) == official
+
+
+def test_a_broken_draft_is_refused_in_the_same_words_as_a_declaration(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    draft = tmp_path / "desk" / "knowledge.toml"
+    write(draft.parent, {"knowledge.toml": MODEL + "\n[[edge]]\n"})
+    with pytest.raises(boxes.HarnessError, match="unknown key"):
+        knowledge.draft(box, draft)
+    with pytest.raises(boxes.HarnessError, match="no draft"):
+        knowledge.draft(box, tmp_path / "missing.toml")
+
+
+def test_know_build_draft_says_nothing_was_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    box = make_box(tmp_path)
+    draft = tmp_path / "desk" / "knowledge.toml"
+    write(draft.parent, {"knowledge.toml": MODEL})
+    root = box.root.parent
+    knowledge.build(box)  # a box that has built once; its archive index (a cache) exists
+    before = _snapshot(box.root)
+    assert main(["--castra", str(root), "know", "build", box.name, "--draft", str(draft)]) == 0
+    out = capsys.readouterr().out
+    assert "nothing written" in out and "gaps" in out
+    assert _snapshot(box.root) == before

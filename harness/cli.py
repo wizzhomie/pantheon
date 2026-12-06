@@ -348,6 +348,13 @@ def _parser() -> argparse.ArgumentParser:
     know_build = know_commands.add_parser("build", help="read the sources and write the answer")
     know_build.add_argument("name", nargs="?", default=None, help=NAME_HELP)
     know_build.add_argument("--json", action="store_true", help="the built answer as JSON")
+    know_build.add_argument(
+        "--draft",
+        type=Path,
+        default=None,
+        help="build with this file as the declared model and write nothing: a dry run of a "
+        "draft against the code as it is (gaps, warnings); the box's build stays as it was",
+    )
     know_build.set_defaults(handler=_know_build)
     know_status = know_commands.add_parser("status", help="what is known, and what is missing")
     know_status.add_argument("name", nargs="?", default=None, help=NAME_HELP)
@@ -1456,6 +1463,18 @@ def _declared_reviewer(box: boxes.Box) -> contour.Reviewer | None:
 
 def _know_build(args: argparse.Namespace, root: Path) -> int:
     box = boxes.find_box(root, args.name, Path.cwd())
+    if args.draft is not None:
+        drafted = knowledge.draft(box, args.draft.resolve())
+        if args.json:
+            print(json.dumps(drafted.json(), indent=2, ensure_ascii=False))
+            return EXIT_OK
+        print("\n".join(knowledge.render_status(drafted, box.project)))
+        for warning in drafted.warnings[3:]:
+            print(f"not read: {warning}")
+        for gap in drafted.gaps[5:]:
+            print(f"  {gap.kind}: {gap.subject} — {gap.detail}")
+        print(f"draft {args.draft}: nothing written; the box's build is unchanged")
+        return EXIT_OK
     index, record = knowledge.build(box)
     if args.json:
         print(json.dumps(index.json(), indent=2, ensure_ascii=False))

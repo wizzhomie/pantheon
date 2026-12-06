@@ -53,7 +53,17 @@ MAKES_BOX = ("new",)
 # box's own side resolves.
 PROSE = ("--text", "--note", "--why", "--reason", "--brief", "--paths", "--upstream")
 # Values the harness opens as files: they may be named roughly, and are resolved in the box.
-OPENED = ("--file", "--patch", "--contract", "--diff", "--from", "--out", "--model", "--fix")
+OPENED = (
+    "--file",
+    "--patch",
+    "--contract",
+    "--diff",
+    "--from",
+    "--out",
+    "--model",
+    "--fix",
+    "--draft",
+)
 ACCEPTANCE = ("accept", "approve")
 ACCEPTANCE_FLAGS = ("--accept", "--approve")
 SPENDING = ("role", "run", "dispatch", "step", "advance", "resume")
