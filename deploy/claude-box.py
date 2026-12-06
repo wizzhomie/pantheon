@@ -57,7 +57,10 @@ WHERE = """## Where things are in this box
   the frame. The owner's secrets in it are closed to you.
 - `/opt/data/claude/work/{role}` — your desk inside the box, writable: a contract, a patch or a
   note you want the box to act on goes here, because the door only takes files inside the box.
-- Your home is `{home}`: your `handoff.md` and your notes live there.
+- Your home is `{home}`: your `handoff.md` and your notes live there. If it has no
+  `handoff.md` yet, read `predecessor/` there first: what the DeepSeek agent in this role left
+  (its handoff, notes, memory). Take what still holds, say what you could not confirm, then
+  write your own `handoff.md`.
 
 ## The door: how you make the box run something
 
