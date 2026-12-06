@@ -9,6 +9,11 @@ remote-control` for one role: the owner talks to it from the Claude app.
     deploy/claude-box.py render <box-dir>     write the role files and the compose file; print paths
     deploy/claude-box.py up <box-dir>         render, then start the two containers (sudo docker)
     deploy/claude-box.py down <box-dir>       stop them; the Hermes container is not touched
+    deploy/claude-box.py pin <box-dir>        note each running role's chat, so a restart rejoins it
+
+A role's chat is pinned in ``<box>/claude/<role>.session``: with it the container rejoins that
+chat on every start (``--session-id``; the settings travel with it, checked on 2.1.337), without
+it a start opens a new chat. Delete the file and run ``up`` to give a role a fresh chat.
 
 What a role container has:
 - uid of the agent user (not the owner's): the owner's 600 files, `.env` among them, stay closed;
@@ -22,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import pwd
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -107,12 +113,17 @@ def render(path: Path, out: Path) -> dict[str, Path]:
         (out / f"{role}.json").write_text(
             json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
+        pinned = out / f"{role}.session"
+        if pinned.is_file() and pinned.read_text(encoding="utf-8").strip():
+            opening = f'"--session-id", "{pinned.read_text(encoding="utf-8").strip()}"'
+        else:
+            opening = f'"--name", "{NAMES[role]}", "--spawn", "session"'
         services.append(
             f"""  {role}:
     image: "{_image(box)}"
     user: "{agent.pw_uid}:{agent.pw_gid}"
     entrypoint: ["/opt/claude/bin/claude.exe"]
-    command: ["remote-control", "--name", "{NAMES[role]}", "--spawn", "session",
+    command: ["remote-control", {opening},
               "--settings", "{shared}/{role}.json"]
     working_dir: "{home}"
     environment:
@@ -170,13 +181,26 @@ def _run(*command: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[0] not in {"render", "up", "down"}:
+    if len(argv) != 2 or argv[0] not in {"render", "up", "down", "pin"}:
         print(__doc__)
         return 2
     action, path = argv[0], Path(argv[1]).resolve()
     box = _box(path)
     staged = path / "claude"
     compose = staged / "claude.compose.yaml"
+    if action == "pin":
+        for role in ROLES:
+            logs = subprocess.run(
+                ["sudo", "-n", "docker", "logs", f"pantheon-{box.name}-claude-{role}-1"],
+                capture_output=True, text=True, check=False,
+            )
+            found = re.findall(r"session_[A-Za-z0-9]+", logs.stdout + logs.stderr)
+            if not found:
+                print(f"{role}: no chat in the logs, not pinned")
+                continue
+            (staged / f"{role}.session").write_text(found[-1] + "\n", encoding="utf-8")
+            print(f"{role}: pinned to {found[-1]}")
+        return 0
     if action == "down":
         _run("sudo", "-n", "docker", "compose", "-f", str(compose), "down")
         return 0
