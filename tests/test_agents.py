@@ -1,0 +1,210 @@
+"""The persistent agents' adapter, against a stand-in for ``claude`` that records how it was run."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import stat
+from pathlib import Path
+
+import pytest
+
+from harness import agents
+from harness import box as boxes
+
+FAKE = '''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+record = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "calls.jsonl")
+with open(record, "a") as out:
+    out.write(json.dumps({"argv": args, "env": sorted(os.environ)}) + "\\n")
+def emit(obj):
+    print(json.dumps(obj), flush=True)
+if "--resume" in args and args[args.index("--resume") + 1] != "sess-1":
+    emit({"type": "result", "subtype": "error", "is_error": True,
+          "result": "No conversation found with session ID", "session_id": ""})
+    sys.exit(1)
+emit({"type": "system", "subtype": "init", "session_id": "sess-1"})
+for piece in ("Hel", "lo"):
+    emit({"type": "stream_event", "event": {"type": "content_block_delta",
+          "delta": {"type": "text_delta", "text": piece}}})
+emit({"type": "result", "subtype": "success", "is_error": False, "result": "Hello",
+      "session_id": "sess-1", "total_cost_usd": 0.0123,
+      "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100}})
+'''
+
+
+@pytest.fixture
+def fake(tmp_path: Path) -> Path:
+    path = tmp_path / "claude"
+    path.write_text(FAKE, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+def spec(tmp_path: Path, **over: object) -> agents.AgentSpec:
+    fields: dict[str, object] = {
+        "role": "orchestrator",
+        "adapter": "claude",
+        "auth": "subscription",
+        "home": tmp_path / "home",
+    }
+    fields.update(over)
+    return agents.AgentSpec(**fields)  # type: ignore[arg-type]
+
+
+def environ(tmp_path: Path, **extra: str) -> dict[str, str]:
+    config = tmp_path / "config"
+    config.mkdir(exist_ok=True)
+    base = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(config)}
+    return {**base, **extra}
+
+
+def calls(tmp_path: Path) -> list[dict[str, object]]:
+    lines = (tmp_path / "config" / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def test_the_answer_streams_and_the_session_is_kept(tmp_path: Path, fake: Path) -> None:
+    pieces: list[str] = []
+    turn = agents.ask(
+        spec(tmp_path), "hi", environ=environ(tmp_path), claude=str(fake), on_text=pieces.append
+    )
+    assert pieces == ["Hel", "lo"]
+    assert turn.text == "Hello" and turn.session_id == "sess-1"
+    assert turn.tokens == {"input": 10, "output": 5, "cache_read": 100}
+    assert agents.read_session(tmp_path / "home") == "sess-1"
+
+
+def test_a_subscription_turn_has_tokens_and_no_price(tmp_path: Path, fake: Path) -> None:
+    turn = agents.ask(spec(tmp_path), "hi", environ=environ(tmp_path), claude=str(fake))
+    bill = turn.bill()
+    assert bill["money_usd"] is None and bill["note"] == "no price: subscription"
+    assert bill["route"] == "subscription" and bill["tokens"]
+
+
+def test_the_second_message_resumes_the_session(tmp_path: Path, fake: Path) -> None:
+    env = environ(tmp_path)
+    agents.ask(spec(tmp_path), "one", environ=env, claude=str(fake))
+    agents.ask(spec(tmp_path), "two", environ=env, claude=str(fake))
+    first, second = calls(tmp_path)
+    assert "--resume" not in first["argv"]  # type: ignore[operator]
+    argv = second["argv"]
+    assert isinstance(argv, list) and argv[argv.index("--resume") + 1] == "sess-1"
+
+
+def test_bare_is_never_used_and_the_stream_flags_are_there(tmp_path: Path, fake: Path) -> None:
+    agents.ask(spec(tmp_path), "hi", environ=environ(tmp_path), claude=str(fake))
+    argv = calls(tmp_path)[0]["argv"]
+    assert isinstance(argv, list) and "--bare" not in argv
+    assert {"stream-json", "--verbose", "--include-partial-messages"} <= set(argv)
+    assert argv[argv.index("--permission-prompts") + 1] == "none"
+
+
+@pytest.mark.parametrize("name", agents.OUTRANKING)
+def test_a_subscription_agent_refuses_to_run_next_to_a_key(
+    tmp_path: Path, fake: Path, name: str
+) -> None:
+    env = environ(tmp_path, **{name: "secret-value-123"})
+    with pytest.raises(agents.AgentError) as error:
+        agents.ask(spec(tmp_path), "hi", environ=env, claude=str(fake))
+    assert name in str(error.value) and "secret-value-123" not in str(error.value)
+    assert not (tmp_path / "config" / "calls.jsonl").exists()
+
+
+def test_an_api_agent_needs_its_key_and_passes_it_on_purpose(tmp_path: Path, fake: Path) -> None:
+    api = spec(tmp_path, auth="api")
+    with pytest.raises(agents.AgentError, match="ANTHROPIC_API_KEY is not set"):
+        agents.ask(api, "hi", environ=environ(tmp_path), claude=str(fake))
+    turn = agents.ask(
+        api, "hi", environ=environ(tmp_path, ANTHROPIC_API_KEY="k"), claude=str(fake)
+    )
+    assert "ANTHROPIC_API_KEY" in calls(tmp_path)[0]["env"]  # type: ignore[operator]
+    assert turn.bill()["money_usd"] == 0.0123
+
+
+def test_the_child_does_not_inherit_the_callers_secrets(tmp_path: Path, fake: Path) -> None:
+    env = environ(tmp_path, DEEPSEEK_API_KEY="d", PANTHEON_MODEL_KEY="m", AWS_SECRET="a")
+    agents.ask(spec(tmp_path), "hi", environ=env, claude=str(fake))
+    names = calls(tmp_path)[0]["env"]
+    assert isinstance(names, list)
+    seen = set(names)
+    assert not seen & {"DEEPSEEK_API_KEY", "PANTHEON_MODEL_KEY", "AWS_SECRET"}
+    assert {"PATH", "HOME", "CLAUDE_CONFIG_DIR"} <= seen
+
+
+def test_a_lost_session_is_an_error_and_not_a_new_conversation(
+    tmp_path: Path, fake: Path
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / agents.SESSION_FILE).write_text('{"session_id": "gone"}', encoding="utf-8")
+    with pytest.raises(agents.AgentError, match="No conversation found"):
+        agents.ask(spec(tmp_path), "hi", environ=environ(tmp_path), claude=str(fake))
+    assert agents.read_session(home) == "gone"
+
+
+def test_reset_is_the_only_way_to_a_fresh_conversation(tmp_path: Path, fake: Path) -> None:
+    env = environ(tmp_path)
+    agents.ask(spec(tmp_path), "one", environ=env, claude=str(fake))
+    agents.reset(spec(tmp_path))
+    agents.ask(spec(tmp_path), "two", environ=env, claude=str(fake))
+    assert "--resume" not in calls(tmp_path)[1]["argv"]  # type: ignore[operator]
+
+
+def test_a_second_message_waits_its_turn_instead_of_writing_one_transcript_twice(
+    tmp_path: Path, fake: Path
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    with (home / agents.LOCK_FILE).open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(agents.AgentBusy):
+            agents.ask(spec(tmp_path), "hi", environ=environ(tmp_path), claude=str(fake))
+
+
+def test_tools_and_the_other_user_travel_in_the_command(tmp_path: Path) -> None:
+    custom = spec(
+        tmp_path,
+        run_as="pantheon-agent",
+        model="opus",
+        allowed_tools=("Read", "Bash(ssh *)"),
+        disallowed_tools=("Edit", "Write"),
+    )
+    command = agents.argv(custom, "hi", "sess-9")
+    assert command[:5] == ["sudo", "-n", "-u", "pantheon-agent", "--"]
+    assert command[command.index("--allowedTools") + 1 :][:2] == ["Read", "Bash(ssh *)"]
+    assert "Edit" in command and command[command.index("--model") + 1] == "opus"
+    assert command[command.index("--resume") + 1] == "sess-9"
+
+
+def test_an_absent_file_gives_no_agents_and_a_bad_one_is_named(tmp_path: Path) -> None:
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    assert agents.read_specs(box) == {}
+    target = box.root / agents.AGENTS_FILE
+    target.write_text(
+        'schema_version = 1\n[agent.orchestrator]\nadapter = "claude"\nauth = "subscription"\n'
+        'home = "/srv/agents/orchestrator"\nallowed_tools = ["Read"]\n',
+        encoding="utf-8",
+    )
+    found = agents.read_specs(box)["orchestrator"]
+    assert found.adapter == "claude" and found.home == Path("/srv/agents/orchestrator")
+    assert found.allowed_tools == ("Read",)
+    target.write_text(
+        'schema_version = 1\n[agent.orchestrator]\nadapter = "claude"\ncolour = "red"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(agents.AgentError, match="unknown keys"):
+        agents.read_specs(box)
+    target.write_text(
+        'schema_version = 1\n[agent.orchestrator]\nadapter = "gpt"\n', encoding="utf-8"
+    )
+    with pytest.raises(agents.AgentError, match="adapter must be one of"):
+        agents.read_specs(box)
+
+
+def _project(tmp_path: Path) -> Path:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "a.py").write_text("VALUE = 1\n", encoding="utf-8")
+    return project

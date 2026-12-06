@@ -2879,7 +2879,7 @@ a role may do — the brief, the report format and the fence are the same ones t
 
 ## ADR-096. The box's persistent agents are adapters: Claude on a subscription, as its own OS user
 
-**Proposed 2026-12-06.** Awaiting the owner's acceptance. The owner's aim: Pantheon is a box that
+**Accepted 2026-12-06** at the owner's word ("давай", after reading it). The owner's aim: Pantheon is a box that
 works with whichever model the person has — Claude, Codex, DeepSeek — on a subscription or on an
 API key, and a person installs it, picks a model and connects it as simply as possible. Hermes is a
 means, not the aim: if it needs props, it can be replaced by scripts and hooks made universal.

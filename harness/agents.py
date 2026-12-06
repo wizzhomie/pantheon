@@ -1,0 +1,346 @@
+"""The box's persistent agents as adapters: one call, whoever answers.
+
+ADR-096. The orchestrator and the architect are not roles with an empty start (``roles.py``);
+they are conversations that go on. What a conversation needs from a model is small: say a
+message into a named session and get an answer and a bill. This module is that, for the
+``claude`` adapter: the unmodified ``claude -p`` run on the owner's subscription.
+
+Three things it will not do, because each one costs money or safety without a word:
+
+* **It will not bill the API by accident.** In ``-p`` mode an ``ANTHROPIC_API_KEY`` in the
+  environment *outranks* the subscription login. A subscription agent therefore refuses to run
+  when one is there, and the child gets a short list of variables, not the caller's whole
+  environment: a key the service happens to hold never reaches it.
+* **It will not start a second conversation to cover a lost first one.** The session id is kept
+  in the agent's home; if it cannot be resumed the call fails and says so. A fresh start is the
+  owner's act (``reset``), because a new session has forgotten everything and should not look
+  like the old one.
+* **It will not talk into one session twice at once.** Two runs on one session write one
+  transcript; a lock in the home makes the second wait its turn, visibly (``AgentBusy``).
+
+Where the answer's numbers are read from a stream the page does not describe in full (the names
+of the token counters), they are read defensively and the bill says what it could not read.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import subprocess
+import tomllib
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import box as boxes
+
+AGENTS_FILE = Path("persona") / "agents.toml"
+SESSION_FILE = "session.json"
+LOCK_FILE = ".turn.lock"
+ADAPTERS = frozenset({"hermes", "claude"})
+AUTHS = frozenset({"subscription", "api"})
+SPEC_KEYS = frozenset(
+    {"adapter", "auth", "home", "run_as", "model", "allowed_tools", "disallowed_tools"}
+)
+TIMEOUT_SECONDS = 1800.0
+
+OUTRANKING = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+)
+"""Variables that move Claude Code off the subscription: a key, a token, or a cloud provider."""
+PASSED = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "TMPDIR",
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "SSL_CERT_FILE",
+)
+"""What the child sees. Everything else, the box's model keys included, stays with the caller."""
+
+
+class AgentError(boxes.HarnessError):
+    """The agent could not answer, and the reason is the message."""
+
+
+class AgentBusy(AgentError):
+    """Another turn is still running in this session."""
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSpec:
+    """What a box declares for one role in ``persona/agents.toml``."""
+
+    role: str
+    adapter: str
+    auth: str = "subscription"
+    home: Path | None = None
+    run_as: str | None = None
+    model: str | None = None
+    allowed_tools: tuple[str, ...] = ()
+    disallowed_tools: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Turn:
+    """One answer: the text, the session it belongs to, and what it cost in tokens and money."""
+
+    text: str
+    session_id: str
+    tokens: dict[str, int] = field(default_factory=dict)
+    estimate_usd: float | None = None
+    route: str = "subscription"
+
+    def bill(self) -> dict[str, object]:
+        """Tokens always; money only where the route has a price. A subscription has none."""
+        priced = self.route == "api" and self.estimate_usd is not None
+        return {
+            "route": self.route,
+            "tokens": dict(self.tokens),
+            "money_usd": self.estimate_usd if priced else None,
+            "note": "" if priced else "no price: subscription",
+        }
+
+
+def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
+    """The roles a box gives to an adapter. No file means none: the box stays as it was."""
+    path = box.root / AGENTS_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise AgentError(f"{AGENTS_FILE} is not valid TOML: {error}") from error
+    if data.get("schema_version") != 1:
+        raise AgentError(f"{AGENTS_FILE}: schema_version must be 1")
+    table = data.get("agent", {})
+    if not isinstance(table, dict):
+        raise AgentError(f"{AGENTS_FILE}: [agent.<role>] tables expected")
+    specs: dict[str, AgentSpec] = {}
+    for role, entry in table.items():
+        if not isinstance(entry, dict):
+            raise AgentError(f"{AGENTS_FILE}: [agent.{role}] must be a table")
+        unknown = sorted(set(entry) - SPEC_KEYS)
+        if unknown:
+            raise AgentError(f"{AGENTS_FILE}: [agent.{role}] has unknown keys: {unknown}")
+        adapter = entry.get("adapter")
+        if adapter not in ADAPTERS:
+            raise AgentError(
+                f"{AGENTS_FILE}: [agent.{role}] adapter must be one of {sorted(ADAPTERS)}"
+            )
+        auth = entry.get("auth", "subscription")
+        if auth not in AUTHS:
+            raise AgentError(
+                f"{AGENTS_FILE}: [agent.{role}] auth must be one of {sorted(AUTHS)}"
+            )
+        home = entry.get("home")
+        specs[role] = AgentSpec(
+            role=role,
+            adapter=adapter,
+            auth=auth,
+            home=Path(home) if isinstance(home, str) else None,
+            run_as=entry.get("run_as") if isinstance(entry.get("run_as"), str) else None,
+            model=entry.get("model") if isinstance(entry.get("model"), str) else None,
+            allowed_tools=tuple(str(item) for item in entry.get("allowed_tools", ())),
+            disallowed_tools=tuple(str(item) for item in entry.get("disallowed_tools", ())),
+        )
+    return specs
+
+
+def guard_environment(spec: AgentSpec, environ: Mapping[str, str]) -> None:
+    """A subscription agent does not run next to a key that would take its place."""
+    if spec.auth != "subscription":
+        if not environ.get("ANTHROPIC_API_KEY"):
+            raise AgentError(f"{spec.role}: auth = \"api\" but ANTHROPIC_API_KEY is not set")
+        return
+    present = [name for name in OUTRANKING if environ.get(name)]
+    if present:
+        raise AgentError(
+            f"{spec.role}: this agent is on the subscription, and {', '.join(present)} is set: "
+            "in `claude -p` it would be used instead and bill the API. Unset it, or declare "
+            "auth = \"api\" for this role on purpose"
+        )
+
+
+def child_environment(spec: AgentSpec, environ: Mapping[str, str]) -> dict[str, str]:
+    """The short list of variables the child gets."""
+    passed = {name: environ[name] for name in PASSED if environ.get(name)}
+    if spec.auth == "api":
+        passed["ANTHROPIC_API_KEY"] = environ["ANTHROPIC_API_KEY"]
+    return passed
+
+
+def home_of(spec: AgentSpec) -> Path:
+    if spec.home is None:
+        raise AgentError(f"{spec.role}: no home declared in {AGENTS_FILE}")
+    return spec.home
+
+
+def read_session(home: Path) -> str | None:
+    try:
+        data = json.loads((home / SESSION_FILE).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    value = data.get("session_id") if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
+def reset(spec: AgentSpec) -> None:
+    """Forget the session: the next message starts a conversation that remembers nothing."""
+    (home_of(spec) / SESSION_FILE).unlink(missing_ok=True)
+
+
+def argv(spec: AgentSpec, text: str, session: str | None, *, claude: str = "claude") -> list[str]:
+    """The one command. ``--bare`` is never here: it skips the subscription login."""
+    command = [
+        claude,
+        "-p",
+        text,
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--permission-prompts",
+        "none",
+    ]
+    if session:
+        command += ["--resume", session]
+    if spec.model:
+        command += ["--model", spec.model]
+    if spec.allowed_tools:
+        command += ["--allowedTools", *spec.allowed_tools]
+    if spec.disallowed_tools:
+        command += ["--disallowedTools", *spec.disallowed_tools]
+    if spec.run_as:
+        command = ["sudo", "-n", "-u", spec.run_as, "--", *command]
+    return command
+
+
+def _tokens(usage: object) -> dict[str, int]:
+    """The counters, by the names the API uses; anything else is left out, not guessed."""
+    if not isinstance(usage, dict):
+        return {}
+    names = {
+        "input_tokens": "input",
+        "output_tokens": "output",
+        "cache_read_input_tokens": "cache_read",
+        "cache_creation_input_tokens": "cache_write",
+    }
+    return {
+        short: int(usage[long])
+        for long, short in names.items()
+        if isinstance(usage.get(long), (int, float))
+    }
+
+
+def ask(
+    spec: AgentSpec,
+    text: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+    claude: str = "claude",
+    on_text: Callable[[str], None] | None = None,
+    timeout: float = TIMEOUT_SECONDS,
+) -> Turn:
+    """Say ``text`` to the agent in its own session and return the answer.
+
+    ``on_text`` is called with each piece of the answer as it arrives, so a window can draw it.
+    """
+    if spec.adapter != "claude":
+        raise AgentError(f"{spec.role}: adapter {spec.adapter!r} is not run by this module")
+    source = os.environ if environ is None else environ
+    guard_environment(spec, source)
+    home = home_of(spec)
+    home.mkdir(parents=True, exist_ok=True)
+    with (home / LOCK_FILE).open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise AgentBusy(
+                f"{spec.role}: another message is still being answered in this session"
+            ) from error
+        session = read_session(home)
+        command = argv(spec, text, session, claude=claude)
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=home,
+                env=child_environment(spec, source),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        except OSError as error:
+            raise AgentError(f"{spec.role}: cannot start `{claude}`: {error}") from error
+        result: dict[str, object] | None = None
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                event = _event(line)
+                if event is None:
+                    continue
+                piece = _delta(event)
+                if piece and on_text is not None:
+                    on_text(piece)
+                if event.get("type") == "result":
+                    result = event
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            process.kill()
+            raise AgentError(f"{spec.role}: no answer in {timeout:.0f} seconds") from error
+        stderr = process.stderr.read() if process.stderr else ""
+    if result is None:
+        tail = (stderr or "no output").strip().splitlines()[-1:] or ["no output"]
+        raise AgentError(f"{spec.role}: `claude` returned no result: {tail[0][:300]}")
+    if result.get("is_error") or process.returncode not in (0, None):
+        message = str(result.get("result") or stderr or "unknown error").strip()
+        raise AgentError(f"{spec.role}: {message[:400]}")
+    identifier = result.get("session_id")
+    if not isinstance(identifier, str) or not identifier:
+        raise AgentError(f"{spec.role}: the answer carries no session id, so it cannot continue")
+    (home / SESSION_FILE).write_text(
+        json.dumps({"session_id": identifier}) + "\n", encoding="utf-8"
+    )
+    cost = result.get("total_cost_usd")
+    return Turn(
+        text=str(result.get("result") or ""),
+        session_id=identifier,
+        tokens=_tokens(result.get("usage")),
+        estimate_usd=float(cost) if isinstance(cost, (int, float)) else None,
+        route=spec.auth,
+    )
+
+
+def _event(line: str) -> dict[str, object] | None:
+    line = line.strip()
+    if not line:
+        return None
+    try:
+        data = json.loads(line)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _delta(event: dict[str, object]) -> str:
+    """The piece of text a streaming event carries, or nothing."""
+    if event.get("type") != "stream_event":
+        return ""
+    inner = event.get("event")
+    delta = inner.get("delta") if isinstance(inner, dict) else None
+    if isinstance(delta, dict) and delta.get("type") == "text_delta":
+        return str(delta.get("text") or "")
+    return ""
