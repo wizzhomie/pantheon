@@ -4,6 +4,7 @@
 #   deploy/agent-user.sh check            read-only: what is there, what is missing
 #   deploy/agent-user.sh create           create the user, its homes and the one sudo rule
 #   deploy/agent-user.sh probe            two `claude -p` calls as the agent, and the leak checks
+#   deploy/agent-user.sh trim             five one-word calls: what each switch takes off the fixed cost
 #
 # `check` and `probe` change nothing except the agent's own session files. `create` needs sudo
 # and prints every command before it runs it. `create` and `probe` run as the owner with the
@@ -158,10 +159,51 @@ PY
   note "(the agent is given READ access to the project later, by an ACL: not part of this probe)"
 }
 
+trim() {
+  say "== trim: what each switch takes off the fixed part of a call (one fresh call each, a few tokens of talk)"
+  say "   Each row adds one switch to the rows above it. A switch the installed claude does not know"
+  say "   is reported as rejected, not skipped silently."
+  local base=(-p 'Reply with exactly the word: pong' --output-format stream-json --verbose --permission-prompts none --no-session-persistence)
+  local names=() runs=()
+  names+=("baseline");                 runs+=("")
+  names+=("+ no MCP servers");         runs+=("--strict-mcp-config --mcp-config {\"mcpServers\":{}}")
+  names+=("+ no slash commands/skills"); runs+=("--strict-mcp-config --mcp-config {\"mcpServers\":{}} --disable-slash-commands")
+  names+=("+ four tools only");        runs+=("--strict-mcp-config --mcp-config {\"mcpServers\":{}} --disable-slash-commands --tools Bash,Read,Grep,Glob")
+  names+=("+ own system prompt (measure only)"); runs+=("--strict-mcp-config --mcp-config {\"mcpServers\":{}} --disable-slash-commands --tools Bash,Read,Grep,Glob --system-prompt You_are_a_terse_assistant.")
+  local i out err
+  for i in "${!names[@]}"; do
+    out="$(mktemp)"; err="$(mktemp)"
+    # shellcheck disable=SC2086  # the switches are words on purpose: no spaces inside any value
+    agent_claude orchestrator "${base[@]}" ${runs[$i]} >"$out" 2>"$err" || true
+    python3 - "${names[$i]}" "$out" "$err" <<'PY'
+import json, sys
+name, out, err = sys.argv[1:4]
+events = []
+for line in open(out):
+    try: events.append(json.loads(line))
+    except ValueError: pass
+result = next((e for e in events if e.get("type") == "result"), None)
+if result is None or result.get("is_error"):
+    reason = (open(err).read().strip().splitlines() or ["no output"])[-1][:160]
+    if result is not None: reason = str(result.get("result"))[:160]
+    print(f"      {name:38s} REJECTED/FAILED: {reason}"); sys.exit()
+init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
+u = result.get("usage") or {}
+total = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+counts = " ".join(f"{k[:5]}={len(init.get(k) or [])}" for k in ("tools", "skills", "plugins", "slash_commands", "mcp_servers"))
+print(f"      {name:38s} total_in={total:6d} (new={u.get('cache_creation_input_tokens')}, cached={u.get('cache_read_input_tokens')})  {counts}  key={init.get('apiKeySource')}")
+PY
+    rm -f "$out" "$err"
+  done
+  note "total_in = input + cache write + cache read: everything the model was sent for one trivial call."
+  note "A row that still shows the same skill/plugin counts means that switch did not remove them."
+}
+
 case "${1:-check}" in
   check) check ;;
   create) create ;;
   probe) probe ;;
-  *) say "usage: $0 check|create|probe"; exit 2 ;;
+  trim) trim ;;
+  *) say "usage: $0 check|create|probe|trim"; exit 2 ;;
 esac
 exit "$FAILED"
