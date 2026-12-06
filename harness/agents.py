@@ -79,8 +79,9 @@ gave them to the default profile only."""
 HANDOFF = "handoff.md"
 LIVING = """## How you live here
 
-You run as `claude -p` on the owner's subscription, one turn per message, in one session that
-goes on. Your working directory is your home; the project and the owner's files are outside it.
+You run as Claude Code on the owner's subscription, in one session that goes on, as your own
+operating-system user. Your home is your own directory; the project and the owner's files are
+outside it.
 
 - **Your memory is files, not this conversation.** At the start of a conversation, and after the
   context was compacted, read `handoff.md` in your home first, if it is there. When the

@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""The box's Claude agents, in the box (ADR-096, as the owner meant it): one container per role.
+
+Next to the box's Hermes container, never instead of it: the same project read-only, the same
+records, the same harness, under their own compose project, so `pantheon up` (which writes the
+box's own compose file) neither sees nor rewrites them. Each container runs `claude
+remote-control` for one role: the owner talks to it from the Claude app.
+
+    deploy/claude-box.py render <box-dir>     write the role files and the compose file; print paths
+    deploy/claude-box.py up <box-dir>         render, then start the two containers (sudo docker)
+    deploy/claude-box.py down <box-dir>       stop them; the Hermes container is not touched
+
+What a role container has:
+- uid of the agent user (not the owner's): the owner's 600 files, `.env` among them, stay closed;
+- the agent user's home, for its own subscription login and its role folder;
+- the claude binary of the host, read-only; the role's settings (instructions at session start,
+  the architect's lock before every tool call), read-only and owned by root.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pwd
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from harness import agents  # noqa: E402
+from harness import box as boxes  # noqa: E402
+
+AGENT = os.environ.get("PANTHEON_AGENT_USER", "pantheon-agent")
+CLAUDE_DIR = Path("/usr/lib/node_modules/@anthropic-ai/claude-code")
+SHARED = Path("/usr/local/lib/pantheon")
+"""Root-owned: the agents read these and cannot change them."""
+NAMES = {"orchestrator": "Август · оркестратор", "architect": "Аврелий · архитектор"}
+PYTHON = "/opt/hermes/.venv/bin/python3"
+"""The image's python: the lock is a python script."""
+
+WHERE = """## Where things are in this box
+
+- `/work/project` — the project, read-only. Its secrets (`.env`) are closed to you; work that
+  needs them is run by the box on the host, not by you.
+- `/work/tabularium` — verdicts, `/work/desk` — the desk, `/work/harness`, `/work/docs`,
+  `/work/trajan` — Pantheon itself and its decisions. All read-only.
+- Your home is `{home}`: your `handoff.md` and your notes live there, and only there can you write.
+"""
+
+
+def _box(path: Path) -> boxes.Box:
+    return boxes.read_box(path / "castrum.toml")
+
+
+def _home(box: boxes.Box, role: str) -> Path:
+    return Path(f"/home/{AGENT}/agents/{box.name}/{role}")
+
+
+def _image(box: boxes.Box) -> str:
+    compose = (box.root / "compose.yaml").read_text(encoding="utf-8")
+    for line in compose.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("image:"):
+            return stripped.split(":", 1)[1].strip().strip('"')
+    raise SystemExit(f"no image in {box.root / 'compose.yaml'}")
+
+
+def render(path: Path, out: Path) -> dict[str, Path]:
+    """Write each role's instructions, settings and the compose file into ``out``."""
+    box = _box(path)
+    out.mkdir(parents=True, exist_ok=True)
+    agent = pwd.getpwnam(AGENT)
+    services: list[str] = []
+    for role in ("orchestrator", "architect"):
+        home = _home(box, role)
+        text = agents.instructions(box.root, role).text + "\n" + WHERE.format(home=home)
+        (out / f"{role}.md").write_text(text, encoding="utf-8")
+        shared = SHARED / box.name
+        hooks: dict[str, object] = {
+            "SessionStart": [{"hooks": [{"type": "command", "command": f"cat {shared}/{role}.md"}]}]
+        }
+        if role == "architect":
+            guard = f"{PYTHON} {SHARED}/guard.py --claude --allow-shell --home {home}"
+            hooks["PreToolUse"] = [{"matcher": "*", "hooks": [{"type": "command", "command": guard}]}]
+        settings = {"permissions": {"allow": list(agents.ACT_TOOLS)}, "hooks": hooks}
+        (out / f"{role}.json").write_text(
+            json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        services.append(
+            f"""  {role}:
+    image: "{_image(box)}"
+    user: "{agent.pw_uid}:{agent.pw_gid}"
+    entrypoint: ["/opt/claude/bin/claude.exe"]
+    command: ["remote-control", "--name", "{NAMES[role]}", "--spawn", "session",
+              "--settings", "{shared}/{role}.json"]
+    working_dir: "{home}"
+    environment:
+      - HOME=/home/{AGENT}
+    stdin_open: true
+    volumes:
+      - "/home/{AGENT}:/home/{AGENT}"
+      - "{CLAUDE_DIR}:/opt/claude:ro"
+      - "{SHARED}:{SHARED}:ro"
+      - "{box.project}:/work/project:ro"
+      - "{box.root / 'tabularium'}:/work/tabularium:ro"
+      - "{box.root / 'desk'}:/work/desk:ro"
+      - "{REPO_LIVE / 'harness'}:/work/harness:ro"
+      - "{REPO_LIVE / 'docs'}:/work/docs:ro"
+      - "{REPO_LIVE / 'trajan'}:/work/trajan:ro"
+    mem_limit: 2g
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 256
+    restart: unless-stopped
+"""
+        )
+    compose = (
+        "# Written by deploy/claude-box.py (ADR-096): the box's Claude agents, next to its Hermes.\n"
+        f'name: "pantheon-{box.name}-claude"\n\nservices:\n' + "\n".join(services)
+    )
+    (out / "claude.compose.yaml").write_text(compose, encoding="utf-8")
+    return {"compose": out / "claude.compose.yaml", "dir": out}
+
+
+REPO_LIVE = Path(os.environ.get("PANTHEON_LIVE_REPO", "/home/ubuntu/pantheon"))
+"""The checkout the box's Hermes mounts: the Claude agents read the same harness and docs."""
+
+
+def _run(*command: str) -> None:
+    print("+", " ".join(command))
+    subprocess.run(command, check=True)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or argv[0] not in {"render", "up", "down"}:
+        print(__doc__)
+        return 2
+    action, path = argv[0], Path(argv[1]).resolve()
+    box = _box(path)
+    staged = path / "claude"
+    compose = staged / "claude.compose.yaml"
+    if action == "down":
+        _run("sudo", "-n", "docker", "compose", "-f", str(compose), "down")
+        return 0
+    render(path, staged)
+    print(f"rendered into {staged}")
+    if action == "up":
+        target = SHARED / box.name
+        _run("sudo", "-n", "install", "-d", "-m", "0755", "-o", "root", "-g", "root", str(target))
+        for role in ("orchestrator", "architect"):
+            for suffix in (".md", ".json"):
+                source = staged / f"{role}{suffix}"
+                _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
+                     str(source), str(target / source.name))
+        _run("sudo", "-n", "docker", "compose", "-f", str(compose), "up", "-d")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
