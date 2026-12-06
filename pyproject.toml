@@ -28,3 +28,9 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 python_version = "3.11"
 strict = true
 files = ["harness", "tests"]
+
+# The dsh bridge is a personal surface kept outside the public repository (connectors/README.md).
+# A checkout without it must still type-check; where it is present it is checked as usual.
+[[tool.mypy.overrides]]
+module = ["connectors.dsh_hermes", "connectors.dsh_hermes.*"]
+ignore_missing_imports = true
