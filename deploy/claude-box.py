@@ -75,6 +75,8 @@ WHERE = """## Where things are in this box
   `/work/trajan` — Pantheon itself and its decisions. All read-only.
 - `/opt/data` — the box itself, read-only: tasks (`mandata`), records (`acta`, `archivum`),
   the frame. The owner's secrets in it are closed to you.
+- `/opt/data/claude/facts/ARCHITECTURE-FACTS.md` — the latest architecture snapshot (the door's
+  `arch` writes it in a closed part of the box; a copy lands here each time it changes).
 - `/opt/data/claude/work/{role}` — your desk inside the box, writable: a contract, a patch or a
   note you want the box to act on goes here, because the door only takes files inside the box.
 - Your home is `{home}`: your `handoff.md` and your notes live there. If it has no
@@ -245,6 +247,40 @@ REPO_LIVE = Path(os.environ.get("PANTHEON_LIVE_REPO", "/home/ubuntu/pantheon"))
 """The checkout the box's Hermes mounts: the Claude agents read the same harness and docs."""
 
 
+FACTS_UNIT = """[Unit]
+Description=Pantheon {box}: copy the architecture snapshot where the Claude architect can read it
+
+[Path]
+PathChanged={source}
+
+[Install]
+WantedBy=multi-user.target
+"""
+FACTS_SERVICE = """[Unit]
+Description=Pantheon {box}: copy the architecture snapshot where the Claude architect can read it
+
+[Service]
+Type=oneshot
+User={owner}
+ExecStart=/usr/bin/install -D -m 0644 {source} {target}
+"""
+
+
+def _facts_units(box: boxes.Box, out: Path) -> str:
+    """`pantheon arch` writes the snapshot into the Hermes architect's home, inside the box's
+    closed part; a path unit copies that one file to /opt/data/claude/facts/, which the Claude
+    containers see read-only. Nothing else of the closed part is opened."""
+    source = box.root / "cella" / "profiles" / "aurelius" / "ARCHITECTURE-FACTS.md"
+    target = box.root / "claude" / "facts" / "ARCHITECTURE-FACTS.md"
+    name = f"pantheon-{box.name}-facts"
+    owner = pwd.getpwuid(box.root.stat().st_uid).pw_name
+    (out / f"{name}.path").write_text(FACTS_UNIT.format(box=box.name, source=source))
+    (out / f"{name}.service").write_text(
+        FACTS_SERVICE.format(box=box.name, owner=owner, source=source, target=target)
+    )
+    return name
+
+
 def _run(*command: str) -> None:
     print("+", " ".join(command))
     subprocess.run(command, check=True)
@@ -275,6 +311,7 @@ def main(argv: list[str]) -> int:
         _run("sudo", "-n", "docker", "compose", "-f", str(compose), "down")
         return 0
     render(path, staged)
+    facts = _facts_units(box, staged)
     print(f"rendered into {staged}")
     if action == "up":
         target = SHARED / box.name
@@ -288,6 +325,12 @@ def main(argv: list[str]) -> int:
             source = staged / name
             _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
                  str(source), str(target / source.name))
+        for suffix in (".path", ".service"):
+            _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
+                 str(staged / f"{facts}{suffix}"), f"/etc/systemd/system/{facts}{suffix}")
+        _run("sudo", "-n", "systemctl", "daemon-reload")
+        _run("sudo", "-n", "systemctl", "enable", "--now", f"{facts}.path")
+        _run("sudo", "-n", "systemctl", "start", f"{facts}.service")
         _run("sudo", "-n", "docker", "compose", "-f", str(compose), "up", "-d")
     return 0
 
