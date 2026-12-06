@@ -45,6 +45,26 @@ SHARED = Path("/usr/local/lib/pantheon")
 ROLES = ("orchestrator", "architect")
 NAMES = {"orchestrator": "Август · оркестратор", "architect": "Аврелий · архитектор"}
 PYTHON = "/opt/hermes/.venv/bin/python3"
+READ_ONLY_DOOR = {
+    "architect": frozenset(
+        {"help", "status", "records", "arch", "history", "spend", "list", "explain"}
+    ),
+}
+"""The owner's decision (2026-12-06): the architect's door only reads. The list is held by the
+door script, which the agent cannot edit: a second line behind the host's forced command."""
+DOOR_SCRIPT = """#!{python}
+# The box's door for its Claude agents (ADR-095): one ssh call whose far end runs only
+# bin/pantheon-remote. The agent names the command, the door names the key.
+import os, shlex, sys
+ALLOWED = {allowed}
+words = sys.argv[1:] or ["help"]
+if ALLOWED is not None and words[0] not in ALLOWED:
+    sys.exit(f"door: this role's door only reads: {{', '.join(sorted(ALLOWED))}}")
+key = os.path.expanduser("~/.ssh/id_box")
+os.execvp("ssh", ["ssh", "-i", key, "-o", "BatchMode=yes", "-o",
+                  "StrictHostKeyChecking=accept-new", "ubuntu@host.docker.internal",
+                  shlex.join(words)])
+"""
 """The image's python: the lock is a python script."""
 
 WHERE = """## Where things are in this box
@@ -67,12 +87,12 @@ WHERE = """## Where things are in this box
 You do not run the product's checks with its keys yourself; the box does, on the host, and you
 read the answer. The door runs any `pantheon` command and nothing else:
 
-    ssh -i ~/.ssh/id_box -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
-        ubuntu@host.docker.internal help
+    {door} help
 
-`help` says what the door takes. Name files as you see them (`/opt/data/...`,
-`/work/project/...`); a file outside the box is refused. The verdict is computed on the host
-and written there: you read it, you do not write it.
+`help` says what the door takes; any other `pantheon` command goes the same way, e.g.
+`{door} status docflow`. You never name the key: the door does.{door_limits}
+Name files as you see them (`/opt/data/...`, `/work/project/...`); a file outside the box is
+refused. The verdict is computed on the host and written there: you read it, you do not write it.
 """
 
 
@@ -108,7 +128,12 @@ work, and again after the context was compacted. They are the rules this box fol
 def _told(box: boxes.Box, role: str, home: Path, shared: Path, out: Path) -> str:
     """What the role is told at session start: short enough to arrive whole."""
     soul = agents._soul(box.root, role)[0].strip()
-    parts = [soul, agents.LIVING.strip(), WHERE.format(home=home, role=role).strip()]
+    limits = ""
+    if role in READ_ONLY_DOOR:
+        allowed = ", ".join(sorted(READ_ONLY_DOOR[role]))
+        limits = f"\nYour door only reads: {allowed}. Running and spending is Augustus's work."
+    where = WHERE.format(home=home, role=role, door=shared / f"door-{role}", door_limits=limits)
+    parts = [soul, agents.LIVING.strip(), where.strip()]
     if role in agents.DOCTRINE_ROLES:
         rules = doctrine.text(box.root)
         if rules is not None:
@@ -131,6 +156,13 @@ def render(path: Path, out: Path) -> dict[str, Path]:
         shared = SHARED / box.name
         text = _told(box, role, home, shared, out)
         (out / f"{role}.md").write_text(text, encoding="utf-8")
+        allowed = READ_ONLY_DOOR.get(role)
+        (out / f"door-{role}").write_text(
+            DOOR_SCRIPT.format(
+                python=PYTHON, allowed=repr(set(allowed)) if allowed is not None else "None"
+            ),
+            encoding="utf-8",
+        )
         hooks: dict[str, object] = {
             "SessionStart": [{"hooks": [{"type": "command", "command": f"cat {shared}/{role}.md"}]}]
         }
@@ -159,6 +191,10 @@ def render(path: Path, out: Path) -> dict[str, Path]:
     working_dir: "{home}"
     environment:
       - HOME=/home/{AGENT}
+      # The project belongs to the owner's uid; git refuses such a tree unless it is named.
+      - GIT_CONFIG_COUNT=1
+      - GIT_CONFIG_KEY_0=safe.directory
+      - GIT_CONFIG_VALUE_0=/work/project
     stdin_open: true
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -245,6 +281,9 @@ def main(argv: list[str]) -> int:
         _run("sudo", "-n", "install", "-d", "-m", "0755", "-o", "root", "-g", "root", str(target))
         names = [f"{role}{suffix}" for role in ROLES for suffix in (".md", ".json")]
         extra = ["rules.md"] if (staged / "rules.md").is_file() else []
+        for role in ROLES:
+            _run("sudo", "-n", "install", "-m", "0755", "-o", "root", "-g", "root",
+                 str(staged / f"door-{role}"), str(target / f"door-{role}"))
         for name in [*names, "passwd", "group", *extra]:
             source = staged / name
             _run("sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root",
