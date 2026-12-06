@@ -566,6 +566,10 @@ def python_units(project: Path, warnings: list[str] | None = None) -> dict[str, 
 def _python_files(root: Path) -> list[Path]:
     found: list[Path] = []
     for path in sorted(root.rglob("*.py")):
+        # A box's scratch keeps symlinks into a copy that no longer exists. A dangling link is
+        # not a module of the project, and reading it later would fail on a file that is not there.
+        if not path.is_file():
+            continue
         if any(
             part in SKIP_DIRS or part.startswith(".") for part in path.relative_to(root).parts[:-1]
         ):

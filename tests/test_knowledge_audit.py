@@ -44,6 +44,10 @@ def _blank_strings(text: str) -> str:
 def _modules_on_disk(root: Path) -> dict[str, tuple[Path, bool]]:
     found: dict[str, tuple[Path, bool]] = {}
     for path in root.rglob("*.py"):
+        # A box's scratch keeps symlinks into a working copy that is gone by now; a dangling
+        # link is not a module on disk, and reading it would be a FileNotFoundError, not a fact.
+        if not path.is_file():
+            continue
         relative = path.relative_to(root)
         if any(part.startswith(".") or part == "__pycache__" for part in relative.parts):
             continue
