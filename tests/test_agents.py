@@ -322,3 +322,70 @@ def test_a_guard_routes_every_tool_call_through_the_lock(tmp_path: Path) -> None
 
 def test_no_guard_means_no_hook(tmp_path: Path) -> None:
     assert "--settings" not in agents.argv(spec(tmp_path), "hi", None)
+
+
+def test_the_orchestrator_reads_its_soul_and_the_rules_and_the_architect_only_its_soul(
+    tmp_path: Path,
+) -> None:
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    persona = box.root / "persona"
+    (persona / "SOUL.md").write_text("# Augustus soul\n", encoding="utf-8")
+    (persona / "AURELIUS.md").write_text("# Aurelius soul\n", encoding="utf-8")
+    (persona / "RULES.md").write_text("# The rules\n", encoding="utf-8")
+    lead = agents.instructions(box.root, "orchestrator")
+    assert lead.text.startswith("# Augustus soul") and "# The rules" in lead.text
+    assert agents.HANDOFF in lead.text and len(lead.sha256) == 64
+    frame = agents.instructions(box.root, "architect")
+    assert frame.text.startswith("# Aurelius soul") and "# The rules" not in frame.text
+    (persona / "RULES.md").write_text("# The rules, edited\n", encoding="utf-8")
+    assert agents.instructions(box.root, "orchestrator").sha256 != lead.sha256
+
+
+def test_the_architect_falls_back_to_the_harness_soul_and_the_orchestrator_does_not(
+    tmp_path: Path,
+) -> None:
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    (box.root / "persona" / "AURELIUS.md").unlink()
+    template = (agents.REPO / "harness" / "profiles" / "aurelius.md").read_text(encoding="utf-8")
+    assert agents.instructions(box.root, "architect").text.startswith(template.strip())
+    (box.root / "persona" / "SOUL.md").unlink()
+    with pytest.raises(agents.AgentError, match="no soul"):
+        agents.instructions(box.root, "orchestrator")
+
+
+def test_two_roles_with_one_soul_are_refused(tmp_path: Path) -> None:
+    """Seen in a live box: persona/SOUL.md held the architect's text."""
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    persona = box.root / "persona"
+    (persona / "SOUL.md").write_text((persona / "AURELIUS.md").read_text(encoding="utf-8"))
+    with pytest.raises(agents.AgentError, match="same text as the architect"):
+        agents.instructions(box.root, "orchestrator")
+    (persona / "SOUL.md").write_text("# The box's Aurelius\n\nIn another language.\n")
+    with pytest.raises(agents.AgentError, match="opens as the architect"):
+        agents.instructions(box.root, "orchestrator")
+    (persona / "SOUL.md").write_text("# Август этой коробки\n", encoding="utf-8")
+    assert agents.instructions(box.root, "orchestrator").text.startswith("# Август")
+
+
+def test_the_instructions_travel_with_every_turn_and_the_turn_names_them(
+    tmp_path: Path, fake: Path
+) -> None:
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    told = spec(tmp_path, box_root=box.root)
+    turn = agents.ask(told, "hi", environ=environ(tmp_path), claude=str(fake))
+    argv = calls(tmp_path)[0]["argv"]
+    assert isinstance(argv, list)
+    sent = argv[argv.index("--append-system-prompt") + 1]
+    assert sent == agents.instructions(box.root, "orchestrator").text
+    assert turn.instructions_sha256 == agents.instructions(box.root, "orchestrator").sha256
+    plain = agents.ask(spec(tmp_path), "again", environ=environ(tmp_path), claude=str(fake))
+    assert plain.instructions_sha256 is None
+    assert "--append-system-prompt" not in calls(tmp_path)[1]["argv"]  # type: ignore[operator]
+
+
+def test_a_box_file_ties_its_roles_to_the_box(tmp_path: Path) -> None:
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    (box.root / agents.AGENTS_FILE).write_text(
+        'schema_version = 1\n[agent.architect]\nadapter = "claude"\n', encoding="utf-8"
+    )
+    assert agents.read_specs(box)["architect"].box_root == box.root

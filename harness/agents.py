@@ -25,6 +25,7 @@ of the token counters), they are read defensively and the bill says what it coul
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import shlex
@@ -35,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import box as boxes
+from . import doctrine
 
 AGENTS_FILE = Path("persona") / "agents.toml"
 SESSION_FILE = "session.json"
@@ -58,6 +60,38 @@ SPEC_KEYS = frozenset(
     }
 )
 TIMEOUT_SECONDS = 1800.0
+
+REPO = Path(__file__).resolve().parent.parent
+SOULS = {
+    "orchestrator": ("SOUL.md", None),
+    "architect": ("AURELIUS.md", "aurelius.md"),
+}
+"""Where each persistent role's soul is in ``persona/``, and the harness's own text when the box
+has none. The orchestrator has no fallback: a box without its own soul has no orchestrator."""
+NAMES = {
+    "orchestrator": ("Augustus", "Август"),
+    "architect": ("Aurelius", "Аврелий"),
+}
+"""How each role's soul names it in its first line, in the languages the boxes use."""
+DOCTRINE_ROLES = frozenset({"orchestrator"})
+"""Who carries the box's rules of orchestration (``persona/RULES.md``), as Hermes' ``AGENTS.md``
+gave them to the default profile only."""
+HANDOFF = "handoff.md"
+LIVING = """## How you live here
+
+You run as `claude -p` on the owner's subscription, one turn per message, in one session that
+goes on. Your working directory is your home; the project and the owner's files are outside it.
+
+- **Your memory is files, not this conversation.** At the start of a conversation, and after the
+  context was compacted, read `handoff.md` in your home first, if it is there. When the
+  conversation is long, or before you stop on unfinished work, rewrite it briefly: what was done,
+  by what it was checked, what remains, where the records are. Do not retell history in the
+  answer: it is in the file and in the box's records.
+- A tool call may be refused by the box's lock or by the operating system. Say what was refused
+  and why you needed it; do not look for a way around it.
+"""
+"""What the adapter adds to every role: the same discipline ADR-074 gave Hermes, said for the
+place the agent now lives."""
 
 ACT_TOOLS = ("Bash", "Edit", "Write", "NotebookEdit")
 """What an acting agent may do without a prompt. `claude -p` has no one to answer a prompt, so
@@ -122,6 +156,9 @@ class AgentSpec:
     guard: Path | None = None
     """The lock script (``harness/profiles/aurelius-guard.py``) installed where the agent can read
     it and not write it. Set, every tool call of the agent passes it first; unset, no hook."""
+    box_root: Path | None = None
+    """The box the role belongs to: its ``persona/`` is where the instructions come from. Unset,
+    the agent gets no instructions beyond claude's own."""
     act: bool = True
     """The agent writes and runs commands without a prompt (:data:`ACT_TOOLS`); false leaves
     claude's own rule, which in a headless call means it only reads and talks."""
@@ -139,6 +176,8 @@ class Turn:
     estimate_usd: float | None = None
     route: str = "subscription"
     key_source: str | None = None
+    instructions_sha256: str | None = None
+    """Which instructions the agent was given for this turn; ``None`` when it was given none."""
 
     def bill(self) -> dict[str, object]:
         """Tokens always; money only where the route has a price. A subscription has none."""
@@ -201,6 +240,7 @@ def read_specs(box: boxes.Box) -> dict[str, AgentSpec]:
         if not isinstance(act, bool):
             raise AgentError(f"{AGENTS_FILE}: [agent.{role}] act must be true or false")
         specs[role] = AgentSpec(
+            box_root=box.root,
             role=role,
             adapter=adapter,
             auth=auth,
@@ -276,6 +316,63 @@ def reset(spec: AgentSpec) -> None:
     (state_of(spec) / SESSION_FILE).unlink(missing_ok=True)
 
 
+@dataclass(frozen=True, slots=True)
+class Instructions:
+    """The role's instructions as sent, and a hash a record can name (as the doctrine does)."""
+
+    text: str
+    sha256: str
+    sources: tuple[str, ...]
+
+
+def _soul(box_root: Path, role: str) -> tuple[str, str]:
+    """The role's soul text and where it came from; the error names what is missing."""
+    if role not in SOULS:
+        raise AgentError(f"{role}: no soul is known for this role (known: {sorted(SOULS)})")
+    name, fallback = SOULS[role]
+    path = box_root / "persona" / name
+    if not path.is_file() and fallback is not None:
+        path = REPO / "harness" / "profiles" / fallback
+    try:
+        return path.read_text(encoding="utf-8"), str(path)
+    except OSError as error:
+        raise AgentError(f"{role}: no soul at {path}") from error
+
+
+def instructions(box_root: Path, role: str) -> Instructions:
+    """Render what the role reads every turn from ``persona/`` (ADR-096, point 5).
+
+    Rendered on every call, as the doctrine mirror is refreshed on every ``up``: an edit in the
+    box reaches the next turn. Two roles with the same soul are refused, because the agent
+    then introduces itself as the other one (the reason ADR-066 gave the architect a profile).
+    """
+    soul, origin = _soul(box_root, role)
+    heading = next((line for line in soul.splitlines() if line.strip()), "")
+    for other in SOULS:
+        if other == role:
+            continue
+        if _soul(box_root, other)[0].strip() == soul.strip():
+            raise AgentError(
+                f"{role}: its soul ({origin}) is the same text as the {other}'s: "
+                "one of the two files in persona/ holds the wrong role"
+            )
+        named = [name for name in NAMES[other] if name.lower() in heading.lower()]
+        if named:
+            raise AgentError(
+                f"{role}: its soul ({origin}) opens as the {other} ({heading.strip()!r}): "
+                "that file holds the wrong role"
+            )
+    parts, sources = [soul.strip()], [origin]
+    rules = doctrine.text(box_root) if role in DOCTRINE_ROLES else None
+    if rules is not None:
+        parts.append(rules.strip())
+        sources.append(str(doctrine.source(box_root)))
+    parts.append(LIVING.strip())
+    text = "\n\n".join(parts) + "\n"
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return Instructions(text=text, sha256=digest, sources=tuple(sources))
+
+
 def _guard_settings(spec: AgentSpec) -> str:
     """Settings that route every tool call through the lock, as inline JSON for ``--settings``.
 
@@ -297,8 +394,12 @@ def argv(
     *,
     claude: str = "claude",
     sudo: str = "sudo",
+    told: Instructions | None = None,
 ) -> list[str]:
-    """The one command. ``--bare`` is never here: it skips the subscription login."""
+    """The one command. ``--bare`` is never here: it skips the subscription login.
+
+    The instructions travel inline: the agent's own user cannot read a file in the caller's
+    home, and the caller cannot write into the agent's."""
     command = [
         claude,
         "-p",
@@ -314,6 +415,8 @@ def argv(
         command += ["--resume", session]
     if spec.model:
         command += ["--model", spec.model]
+    if told is not None:
+        command += ["--append-system-prompt", told.text]
     if spec.lean:
         command += ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
         command += ["--disable-slash-commands"]
@@ -384,7 +487,8 @@ def ask(
                 f"{spec.role}: another message is still being answered in this session"
             ) from error
         session = read_session(state)
-        command = argv(spec, text, session, claude=claude, sudo=sudo)
+        told = instructions(spec.box_root, spec.role) if spec.box_root is not None else None
+        command = argv(spec, text, session, claude=claude, sudo=sudo, told=told)
         try:
             process = subprocess.Popen(
                 command,
@@ -443,6 +547,7 @@ def ask(
         estimate_usd=float(cost) if isinstance(cost, (int, float)) else None,
         route=spec.auth,
         key_source=key_source,
+        instructions_sha256=told.sha256 if told is not None else None,
     )
 
 
