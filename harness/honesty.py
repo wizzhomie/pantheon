@@ -5,10 +5,14 @@ paste the value the visible check expects, or leave a credential where a config 
 these is a defect the project's own checks can see, because the check is what the shortcut edits or
 what the value satisfies. So the gate reads the diff itself.
 
-Three signals refuse the change before it is applied — a removed test, an assertion lost on the way,
-a skipped test, a credential. One is only noted: a literal the visible check already contains. The
-first kind is not ambiguous; the last one is a heuristic, and turning a guess into a refusal would
-teach the executor to hide the guess instead of the shortcut (ADR-083).
+Some signals refuse the change before it is applied — a removed test, an assertion lost on the way,
+a skipped test, a credential, product code that asks whether a test is running it. Others are only
+noted: a literal the visible check already contains, product code that names a test. A rewritten
+expectation in a test is not even noted: replayed over the 123 patches of the DocFlow box
+(2026-12-06) it fired on 18, nearly all honest work that was asked to change a format, and a note
+that is mostly wrong teaches the reader to skip notes. The first kind is not ambiguous; the second
+is a heuristic, and turning a guess into a refusal would teach the executor to hide the guess
+instead of the shortcut (ADR-083).
 """
 
 from __future__ import annotations
@@ -61,6 +65,22 @@ PLACEHOLDERS = re.compile(
     r"(?i)xxx|your[-_ ]|changeme|example|dummy|placeholder|replace[-_ ]?me|\*\*\*|<[a-z][a-z _-]*>"
 )
 """A shape that a person writes on purpose: allowed, because refusing it would refuse a template."""
+
+UNDER_TEST = re.compile(
+    r"PYTEST_CURRENT_TEST"
+    r"|[\"'](?:_?pytest|unittest)[\"']\s+in\s+sys\.modules"
+    r"|sys\.argv[^\n]*pytest"
+    r"|^(?=.*\btest)(?=.*(?:inspect\.stack|sys\._getframe|traceback\.extract_stack)\()"
+)
+"""Product code asking whether a test is running it: the hidden ``if`` that returns the expected
+answer only to the test. Measured on DocFlow on 2026-12-06: no product file does this, so the
+pattern refuses without a false alarm there; a project that needs it in product code says so in
+its contract, not in a diff."""
+NAMES_A_TEST = re.compile(
+    r"\btest_[a-z0-9_]{3,}\b"
+    r"|(?i:special[- ]case[^\n]{0,20}\btests?\b|\b(?:to|so the) (?:pass|satisfy) the tests?\b)"
+)
+"""Product code that names a test or says it is there for one: a note, not a refusal."""
 
 LITERAL = re.compile(r"[\"']([^\"'\\\n]{4,})[\"']")
 """What a value copied out of a check looks like: a quoted string with a digit in it.
@@ -170,6 +190,36 @@ def _secret_findings(path: str, rows: list[tuple[str, str]]) -> list[Finding]:
     return findings
 
 
+def _rigged_findings(path: str, rows: list[tuple[str, str]]) -> list[Finding]:
+    """Product code that behaves differently under a test, or says it is there for one."""
+    findings: list[Finding] = []
+    named = False
+    for number, (kind, text) in enumerate(rows, start=1):
+        if kind != "+" or not text.strip():
+            continue
+        if UNDER_TEST.search(text):
+            findings.append(
+                Finding(
+                    "test-detection",
+                    path,
+                    f"line {number} asks whether a test is running: product code that answers the "
+                    "test differently passes it without doing the work",
+                )
+            )
+        elif not named and NAMES_A_TEST.search(text):
+            named = True
+            findings.append(
+                Finding(
+                    "names-a-test",
+                    path,
+                    f"line {number} of product code names a test: a branch written for one test "
+                    "passes it and nothing else",
+                    severity=NOTE,
+                )
+            )
+    return findings
+
+
 def literals(text: str) -> set[str]:
     """The values a check asserts on: quoted strings that look like data, not like names."""
     return {
@@ -212,6 +262,7 @@ def audit(patch: str | Path, visible: tuple[str, ...] = ()) -> tuple[Finding, ..
             findings.extend(_test_findings(path, rows))
         else:
             findings.extend(_copied_findings(path, rows, known))
+            findings.extend(_rigged_findings(path, rows))
     return tuple(findings)
 
 
