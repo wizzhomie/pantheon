@@ -9,6 +9,11 @@ box's own agent on the other. The contract is small on purpose (ADR-075):
   about the project. The gates live in the harness, and a connector that could disagree with them
   would be a second gate.
 
+## In this repository
+
+`connectors/dsh_claude` — the window's second door, to the box's Claude agents (ADR-096): no
+pass-through, no key, two model names per box. See its README.
+
 ## What is not in this repository
 
 `connectors/dsh_hermes` — the bridge for the owner's own DeepSeek Harness window — is a personal

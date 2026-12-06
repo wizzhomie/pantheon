@@ -1,0 +1,16 @@
+[Unit]
+Description=DSH connector: the window's claude-* models answered by the box's Claude agents (ADR-096)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/pantheon-dev
+Environment=PYTHONPATH=/home/ubuntu/pantheon-dev
+ExecStart=/home/ubuntu/pantheon-dev/.venv/bin/python -m harness connector dsh-claude docflow --host 127.0.0.1 --port 8789
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

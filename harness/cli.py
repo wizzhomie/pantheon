@@ -794,6 +794,19 @@ def _parser() -> argparse.ArgumentParser:
     )
     connector_dsh.set_defaults(handler=_connector_dsh)
 
+    connector_claude = connector_actions.add_parser(
+        "dsh-claude",
+        help="serve the DeepSeek Harness connector for the box's Claude agents (ADR-096)",
+    )
+    connector_claude.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    connector_claude.add_argument(
+        "--host", default="127.0.0.1", help="address to bind (default: localhost)"
+    )
+    connector_claude.add_argument(
+        "--port", type=int, default=8789, help="port to bind (default: 8789)"
+    )
+    connector_claude.set_defaults(handler=_connector_dsh_claude)
+
     role = commands.add_parser(
         "role",
         help="ask one of the box's named roles, with an empty context and a brief",
@@ -2039,6 +2052,15 @@ def _connector_dsh(args: argparse.Namespace, root: Path) -> int:
 
     box = boxes.find_box(root, args.name, Path.cwd())
     bridge.serve(box, args.host, args.port, args.upstream, args.summary_model)
+    return 0
+
+
+def _connector_dsh_claude(args: argparse.Namespace, root: Path) -> int:
+    """The window's second door: the box's Claude agents. Imported late, as the Hermes one."""
+    from connectors.dsh_claude import bridge
+
+    box = boxes.find_box(root, args.name, Path.cwd())
+    bridge.serve(box, args.host, args.port)
     return 0
 
 
