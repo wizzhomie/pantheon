@@ -83,7 +83,8 @@ def render(path: Path, out: Path) -> dict[str, Path]:
         }
         if role == "architect":
             guard = f"{PYTHON} {SHARED}/guard.py --claude --allow-shell --home {home}"
-            hooks["PreToolUse"] = [{"matcher": "*", "hooks": [{"type": "command", "command": guard}]}]
+            lock = {"type": "command", "command": guard}
+            hooks["PreToolUse"] = [{"matcher": "*", "hooks": [lock]}]
         settings = {"permissions": {"allow": list(agents.ACT_TOOLS)}, "hooks": hooks}
         (out / f"{role}.json").write_text(
             json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -119,7 +120,7 @@ def render(path: Path, out: Path) -> dict[str, Path]:
 """
         )
     compose = (
-        "# Written by deploy/claude-box.py (ADR-096): the box's Claude agents, next to its Hermes.\n"
+        "# Written by deploy/claude-box.py (ADR-096): the box's Claude agents, by its Hermes.\n"
         f'name: "pantheon-{box.name}-claude"\n\nservices:\n' + "\n".join(services)
     )
     (out / "claude.compose.yaml").write_text(compose, encoding="utf-8")
