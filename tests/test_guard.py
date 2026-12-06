@@ -182,3 +182,46 @@ def test_an_unreadable_payload_is_not_a_refusal(tmp_path: Path) -> None:
         check=False,
     )
     assert done.returncode == 0 and done.stdout.strip() == ""
+
+
+def call_claude(
+    tmp_path: Path, tool: str, inputs: dict[str, object]
+) -> subprocess.CompletedProcess[str]:
+    """The same lock as Claude Code calls it: exit 2 and the reason on stderr is a block."""
+    home = tmp_path / "agents" / "architect"
+    hooks = home / "hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    guard = hooks / "guard.py"
+    shutil.copy(SCRIPT, guard)
+    payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": inputs}
+    return subprocess.run(
+        [sys.executable, str(guard), "--allow-shell", "--claude"],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_claude_adapter_blocks_a_write_outside_the_home_with_exit_two(tmp_path: Path) -> None:
+    done = call_claude(tmp_path, "Write", {"file_path": "/etc/passwd", "content": "x"})
+    assert done.returncode == 2 and "outside his own home" in done.stderr
+    assert done.stdout == ""
+    lines = (tmp_path / "agents" / "architect" / "hooks" / "denied.jsonl").read_text().splitlines()
+    assert json.loads(lines[0])["tool"] == "Write"
+
+
+def test_claude_adapter_lets_its_own_home_and_plain_reading_through(tmp_path: Path) -> None:
+    home = tmp_path / "agents" / "architect"
+    inside = call_claude(tmp_path, "Write", {"file_path": str(home / "notes.md")})
+    reading = call_claude(tmp_path, "Bash", {"command": "ls /srv/project"})
+    assert inside.returncode == 0 and reading.returncode == 0
+
+
+def test_claude_adapter_closes_the_login_file_and_the_shell_writes(tmp_path: Path) -> None:
+    login = call_claude(tmp_path, "Bash", {"command": "cat ~/.claude/.credentials.json"})
+    push = call_claude(tmp_path, "Bash", {"command": "git push origin main"})
+    away = call_claude(tmp_path, "Bash", {"command": "echo x > /srv/project/app.py"})
+    assert login.returncode == 2 and "Secrets" in login.stderr
+    assert push.returncode == 2 and push.stderr.strip()
+    assert away.returncode == 2 and "outside his own home" in away.stderr

@@ -43,9 +43,14 @@ WRITE_TOOLS = {
     "str_replace",
     "multi_edit",
     "create_file",
+    # Claude Code's own names (ADR-096): the same lock for a role that runs on that adapter.
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "NotebookEdit",
 }
 # Execution and the shell: the architect is allowed them for reading, the censor is not.
-SHELL_TOOLS = {"terminal", "bash", "shell", "execute_code", "run_command"}
+SHELL_TOOLS = {"terminal", "bash", "shell", "execute_code", "run_command", "Bash"}
 
 # Secrets: they are neither read nor written in any form (owner's decision, 2026-11-30).
 SECRET_PATTERNS = (
@@ -91,6 +96,10 @@ WRITE_INTENT = re.compile(
 # does not widen write rights — only execution, and only for roles that cannot work without it.
 ALLOW_SHELL = "--allow-shell" in sys.argv[1:]
 
+# Claude Code reads a block from exit code 2 and the reason on stderr; Hermes reads a JSON decision
+# on stdout. The rules are the same, only the way of saying "no" differs.
+CLAUDE = "--claude" in sys.argv[1:]
+
 
 def paths_in(value: object, found: list[str]) -> None:
     """Every path-looking string in the tool input, however deeply nested."""
@@ -131,6 +140,9 @@ def deny(reason: str, tool: str, path: str) -> None:
     }
     with JOURNAL.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(line, ensure_ascii=False) + "\n")
+    if CLAUDE:
+        print(reason, file=sys.stderr)
+        sys.exit(2)
     print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
     sys.exit(0)
 
