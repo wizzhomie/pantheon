@@ -45,6 +45,8 @@ TOP_REASONS = 5
 REPEATED = 3
 """A task that stopped this many times is named: the same wall hit again is the cheapest fix."""
 REASON_WIDTH = 90
+ENOUGH = 30
+"""Below this many dispatches on a side, a difference in shares is not read as an effect."""
 HANDED = "the route was declared, so this run does not close"
 """A step route returns on purpose: the next step answers it. That is the flow, not a stop."""
 HONESTY = "the honesty gate refused the change: "
@@ -62,6 +64,40 @@ class Stop:
     cents: float
 
 
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """One dispatch as the knowledge split counts it: was the graph's line in its context."""
+
+    stamp: str
+    told: bool
+    result: str
+    cents: float
+    model: bool = True
+    """False when the executor was a stub (a patch written in advance): it reads no context."""
+
+
+@dataclass(frozen=True, slots=True)
+class Side:
+    """One side of the split: how many dispatches, how they ended, what they cost."""
+
+    name: str
+    dispatches: int
+    closed: int
+    stopped: int
+    handed: int
+    cents: float
+
+    def json(self) -> dict[str, object]:
+        return {
+            "side": self.name,
+            "dispatches": self.dispatches,
+            "closed": self.closed,
+            "stopped": self.stopped,
+            "handed": self.handed,
+            "cents": self.cents,
+        }
+
+
 @dataclass(slots=True)
 class Report:
     """Every dispatch record of a box in a window, sorted into closed and stopped."""
@@ -77,6 +113,7 @@ class Report:
     first: str | None = None
     last: str | None = None
     cents: float = 0.0
+    outcomes: list[Outcome] = field(default_factory=list)
 
     @property
     def stopped_cents(self) -> float:
@@ -96,6 +133,39 @@ class Report:
     def distinct(self, stage: str) -> int:
         """How many different reasons a stage has: the shown top may be a small part of them."""
         return len({key(stop.reason) for stop in self.stops if stop.stage == stage})
+
+    def knowledge_split(self) -> tuple[str | None, list[Side]]:
+        """Dispatches told the graph's line against those not told, in the same period, and those
+        before the line existed: the period matters, because the box and the tasks changed too."""
+        asked = [outcome for outcome in self.outcomes if outcome.model]
+        told = [outcome.stamp for outcome in asked if outcome.told]
+        if not told:
+            return None, []
+        since = min(told)
+        groups = {
+            "with the line": [o for o in asked if o.told],
+            "without, same period": [o for o in asked if not o.told and o.stamp >= since],
+            "before the line": [o for o in asked if o.stamp < since],
+        }
+        sides = []
+        for name, group in groups.items():
+            if not group:
+                continue
+            sides.append(
+                Side(
+                    name,
+                    len(group),
+                    sum(1 for o in group if o.result == "closed"),
+                    sum(1 for o in group if o.result == "stopped"),
+                    sum(1 for o in group if o.result == "handed"),
+                    round(sum(o.cents for o in group), 4),
+                )
+            )
+        return since, sides
+
+    @property
+    def stubbed(self) -> int:
+        return sum(1 for outcome in self.outcomes if not outcome.model)
 
     def repeated(self) -> list[tuple[str, int, str]]:
         counts = Counter(stop.task for stop in self.stops)
@@ -139,10 +209,14 @@ def collect(box: boxes.Box, days: int | None = None, now: datetime | None = None
         stop = stage_of(data, box.root)
         if stop is None:
             report.closed += 1
+            result = "closed"
         elif stop[0] == "handed on":
             report.handed += 1
+            result = "handed"
         else:
             report.stops.append(Stop(task, stamp, stop[0], stop[1], cents))
+            result = "stopped"
+        report.outcomes.append(Outcome(stamp, _told(data), result, cents, not _stub(data)))
     return report
 
 
@@ -223,6 +297,32 @@ def render(report: Report) -> list[str]:
                 f"    … and {hidden} more, {report.distinct(stage) - len(shown)} different reasons "
                 "(--json lists each)"
             )
+    since, sides = report.knowledge_split()
+    if since is None and report.stubbed and any(o.told for o in report.outcomes):
+        lines.append("")
+        lines.append(
+            "  the graph's line: only stub executors were told it so far, and a stub reads "
+            "nothing: no measure yet"
+        )
+    if since is not None:
+        lines.append("")
+        lines.append(f"  the graph's line in the executor's context, first on {_day(since)}:")
+        for side in sides:
+            lines.append(
+                f"    {side.name:<21} {side.dispatches:>4} dispatches: {side.closed} closed, "
+                f"{side.stopped} stopped ({_share(side.stopped, side.dispatches)}), "
+                f"{side.cents / side.dispatches:.2f} cents each"
+            )
+        if report.stubbed:
+            lines.append(
+                f"    left out: {report.stubbed} dispatches by a stub executor, which reads nothing"
+            )
+        thin = [side for side in sides if side.dispatches < ENOUGH]
+        if thin:
+            lines.append(
+                f"    too few to tell an effect: {', '.join(side.name for side in thin)} under "
+                f"{ENOUGH} dispatches"
+            )
     repeated = report.repeated()
     if repeated:
         lines.append("")
@@ -264,6 +364,12 @@ def as_json(report: Report) -> dict[str, object]:
             }
             for s in report.stops
         ],
+        "knowledge": {
+            "since": report.knowledge_split()[0],
+            "sides": [side.json() for side in report.knowledge_split()[1]],
+            "enough": ENOUGH,
+            "stubbed": report.stubbed,
+        },
         "unreadable": report.unreadable,
     }
 
@@ -271,6 +377,19 @@ def as_json(report: Report) -> dict[str, object]:
 def _part(data: dict[str, object], name: str) -> dict[str, object] | None:
     value = data.get(name)
     return value if isinstance(value, dict) else None
+
+
+def _stub(data: dict[str, object]) -> bool:
+    """An executor that replays a patch written in advance: no model read the context."""
+    executor = _part(data, "executor")
+    return executor is not None and executor.get("model") == "stub"
+
+
+def _told(data: dict[str, object]) -> bool:
+    """Was the graph's line in what the executor was told (the context pack's ``knowledge``)."""
+    context = _part(data, "context")
+    known = context.get("knowledge") if context is not None else None
+    return isinstance(known, dict) and bool(known.get("line"))
 
 
 def _last_note(data: dict[str, object]) -> str:

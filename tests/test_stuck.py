@@ -177,3 +177,55 @@ def test_the_command_reads_only(tmp_path: Path, capsys: pytest.CaptureFixture[st
     empty = make_box(tmp_path / "other")
     assert main(["--castra", str(empty.root.parent), "stuck", empty.name]) == 0
     assert "no dispatch records here" in capsys.readouterr().out
+
+
+def test_the_graph_line_is_compared_in_its_own_period_and_stubs_are_left_out(
+    tmp_path: Path,
+) -> None:
+    box = make_box(tmp_path)
+    told = {"knowledge": {"line": "Ассистент рядом с продуктом", "digest": "d"}}
+    record(box, "t-before", "20261201T000000Z")
+    record(box, "t-with", "20261203T000000Z", context=told)
+    record(
+        box,
+        "t-with-stopped",
+        "20261203T010000Z",
+        context=told,
+        state="returned",
+        exit_code=1,
+        verify={"status": "hold"},
+        commit=None,
+    )
+    record(box, "t-without", "20261203T020000Z", context={"knowledge": None})
+    record(
+        box,
+        "t-stub",
+        "20261203T030000Z",
+        context=told,
+        executor={"status": "ok", "model": "stub"},
+    )
+    report = stuck.collect(box)
+    since, sides = report.knowledge_split()
+    assert since == "20261203T000000Z"
+    by_name = {side.name: side for side in sides}
+    assert (by_name["with the line"].dispatches, by_name["with the line"].stopped) == (2, 1)
+    assert by_name["without, same period"].dispatches == 1
+    assert by_name["before the line"].dispatches == 1
+    assert report.stubbed == 1, "a patch written in advance read nothing: it is no evidence"
+    text = "\n".join(stuck.render(report))
+    assert "left out: 1 dispatches by a stub executor" in text
+    assert "too few to tell an effect" in text
+
+
+def test_only_stubs_told_the_line_is_said_to_be_no_measure(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    record(
+        box,
+        "t-stub",
+        "20261203T000000Z",
+        context={"knowledge": {"line": "x"}},
+        executor={"status": "ok", "model": "stub"},
+    )
+    report = stuck.collect(box)
+    assert report.knowledge_split() == (None, [])
+    assert "no measure yet" in "\n".join(stuck.render(report))
