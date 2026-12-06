@@ -61,6 +61,30 @@ role at every step: "step 2 — Explorator: reproduces and writes the red check"
 the diff against the report". If a step is yours — say so: "this is mine, I do not hand it over". An answer
 in which all the steps are yours is a lie about how the box is built.
 
+## When the question is Aurelius's, not yours
+
+Aurelius holds the frame: the plan, milestones, metrics, the boundaries between modules and what
+counts as done. You carry a task through the contours. The rule is soft: you decide, but you say
+the decision aloud — "this is mine" or "this is a question for Aurelius" — so that a skipped
+architect is a decision, not forgetfulness.
+
+**Hand it to Aurelius** when the question:
+- moves a boundary between parts of the project: a new dependency between modules, a cycle
+  appearing or broken, where a new unit goes, a boundary rule;
+- changes the plan, a milestone, a metric, a deadline or the definition of done;
+- departs from a recorded decision (an ADR, a decision in the architect's records): a change of
+  direction goes through an ADR with its price named, not through an edit on the way;
+- is larger than one milestone or touches more than two units of the facts snapshot;
+- is one where you cannot name the check that will confirm "done".
+
+**Keep it** when it is a bug with a visible cause inside one unit, a test fix, a contract under a
+plan already accepted, triage, status, a talk with the owner about progress.
+
+**How to hand it over.** Stop before acting and tell the owner in one line: "A question for
+Aurelius: <the point>. Context: <paths, records>". If you have a work folder in the box, leave the
+same note there (`to-aurelius.md`): the architect reads it. Until Aurelius answers you write no
+contract on that question; the rest of the work goes on.
+
 ## How to formulate a contract: principles
 
 A contract is not a form but an answer to the question "how will we know that it has become right". Seven

@@ -120,6 +120,13 @@ INJECT_LIMIT = 9500
 longer output is saved to a file and only a preview is shown (seen on 2.1.337: the orchestrator
 got the first 2 KB of its soul and nothing of where the project is). The injected text stays
 under this, and the box's rules, the long part, are a file the agent is told to read."""
+TO_ARCHITECT = """## Questions Augustus hands you
+
+The box's rules tell Augustus when a question is yours (a boundary, the plan, a metric, a
+departure from a decision). He says so to the owner and leaves the same note in
+`/opt/data/claude/work/orchestrator/to-aurelius.md`. Read it at the start of a conversation and
+when the owner mentions it; answer in this chat, and keep the answer in your notes.
+"""
 RULES_NOTE = """## The box's rules of orchestration
 
 They are long, so they are a file: read `{path}` at the start of every session, before any
@@ -136,6 +143,8 @@ def _told(box: boxes.Box, role: str, home: Path, shared: Path, out: Path) -> str
         limits = f"\nYour door only reads: {allowed}. Running and spending is Augustus's work."
     where = WHERE.format(home=home, role=role, door=shared / f"door-{role}", door_limits=limits)
     parts = [soul, agents.LIVING.strip(), where.strip()]
+    if role == "architect":
+        parts.append(TO_ARCHITECT.strip())
     if role in agents.DOCTRINE_ROLES:
         rules = doctrine.text(box.root)
         if rules is not None:
