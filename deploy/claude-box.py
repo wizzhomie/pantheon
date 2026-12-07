@@ -299,7 +299,10 @@ def render(path: Path, out: Path) -> dict[str, Path]:
       - "{SHARED / box.name / "group"}:/etc/group:ro"
       - "{box.project}:/work/project:ro"
       - "{box.root}:/opt/data:ro"
-      - "{box.root / "claude" / "work"}:/opt/data/claude/work"
+      # Each role writes only its own desk and reads the other's: one uid serves both
+      # containers, so the boundary is the mount, not the user.
+      - "{box.root / "claude" / "work" / role}:/opt/data/claude/work/{role}"
+      - "{box.root / "claude" / "work" / other}:/opt/data/claude/work/{other}:ro"
       - "{box.root / "tabularium"}:/work/tabularium:ro"
       - "{box.root / "desk"}:/work/desk:ro"
       - "{REPO_LIVE / "harness"}:/work/harness:ro"
