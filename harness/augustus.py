@@ -17,9 +17,10 @@ from __future__ import annotations
 import json
 import re
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from . import (
     archivum,
@@ -775,6 +776,44 @@ def _refused_before_start(
     )
 
 
+@dataclass
+class _Run:
+    """What every ending of one dispatch shares: the record is written the same way whichever
+    stage the run stopped at, and only the stage's own facts differ."""
+
+    box: boxes.Box
+    task: Task
+    stages: tuple[str, ...]
+    directory: Path
+    notes: list[str]
+    stamp: datetime
+    began: float
+    rail: rails.Check
+    resumed_from: Path | None
+    arch: aurelius.Result | None = None
+
+    def end(self, state: str, exit_code: int, **facts: Any) -> Dispatch:
+        """Write the record and the outbox summary for a run that ends here."""
+        return _finish(
+            self.box,
+            self.task,
+            Dispatch(
+                task=self.task,
+                state=state,
+                stages=self.stages,
+                arch=self.arch,
+                directory=self.directory,
+                notes=self.notes,
+                exit_code=exit_code,
+                resumed_from=self.resumed_from,
+                **facts,
+            ),
+            self.stamp,
+            self.began,
+            rail=self.rail,
+        )
+
+
 def dispatch(
     box: boxes.Box,
     task: Task,
@@ -862,6 +901,7 @@ def dispatch(
                 "again, from the frozen task, because the recorded attempt was not accepted"
             )
     task = _snapshot(box, task, stamp)
+    run = _Run(box, task, stages, directory, notes, stamp, began, rail, resumed_from)
     if extended:
         notes.append(
             "the route for this kind does not include the write gate, but the task declares "
@@ -887,46 +927,14 @@ def dispatch(
         escalated = contradiction.reason(compared)
         assert escalated is not None
         _event(box.root, stamp, "contract.contradiction", task, escalated)
-        return _finish(
-            box,
-            task,
-            Dispatch(
-                task=task,
-                state="refused",
-                stages=stages,
-                directory=directory,
-                notes=notes,
-                exit_code=1,
-                resumed_from=resumed_from,
-                compared=compared,
-            ),
-            stamp,
-            began,
-            rail=rail,
-        )
+        return run.end("refused", 1, compared=compared)
 
     if "arch" in stages:
-        arch = _check_architecture(box, tool)
+        arch = run.arch = _check_architecture(box, tool)
         notes.extend(arch.notes)
         if arch.status == "broken":
             notes.append("the architecture is broken: the change does not start")
-            return _finish(
-                box,
-                task,
-                Dispatch(
-                    task=task,
-                    state="returned",
-                    stages=stages,
-                    arch=arch,
-                    directory=directory,
-                    notes=notes,
-                    exit_code=1,
-                    resumed_from=resumed_from,
-                ),
-                stamp,
-                began,
-                rail=rail,
-            )
+            return run.end("returned", 1)
 
     explained: ChainStep | None = None
     chain = task.chain or ()
@@ -943,89 +951,24 @@ def dispatch(
             f"the task declares a chain ({', '.join(chain)}), but its route has no repair: a "
             "chain stands around the run, so there is nothing for its steps to surround"
         )
-        return _finish(
-            box,
-            task,
-            Dispatch(
-                task=task,
-                state="refused",
-                stages=stages,
-                arch=arch,
-                directory=directory,
-                notes=notes,
-                exit_code=1,
-                resumed_from=resumed_from,
-            ),
-            stamp,
-            began,
-            rail=rail,
-        )
+        return run.end("refused", 1)
     if "run" in stages and "explorator" in chain:
         if not _reader_allowed(box, task, "explorator", notes):
             # The route promised a reading the budget did not pay for. A step the route
             # declares is not optional: without its report the run has not answered the
             # question it was asked, so it returns instead of closing on the repair alone.
             notes.append(_NO_CLOSE)
-            return _finish(
-                box,
-                task,
-                Dispatch(
-                    task=task,
-                    state="returned",
-                    stages=stages,
-                    arch=arch,
-                    directory=directory,
-                    notes=notes,
-                    exit_code=1,
-                    resumed_from=resumed_from,
-                ),
-                stamp,
-                began,
-                rail=rail,
-            )
+            return run.end("returned", 1)
         chain_guard = _guard(box, task, _chain_config(executor_config, box), directory)
         if chain_guard.stop is not None:
             notes.append(chain_guard.stop)
-            return _finish(
-                box,
-                task,
-                Dispatch(
-                    task=task,
-                    state="stopped",
-                    stages=stages,
-                    arch=arch,
-                    directory=directory,
-                    notes=notes,
-                    exit_code=2,
-                    resumed_from=resumed_from,
-                    stop_reason=chain_guard.stop,
-                ),
-                stamp,
-                began,
-                rail=rail,
-            )
+            return run.end("stopped", 2, stop_reason=chain_guard.stop)
         try:
             answer = roles.ask(box, "explorator", task.id, _chain_brief(box, task, "explorator"))
         except boxes.HarnessError as error:
             notes.append(f"the declared Explorator step left no report: {error}")
             notes.append(_NO_CLOSE)
-            return _finish(
-                box,
-                task,
-                Dispatch(
-                    task=task,
-                    state="returned",
-                    stages=stages,
-                    arch=arch,
-                    directory=directory,
-                    notes=notes,
-                    exit_code=1,
-                    resumed_from=resumed_from,
-                ),
-                stamp,
-                began,
-                rail=rail,
-            )
+            return run.end("returned", 1)
         explained = _chain_step(answer)
         notes.append(f"chain: {_chain_line(explained)}")
         notes.extend(_preparation_overrun(box, task, "Explorator"))
@@ -1057,23 +1000,7 @@ def dispatch(
                 shape, shape_reason = executor.shape_for(config, task.shape)
                 if task.shape is not None and shape is None:
                     notes.append(shape_reason)
-                    return _finish(
-                        box,
-                        task,
-                        Dispatch(
-                            task=task,
-                            state="refused",
-                            stages=stages,
-                            arch=arch,
-                            directory=directory,
-                            notes=notes,
-                            exit_code=1,
-                            resumed_from=resumed_from,
-                        ),
-                        stamp,
-                        began,
-                        rail=rail,
-                    )
+                    return run.end("refused", 1)
                 shape_record = (
                     None
                     if shape is None
@@ -1088,25 +1015,12 @@ def dispatch(
                 notes.append(f"level: {execution.reason}")
                 if execution.refusal is not None:
                     notes.append(execution.refusal)
-                    return _finish(
-                        box,
-                        task,
-                        Dispatch(
-                            task=task,
-                            state="refused",
-                            stages=stages,
-                            arch=arch,
-                            directory=directory,
-                            notes=notes,
-                            exit_code=1,
-                            resumed_from=resumed_from,
-                            engine=execution.engine,
-                            level=execution.level,
-                            route_reason=execution.reason,
-                        ),
-                        stamp,
-                        began,
-                        rail=rail,
+                    return run.end(
+                        "refused",
+                        1,
+                        engine=execution.engine,
+                        level=execution.level,
+                        route_reason=execution.reason,
                     )
                 engine_name, engine_reason = execution.engine, execution.reason
                 notes.append(f"engine: {engine_reason}")
@@ -1116,25 +1030,12 @@ def dispatch(
                         "(max_steps in the task or the profile): a loop without a cap is not "
                         "allowed, so nothing was asked"
                     )
-                    return _finish(
-                        box,
-                        task,
-                        Dispatch(
-                            task=task,
-                            state="refused",
-                            stages=stages,
-                            arch=arch,
-                            directory=directory,
-                            notes=notes,
-                            exit_code=1,
-                            resumed_from=resumed_from,
-                            engine=engine_name,
-                            level=execution.level,
-                            route_reason=execution.reason,
-                        ),
-                        stamp,
-                        began,
-                        rail=rail,
+                    return run.end(
+                        "refused",
+                        1,
+                        engine=engine_name,
+                        level=execution.level,
+                        route_reason=execution.reason,
                     )
                 if engine_name == "steps" and not continuing:
                     base = _baseline(box, directory, stamp, trajan_root, trajan_python)
@@ -1159,26 +1060,13 @@ def dispatch(
                             "answer"
                         )
                         notes.append(reason)
-                        return _finish(
-                            box,
-                            task,
-                            Dispatch(
-                                task=task,
-                                state="stopped",
-                                stages=stages,
-                                arch=arch,
-                                directory=directory,
-                                notes=notes,
-                                exit_code=2,
-                                resumed_from=resumed_from,
-                                stop_reason=reason,
-                                engine=engine_name,
-                                level=execution.level,
-                                route_reason=execution.reason,
-                            ),
-                            stamp,
-                            began,
-                            rail=rail,
+                        return run.end(
+                            "stopped",
+                            2,
+                            stop_reason=reason,
+                            engine=engine_name,
+                            level=execution.level,
+                            route_reason=execution.reason,
                         )
                     else:
                         detail = str(base.get("reason") or base.get("verdict") or "no report")
@@ -1206,23 +1094,7 @@ def dispatch(
                                 "the reproduction already passes before any change: the task does "
                                 "not describe a live defect, so nothing was written"
                             )
-                            return _finish(
-                                box,
-                                task,
-                                Dispatch(
-                                    task=task,
-                                    state="returned",
-                                    stages=stages,
-                                    arch=arch,
-                                    directory=directory,
-                                    notes=notes,
-                                    exit_code=1,
-                                    resumed_from=resumed_from,
-                                ),
-                                stamp,
-                                began,
-                                rail=rail,
-                            )
+                            return run.end("returned", 1)
                     else:
                         notes.append(
                             f"the reproduction failed before the change as it should: {tail}"
@@ -1234,7 +1106,7 @@ def dispatch(
                 notes.append(f"context: {context_pack.line(pack)}")
                 run_context = _with_exploration(context_pack.payload(pack), explained)
                 if engine_name == "steps":
-                    run = _run_steps(
+                    stepped = _run_steps(
                         box,
                         task,
                         config,
@@ -1249,88 +1121,52 @@ def dispatch(
                         previous=previous,
                         notes=notes,
                     )
-                    proposal = run.proposal
-                    steps = run.steps
-                    loop_stop = run.stop
-                    repeated = run.repeated
+                    proposal = stepped.proposal
+                    steps = stepped.steps
+                    loop_stop = stepped.stop
+                    repeated = stepped.repeated
                     applied = _applied_attempts(directory)
-                    if run.proposal is not None and run.proposal.status == "unapproved-write":
-                        return _finish(
-                            box,
-                            task,
-                            Dispatch(
-                                task=task,
-                                state="returned",
-                                stages=stages,
-                                arch=arch,
-                                directory=directory,
-                                notes=notes,
-                                exit_code=1,
-                                proposal=run.proposal,
-                                resumed_from=resumed_from,
-                                context=pack,
-                                engine=engine_name,
-                                level=execution.level,
-                                route_reason=execution.reason,
-                                steps=steps,
-                            ),
-                            stamp,
-                            began,
-                            rail=rail,
+                    if (
+                        stepped.proposal is not None
+                        and stepped.proposal.status == "unapproved-write"
+                    ):
+                        return run.end(
+                            "returned",
+                            1,
+                            proposal=stepped.proposal,
+                            context=pack,
+                            engine=engine_name,
+                            level=execution.level,
+                            route_reason=execution.reason,
+                            steps=steps,
                         )
                     if not applied:
                         if loop_stop is not None:
-                            return _finish(
-                                box,
-                                task,
-                                Dispatch(
-                                    task=task,
-                                    state="stopped",
-                                    stages=stages,
-                                    arch=arch,
-                                    directory=directory,
-                                    notes=notes,
-                                    exit_code=2,
-                                    proposal=run.proposal,
-                                    resumed_from=resumed_from,
-                                    context=pack,
-                                    stop_reason=loop_stop,
-                                    engine=engine_name,
-                                    level=execution.level,
-                                    route_reason=execution.reason,
-                                    steps=steps,
-                                    shape=shape_record,
-                                ),
-                                stamp,
-                                began,
-                                rail=rail,
-                            )
-                        return _finish(
-                            box,
-                            task,
-                            Dispatch(
-                                task=task,
-                                state="returned",
-                                stages=stages,
-                                arch=arch,
-                                directory=directory,
-                                notes=notes,
-                                exit_code=1,
-                                proposal=run.proposal,
-                                resumed_from=resumed_from,
+                            return run.end(
+                                "stopped",
+                                2,
+                                proposal=stepped.proposal,
                                 context=pack,
+                                stop_reason=loop_stop,
                                 engine=engine_name,
                                 level=execution.level,
                                 route_reason=execution.reason,
                                 steps=steps,
                                 shape=shape_record,
-                            ),
-                            stamp,
-                            began,
-                            rail=rail,
+                            )
+                        return run.end(
+                            "returned",
+                            1,
+                            proposal=stepped.proposal,
+                            context=pack,
+                            engine=engine_name,
+                            level=execution.level,
+                            route_reason=execution.reason,
+                            steps=steps,
+                            shape=shape_record,
                         )
                     attempt = applied[-1]
-                    own_check = run.self_check
+                    own_check = stepped.self_check
                     change = _accumulated_change(directory, applied) or (
                         attempt.directory / "change.diff"
                     )
@@ -1338,26 +1174,13 @@ def dispatch(
                     guard = _guard(box, task, config, directory)
                     if guard.stop is not None:
                         notes.append(guard.stop)
-                        return _finish(
-                            box,
-                            task,
-                            Dispatch(
-                                task=task,
-                                state="stopped",
-                                stages=stages,
-                                arch=arch,
-                                directory=directory,
-                                notes=notes,
-                                exit_code=2,
-                                resumed_from=resumed_from,
-                                stop_reason=guard.stop,
-                                engine=engine_name,
-                                level=execution.level,
-                                route_reason=execution.reason,
-                            ),
-                            stamp,
-                            began,
-                            rail=rail,
+                        return run.end(
+                            "stopped",
+                            2,
+                            stop_reason=guard.stop,
+                            engine=engine_name,
+                            level=execution.level,
+                            route_reason=execution.reason,
                         )
                     proposal = executor.propose(
                         config,
@@ -1382,55 +1205,29 @@ def dispatch(
                         notes.append(
                             f"the executor did not produce a usable change: {proposal.reason}"
                         )
-                        return _finish(
-                            box,
-                            task,
-                            Dispatch(
-                                task=task,
-                                state="returned",
-                                stages=stages,
-                                arch=arch,
-                                directory=directory,
-                                notes=notes,
-                                exit_code=1,
-                                proposal=proposal,
-                                resumed_from=resumed_from,
-                                context=pack,
-                                shape=shape_record,
-                                engine=engine_name,
-                                level=execution.level,
-                                route_reason=execution.reason,
-                            ),
-                            stamp,
-                            began,
-                            rail=rail,
+                        return run.end(
+                            "returned",
+                            1,
+                            proposal=proposal,
+                            context=pack,
+                            shape=shape_record,
+                            engine=engine_name,
+                            level=execution.level,
+                            route_reason=execution.reason,
                         )
                     if shape is not None and proposal.patch is not None:
                         problem = _shape_problem(shape, proposal.patch)
                         if problem is not None:
                             notes.append(problem)
-                            return _finish(
-                                box,
-                                task,
-                                Dispatch(
-                                    task=task,
-                                    state="returned",
-                                    stages=stages,
-                                    arch=arch,
-                                    directory=directory,
-                                    notes=notes,
-                                    exit_code=1,
-                                    proposal=proposal,
-                                    resumed_from=resumed_from,
-                                    context=pack,
-                                    shape=shape_record,
-                                    engine=engine_name,
-                                    level=execution.level,
-                                    route_reason=execution.reason,
-                                ),
-                                stamp,
-                                began,
-                                rail=rail,
+                            return run.end(
+                                "returned",
+                                1,
+                                proposal=proposal,
+                                context=pack,
+                                shape=shape_record,
+                                engine=engine_name,
+                                level=execution.level,
+                                route_reason=execution.reason,
                             )
                     if no_repeat is not None and proposal.patch is not None:
                         digest = _proposal_digest(box.project, proposal.patch)
@@ -1440,29 +1237,16 @@ def dispatch(
                                 "not applied, because the same answer cannot become a different "
                                 "verdict"
                             )
-                            return _finish(
-                                box,
-                                task,
-                                Dispatch(
-                                    task=task,
-                                    state="returned",
-                                    stages=stages,
-                                    arch=arch,
-                                    directory=directory,
-                                    notes=notes,
-                                    exit_code=1,
-                                    proposal=proposal,
-                                    resumed_from=resumed_from,
-                                    context=pack,
-                                    repeated=digest,
-                                    shape=shape_record,
-                                    engine=engine_name,
-                                    level=execution.level,
-                                    route_reason=execution.reason,
-                                ),
-                                stamp,
-                                began,
-                                rail=rail,
+                            return run.end(
+                                "returned",
+                                1,
+                                proposal=proposal,
+                                context=pack,
+                                repeated=digest,
+                                shape=shape_record,
+                                engine=engine_name,
+                                level=execution.level,
+                                route_reason=execution.reason,
                             )
                     patch = proposal.patch
         if patch is not None and not applied:
@@ -1478,27 +1262,14 @@ def dispatch(
                     shortcut,
                     {"findings": [item.as_dict() for item in findings]},
                 )
-                return _finish(
-                    box,
-                    task,
-                    Dispatch(
-                        task=task,
-                        state="returned",
-                        stages=stages,
-                        arch=arch,
-                        directory=directory,
-                        notes=notes,
-                        exit_code=1,
-                        proposal=proposal,
-                        resumed_from=resumed_from,
-                        context=pack,
-                        engine=engine_name,
-                        level=execution.level,
-                        route_reason=execution.reason,
-                    ),
-                    stamp,
-                    began,
-                    rail=rail,
+                return run.end(
+                    "returned",
+                    1,
+                    proposal=proposal,
+                    context=pack,
+                    engine=engine_name,
+                    level=execution.level,
+                    route_reason=execution.reason,
                 )
             contract = caesar.read_contract(contract_path)
             attempt = caesar.run_attempt(box.root, box.project, contract, patch, when=stamp)
@@ -1508,28 +1279,15 @@ def dispatch(
                     or attempt.reason
                 )
                 notes.append(f"the write gate refused the change: {detail}")
-                return _finish(
-                    box,
-                    task,
-                    Dispatch(
-                        task=task,
-                        state="returned",
-                        stages=stages,
-                        attempt=attempt,
-                        arch=arch,
-                        directory=directory,
-                        notes=notes,
-                        exit_code=1,
-                        proposal=proposal,
-                        resumed_from=resumed_from,
-                        context=pack,
-                        engine=engine_name,
-                        level=execution.level,
-                        route_reason=execution.reason,
-                    ),
-                    stamp,
-                    began,
-                    rail=rail,
+                return run.end(
+                    "returned",
+                    1,
+                    attempt=attempt,
+                    proposal=proposal,
+                    context=pack,
+                    engine=engine_name,
+                    level=execution.level,
+                    route_reason=execution.reason,
                 )
             # The change the gate applied is the change a reader must read: a task that
             # carried its patch and a task whose executor proposed one are the same fact here.
@@ -1553,81 +1311,42 @@ def dispatch(
             # Same rule as the Explorator: a declared Censor that never read the change
             # leaves the run unanswered, and the record must say so instead of closing.
             notes.append(_NO_CLOSE)
-            return _finish(
-                box,
-                task,
-                Dispatch(
-                    task=task,
-                    state="returned",
-                    stages=stages,
-                    arch=arch,
-                    attempt=attempt,
-                    directory=directory,
-                    notes=notes,
-                    exit_code=1,
-                    proposal=proposal,
-                    resumed_from=resumed_from,
-                    engine=engine_name,
-                    level=execution.level,
-                    route_reason=execution.reason,
-                    steps=steps,
-                ),
-                stamp,
-                began,
-                rail=rail,
+            return run.end(
+                "returned",
+                1,
+                attempt=attempt,
+                proposal=proposal,
+                engine=engine_name,
+                level=execution.level,
+                route_reason=execution.reason,
+                steps=steps,
             )
         notes.extend(_preparation_overrun(box, task, "Censor"))
         outcome = _censure(box, task, change, explained, directory, executor_config, notes)
         if outcome.stop is not None:
             notes.append(outcome.stop)
-            return _finish(
-                box,
-                task,
-                Dispatch(
-                    task=task,
-                    state="stopped",
-                    stages=stages,
-                    arch=arch,
-                    attempt=attempt,
-                    directory=directory,
-                    notes=notes,
-                    exit_code=2,
-                    proposal=proposal,
-                    resumed_from=resumed_from,
-                    stop_reason=outcome.stop,
-                    engine=engine_name,
-                    level=execution.level,
-                    route_reason=execution.reason,
-                    steps=steps,
-                ),
-                stamp,
-                began,
-                rail=rail,
+            return run.end(
+                "stopped",
+                2,
+                attempt=attempt,
+                proposal=proposal,
+                stop_reason=outcome.stop,
+                engine=engine_name,
+                level=execution.level,
+                route_reason=execution.reason,
+                steps=steps,
             )
         if outcome.refusal is not None:
             notes.append(_NO_CLOSE)
-            return _finish(
-                box,
-                task,
-                Dispatch(
-                    task=task,
-                    state="returned",
-                    stages=stages,
-                    arch=arch,
-                    attempt=attempt,
-                    directory=directory,
-                    notes=notes,
-                    exit_code=1,
-                    proposal=proposal,
-                    resumed_from=resumed_from,
-                    engine=engine_name,
-                    level=execution.level,
-                    route_reason=execution.reason,
-                    steps=steps,
-                ),
-                stamp,
-                began,
-                rail=rail,
+            return run.end(
+                "returned",
+                1,
+                attempt=attempt,
+                proposal=proposal,
+                engine=engine_name,
+                level=execution.level,
+                route_reason=execution.reason,
+                steps=steps,
             )
 
     sensitivity_report: sensitivity.Report | None = None
@@ -1679,39 +1398,26 @@ def dispatch(
     )
     if made is not None:
         notes.append(_commit_note(made))
-    return _finish(
-        box,
-        task,
-        Dispatch(
-            task=task,
-            state=state,
-            stages=stages,
-            attempt=attempt,
-            verify=verify,
-            arch=arch,
-            commit=made,
-            directory=directory,
-            notes=notes,
-            exit_code=0 if state == "closed" else 1,
-            proposal=proposal,
-            resumed_from=resumed_from,
-            review_cap=None if reader is None else reader.max_cents,
-            review_skipped=skipped or None,
-            context=pack,
-            self_check=own_check,
-            shape=shape_record,
-            engine=engine_name,
-            level=execution.level,
-            route_reason=execution.reason,
-            steps=steps,
-            stop_reason=loop_stop,
-            repeated=repeated,
-            compared=compared,
-            sensitivity=sensitivity_report,
-        ),
-        stamp,
-        began,
-        rail=rail,
+    return run.end(
+        state,
+        0 if state == "closed" else 1,
+        attempt=attempt,
+        verify=verify,
+        commit=made,
+        proposal=proposal,
+        review_cap=None if reader is None else reader.max_cents,
+        review_skipped=skipped or None,
+        context=pack,
+        self_check=own_check,
+        shape=shape_record,
+        engine=engine_name,
+        level=execution.level,
+        route_reason=execution.reason,
+        steps=steps,
+        stop_reason=loop_stop,
+        repeated=repeated,
+        compared=compared,
+        sensitivity=sensitivity_report,
     )
 
 
