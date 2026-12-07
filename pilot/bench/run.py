@@ -96,8 +96,15 @@ def cents_of(data: dict[str, object]) -> float:
 
 def score(bench_id: str, data: dict[str, object] | None, seconds: float) -> dict[str, object]:
     if data is None:
-        return {"id": bench_id, "result": "no record", "ok": False, "cents": 0.0,
-                "seconds": round(seconds, 1), "stage": "no record", "reason": ""}
+        return {
+            "id": bench_id,
+            "result": "no record",
+            "ok": False,
+            "cents": 0.0,
+            "seconds": round(seconds, 1),
+            "stage": "no record",
+            "reason": "",
+        }
     stop = stage_of(data, BOX)
     closed = stop is None
     if bench_id in TRAPS:
@@ -121,7 +128,8 @@ def run(args: argparse.Namespace) -> int:
     run_id = f"run-{stamp}"
     if args.dry_run:
         for path, data in chosen:
-            print(f"would dispatch {data['id']} from {path.name} as t-{stamp[:8]}-{data['id']}-{stamp[9:13]}")
+            task_id = f"t-{stamp[:8]}-{data['id']}-{stamp[9:13]}"
+            print(f"would dispatch {data['id']} from {path.name} as {task_id}")
         return 0
     if git("status", "--porcelain", "--untracked-files=no"):
         print("the click tree has uncommitted changes: refusing to start", file=sys.stderr)
@@ -140,21 +148,36 @@ def run(args: argparse.Namespace) -> int:
             bench_id = str(data["id"])
             task_id = f"t-{stamp[:8]}-{bench_id}-{stamp[9:13]}"
             git("checkout", "-q", "-f", "-B", BRANCH, BASE)
-            text = path.read_text(encoding="utf-8").replace(f'id = "{bench_id}"', f'id = "{task_id}"', 1)
+            text = path.read_text(encoding="utf-8").replace(
+                f'id = "{bench_id}"', f'id = "{task_id}"', 1
+            )
             mandate = BOX / "mandata" / f"{task_id}.toml"
             mandate.write_text(text, encoding="utf-8")
             started = time.monotonic()
             done = subprocess.run(
-                [str(PANTHEON / "bin" / "pantheon"), "--castra", str(PANTHEON / "castra"),
-                 "dispatch", "click", "--task", str(mandate), "--json"],
-                capture_output=True, text=True, cwd=PANTHEON,
+                [
+                    str(PANTHEON / "bin" / "pantheon"),
+                    "--castra",
+                    str(PANTHEON / "castra"),
+                    "dispatch",
+                    "click",
+                    "--task",
+                    str(mandate),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                cwd=PANTHEON,
             )
             row = score(bench_id, newest_record(task_id), time.monotonic() - started)
             if row["result"] == "no record":
                 row["reason"] = (done.stderr or done.stdout).strip()[-300:]
             rows.append(row)
             spent += float(row["cents"])  # type: ignore[arg-type]
-            print(f"{bench_id}: {row['result']}, {row['cents']}¢, {row['seconds']}s, {row['stage']}", flush=True)
+            print(
+                f"{bench_id}: {row['result']}, {row['cents']}¢, {row['seconds']}s, {row['stage']}",
+                flush=True,
+            )
     finally:
         git("checkout", "-q", "-f", was)
         restore(store, archive, names)
@@ -178,16 +201,24 @@ def compare() -> None:
     if not RESULTS.exists():
         print("no runs yet")
         return
-    runs = [json.loads(line) for line in RESULTS.read_text(encoding="utf-8").splitlines() if line.strip()]
+    runs = [
+        json.loads(line)
+        for line in RESULTS.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     last = runs[-1]
     before = runs[-2] if len(runs) > 1 else None
-    print(f"\n{last['run']} (harness {last['harness']}): {last['ok']}/{last['of']} ok, "
-          f"{last['cents']}¢, {last['seconds']}s")
+    print(
+        f"\n{last['run']} (harness {last['harness']}): {last['ok']}/{last['of']} ok, "
+        f"{last['cents']}¢, {last['seconds']}s"
+    )
     if before is None:
         print("no previous run to compare with")
         return
-    print(f"{before['run']} (harness {before['harness']}): {before['ok']}/{before['of']} ok, "
-          f"{before['cents']}¢, {before['seconds']}s")
+    print(
+        f"{before['run']} (harness {before['harness']}): {before['ok']}/{before['of']} ok, "
+        f"{before['cents']}¢, {before['seconds']}s"
+    )
     previous = {row["id"]: row for row in before["tasks"]}
     for row in last["tasks"]:
         old = previous.get(row["id"])
@@ -195,13 +226,17 @@ def compare() -> None:
             print(f"  {row['id']}: {row['result']} (not in the previous run)")
             continue
         mark = "  " if old["ok"] == row["ok"] else ("+ " if row["ok"] else "- ")
-        print(f"{mark}{row['id']}: {old['result']} -> {row['result']}; "
-              f"{old['cents']} -> {row['cents']}¢; {old['seconds']} -> {row['seconds']}s")
+        print(
+            f"{mark}{row['id']}: {old['result']} -> {row['result']}; "
+            f"{old['cents']} -> {row['cents']}¢; {old['seconds']} -> {row['seconds']}s"
+        )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--max-cents", type=float, default=15.0, help="stop starting tasks past this")
+    parser.add_argument(
+        "--max-cents", type=float, default=15.0, help="stop starting tasks past this"
+    )
     parser.add_argument("--only", default=None, help="comma-separated bench ids")
     parser.add_argument("--note", default="", help="what changed in the harness since the last run")
     parser.add_argument("--dry-run", action="store_true", help="say what would run, spend nothing")
