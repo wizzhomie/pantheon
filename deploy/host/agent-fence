@@ -1,0 +1,12 @@
+#!/bin/sh
+# Pantheon's agents may reach the internet, not the cloud's metadata service: from it a
+# process on this machine can read the instance's data and, with instance principals, cloud
+# credentials. Host agents are the group pantheon-agents; containers go through DOCKER-USER.
+# Idempotent: every rule is checked before it is inserted. Run at boot by agent-fence.service.
+set -e
+add() { tool=$1; shift; chain=$1; shift; $tool -C "$chain" "$@" 2>/dev/null || $tool -I "$chain" 1 "$@"; }
+add iptables OUTPUT -d 169.254.169.254 -m owner --gid-owner pantheon-agents --suppl-groups -j REJECT
+add ip6tables OUTPUT -d fd00:c1::a9fe:a9fe -m owner --gid-owner pantheon-agents --suppl-groups -j REJECT
+if iptables -n -L DOCKER-USER >/dev/null 2>&1; then
+  add iptables DOCKER-USER -d 169.254.169.254 -j REJECT
+fi

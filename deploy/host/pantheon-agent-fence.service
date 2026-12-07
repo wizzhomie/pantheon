@@ -1,0 +1,12 @@
+[Unit]
+Description=Pantheon agents: no cloud metadata service
+After=netfilter-persistent.service docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/pantheon/agent-fence
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
