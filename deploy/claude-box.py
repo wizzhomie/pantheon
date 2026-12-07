@@ -47,7 +47,9 @@ agent free on the host cannot write the other's. Both are in the group ``pantheo
 
 
 ON_HOST = frozenset(
-    name for name in os.environ.get("PANTHEON_ROLES_ON_HOST", "orchestrator").split(",") if name
+    name
+    for name in os.environ.get("PANTHEON_ROLES_ON_HOST", "orchestrator,architect").split(",")
+    if name
 )
 """Roles that left their container and work on the host as guests (ADR-097, ADR-098): their
 service is `deploy/host/pantheon-<box>-<role>.service`, so the compose file has no container for

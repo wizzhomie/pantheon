@@ -64,6 +64,10 @@ OPENED = (
     "--fix",
     "--draft",
 )
+OPENED_BY: dict[str, tuple[str, ...]] = {"dispatch": ("--task", "--routes")}
+"""Flags that name a file for one command only (elsewhere ``--task`` is a task id): resolved in
+the box like the rest, so a guest on the socket points at its desk, e.g.
+``--task claude/mcp/orchestrator/t-1.toml``."""
 ACCEPTANCE = ("accept", "approve")
 ACCEPTANCE_FLAGS = ("--accept", "--approve")
 SPENDING = ("role", "run", "dispatch", "step", "advance", "resume")
@@ -126,7 +130,7 @@ def parse(words: list[str], castra: Path) -> list[str]:
     if head in MAKES_BOX:
         raise Refused("a box is made at the owner's word; this door works inside one")
     box = _find(words, castra)
-    run = _walk(words[1:], box)
+    run = _walk(words[1:], box, OPENED + OPENED_BY.get(head, ()))
     if box is not None and head in SPENDING:
         _ceiling(box)
     run = _stamped(head, run)
@@ -145,7 +149,7 @@ def _find(words: list[str], castra: Path) -> boxes.Box | None:
     return None
 
 
-def _walk(words: list[str], box: boxes.Box | None) -> list[str]:
+def _walk(words: list[str], box: boxes.Box | None, opened: tuple[str, ...]) -> list[str]:
     """Every word as the box wrote it, with the files it names moved to the host's side."""
     run: list[str] = []
     index = 0
@@ -165,7 +169,7 @@ def _walk(words: list[str], box: boxes.Box | None) -> list[str]:
         if word == WATCH:
             raise Refused(f"{WATCH} never returns: ask once, read once")
         flag, _, inline = word.partition("=")
-        if flag in OPENED:
+        if flag in opened:
             if inline:
                 run.append(f"{flag}={_path(inline, box)}")
                 index += 1

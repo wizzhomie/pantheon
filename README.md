@@ -183,6 +183,33 @@ and a test compares the two runs instead of trusting the wiring.
 The harness is standard library only and needs no install: `bin/pantheon` runs from the checkout on
 the system Python. Its tests are the other half of `make check`.
 
+## Connecting an agent to the box
+
+The box is a service; an agent is a guest that connects to it (ADR-098). The socket is MCP on
+stdio, reached through the box's ssh door: any agent that can start an MCP server by a command
+can use it, whatever its provider.
+
+```console
+$ ssh -i <the role's key> ubuntu@<host> mcp        # the MCP server: the key decides the role
+$ claude mcp add --scope user pantheon -- ssh -i ~/.ssh/id_box -o BatchMode=yes ubuntu@localhost mcp
+```
+
+- **The key is the role.** Each key is a line in the host's `authorized_keys` with
+  `command="…/bin/pantheon-remote"`; the architect's line adds `--reads-only`, and the door's far
+  end then refuses anything that writes (`dispatch`, a plain `know build`). The rule is on the
+  box's side, so a guest calling ssh itself meets it too.
+- **The tools.** `read_rules(box)` returns the role's soul, the box's rules and the role's
+  `handoff.md`: call it first and after every compaction. `pantheon(command)` runs one box command
+  through the door (`status docflow`, `dispatch docflow --task claude/mcp/orchestrator/t-1.toml`).
+  `desk_write`, `desk_read` and `desk_list` work on the role's desk inside the box,
+  `castra/<box>/claude/mcp/<role>/`: tasks, contracts and drafts go there, and so does the handoff
+  the next guest in this role reads.
+- **The fence is the project's, not the agent's** (ADR-097). On the host each role is its own OS
+  user in the group `pantheon-agents`: free to use a shell, the internet and the installed tools,
+  with the owner's secrets, the project's tree and the box's records closed to it by the system.
+  It reads the project through a mirror that follows the box's branch, and changes it only through
+  the door. The host units are in `deploy/host/`.
+
 ## Why a box
 
 A project gets its own box — a directory with its own container, its own records (`fasti/`) and its own memory —

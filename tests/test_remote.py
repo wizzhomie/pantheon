@@ -31,7 +31,21 @@ def test_a_command_goes_through_with_its_own_flags(tmp_path: Path) -> None:
         "--routes",
         "mine.toml",
     ]
-    assert remote.parse(words, box.root.parent) == words
+    run = remote.parse(words, box.root.parent)
+    assert run[3] == str(box.root / "t-1")
+    assert run[-1] == str(box.root / "mine.toml")
+    assert run[:3] + run[4:-1] == words[:3] + words[4:-1]
+
+
+def test_a_dispatch_task_is_read_inside_the_box(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    desk = "claude/mcp/orchestrator/t-1.toml"
+    run = remote.parse(["dispatch", "probe", "--task", desk], box.root.parent)
+    assert run[-1] == str(box.root / desk)
+    with pytest.raises(remote.Refused):
+        remote.parse(["dispatch", "probe", "--task", "/etc/passwd"], box.root.parent)
+    asked = remote.parse(["role", "ask", "probe", "--task", "rag"], box.root.parent)
+    assert asked[-1] == "rag"
 
 
 def test_a_read_is_not_closed_by_the_money_ceiling(
