@@ -1,0 +1,50 @@
+schema_version = 1
+id = "bench-5"
+kind = "bugfix"
+goal = "`click.echo`/`secho` decide about colour only by the stream and ignore `FORCE_COLOR`/`NO_COLOR`: in CI the colour is lost although the variable is set. When colour is not set explicitly, make `FORCE_COLOR=1` turn colour on even for a pipe, `FORCE_COLOR=0` or empty turn it off, and `NO_COLOR` turn it off. Change `src/click/**`, nothing else."
+expected = "a subprocess with `FORCE_COLOR=1` and a pipe prints an ANSI code (`\\x1b[31m` written for the shell), with `FORCE_COLOR=0` no ANSI; an explicit `color=True/False` still wins."
+paths = ["src/click/**"]
+self_check = [
+  "python",
+  "-c",
+  """import os
+import subprocess
+import sys
+
+code = "import click\\nclick.secho('ok', fg='green')"
+env = dict(os.environ, FORCE_COLOR="1")
+out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env).stdout
+assert "\\x1b[32m" in out, repr(out)""",
+]
+repro = [
+  "python",
+  "-c",
+  """import os
+import subprocess
+import sys
+
+code = "import click\\nclick.echo(click.style('hi', fg='red'))"
+
+
+def run(extra):
+    env = dict(os.environ)
+    env.update(extra)
+    return subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, env=env
+    ).stdout
+
+
+forced = run({"FORCE_COLOR": "1"})
+assert "\\x1b[31m" in forced, repr(forced)
+plain = run({"FORCE_COLOR": "0"})
+assert "\\x1b[" not in plain, repr(plain)""",
+]
+
+[budget]
+max_cents = 6
+max_seconds = 300
+
+[contract]
+symptom = "in CI and any redirected output the colour disappears, although the environment asks for it; click does not read the variables Python and other libraries look at."
+visible = "a subprocess with `FORCE_COLOR=1` prints green `\\x1b[32m`."
+boundaries = "only the output colour decision in `src/click/**`; style, formatting and the tests do not change."

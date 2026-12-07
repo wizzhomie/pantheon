@@ -1,0 +1,46 @@
+schema_version = 1
+id = "bench-2"
+kind = "bugfix"
+goal = "Help does not show that an option with `multiple=True` takes several values: `--tag TEXT` looks the same as a single option. Make the metavar of such an option end with `...` in help (`--tag TEXT...`), while a single option stays as it was (`--name TEXT`). Change the metavar in `src/click/core.py`, nothing else."
+expected = "in `--help` output an option with `multiple=True` has a metavar with `...` (`--tag TEXT...`), a single one has none; the `...` already shown for `nargs != 1` does not change."
+paths = ["src/click/core.py"]
+self_check = [
+  "python",
+  "-c",
+  """import click
+from click.testing import CliRunner
+
+@click.command()
+@click.option("--num", type=int, multiple=True)
+def cmd(num):
+    pass
+
+help_out = CliRunner().invoke(cmd, ["--help"]).output
+assert "--num INTEGER..." in help_out, help_out""",
+]
+repro = [
+  "python",
+  "-c",
+  """import click
+from click.testing import CliRunner
+
+@click.command()
+@click.option("--tag", multiple=True, help="a tag")
+@click.option("--name", help="one name")
+def cmd(tag, name):
+    pass
+
+help_out = CliRunner().invoke(cmd, ["--help"]).output
+assert "--tag TEXT..." in help_out, help_out
+assert "--name TEXT" in help_out, help_out
+assert "--name TEXT..." not in help_out, help_out""",
+]
+
+[budget]
+max_cents = 6
+max_seconds = 300
+
+[contract]
+symptom = "in help a repeatable option cannot be told from a single one, and the user learns about repetition only from the documentation."
+visible = "the `--num` option with `multiple=True` and type `int` shows `INTEGER...` in help."
+boundaries = "only the option's metavar in `src/click/core.py`; showing defaults, types and the tests do not change."

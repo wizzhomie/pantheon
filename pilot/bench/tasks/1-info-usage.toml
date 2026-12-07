@@ -1,0 +1,53 @@
+schema_version = 1
+id = "bench-1"
+kind = "bugfix"
+goal = "`Context.to_info_dict()` builds the dictionary for documentation generators, but it has no usage line for the command. Add a `usage` key to the command's dictionary holding the string `Command.get_usage()` returns, without the `Usage: ` prefix and without the trailing newline (for example `cmd [OPTIONS]`); the same for groups and subcommands. Change nothing else and do not touch the tests."
+expected = "`click.Context(cmd, info_name='cmd').to_info_dict()['command']['usage']` equals `cmd [OPTIONS]`; for a group, `grp [OPTIONS] COMMAND [ARGS]...`; for a subcommand the string contains its path and ends with `sub [OPTIONS]`."
+paths = ["src/click/core.py"]
+self_check = [
+  "python",
+  "-c",
+  """import click
+
+@click.command()
+@click.argument("name")
+def greet(name):
+    pass
+
+info = click.Context(greet, info_name="greet").to_info_dict()["command"]
+assert info.get("usage") == "greet [OPTIONS] NAME", info.get("usage")""",
+]
+repro = [
+  "python",
+  "-c",
+  """import click
+
+@click.command()
+@click.option("--x")
+def cmd(x):
+    pass
+
+info = click.Context(cmd, info_name="cmd").to_info_dict()["command"]
+assert info.get("usage") == "cmd [OPTIONS]", info.get("usage")
+
+@click.group()
+def grp():
+    pass
+
+@grp.command()
+def sub():
+    pass
+
+info2 = click.Context(grp, info_name="grp").to_info_dict()["command"]
+assert info2["usage"] == "grp [OPTIONS] COMMAND [ARGS]...", info2["usage"]
+assert info2["commands"]["sub"]["usage"].endswith("sub [OPTIONS]"), info2["commands"]["sub"]""",
+]
+
+[budget]
+max_cents = 6
+max_seconds = 300
+
+[contract]
+symptom = "a documentation generator gets everything from the dictionary except the usage line, and has to build it by walking the context."
+visible = "a command with an argument gets `usage` equal to `greet [OPTIONS] NAME` in the dictionary."
+boundaries = "only `src/click/core.py`; `get_usage` and the formatter do not change, the tests are not touched."

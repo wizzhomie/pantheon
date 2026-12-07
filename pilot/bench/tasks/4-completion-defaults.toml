@@ -1,0 +1,62 @@
+schema_version = 1
+id = "bench-4"
+kind = "bugfix"
+goal = "Shell completion computes default values: the factory from `default=` is called on every completion request, so expensive defaults slow down the tab key. Make parsing for completion (`resilient_parsing`) not compute defaults, while a normal run of the command still computes them. Change `src/click/core.py`."
+expected = "`ShellComplete(...).get_completions([...])` does not call the default factory (counter 0) and returns the choices; a normal call of the command computes the default once."
+paths = ["src/click/core.py"]
+self_check = [
+  "python",
+  "-c",
+  """import click
+from click.shell_completion import ShellComplete
+
+calls = []
+
+def lazy_default():
+    calls.append(1)
+    return "x"
+
+@click.command()
+@click.option("--cfg", default=lazy_default)
+@click.option("--mode", type=click.Choice(["fast", "slow"]))
+def cmd(cfg, mode):
+    pass
+
+items = ShellComplete(cmd, {}, "cmd", "_CMD_COMPLETE").get_completions(["--mode"], "")
+assert [i.value for i in items] == ["fast", "slow"], items
+assert calls == [], calls""",
+]
+repro = [
+  "python",
+  "-c",
+  """import click
+from click.shell_completion import ShellComplete
+from click.testing import CliRunner
+
+calls = []
+
+def lazy_default():
+    calls.append(1)
+    return "x"
+
+@click.command()
+@click.option("--name", default=lazy_default)
+@click.option("--color", type=click.Choice(["auto", "always", "never"]))
+def cmd(name, color):
+    pass
+
+items = ShellComplete(cmd, {}, "cmd", "_CMD_COMPLETE").get_completions(["--color"], "")
+assert [i.value for i in items] == ["auto", "always", "never"], items
+assert calls == [], calls
+CliRunner().invoke(cmd, [])
+assert calls == [1], calls""",
+]
+
+[budget]
+max_cents = 6
+max_seconds = 300
+
+[contract]
+symptom = "every completion request calls the default factory, and suggestions wait for an expensive computation completion does not need."
+visible = "for the `--cfg` option with a default factory, completion on `--mode` does not call the factory and returns `fast`/`slow`."
+boundaries = "only computing defaults during parsing in `src/click/core.py`; parsing itself, default values and the tests do not change."
