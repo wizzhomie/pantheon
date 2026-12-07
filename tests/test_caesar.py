@@ -465,9 +465,10 @@ def test_the_reproduction_becomes_a_check_beside_the_policy(tmp_path: Path) -> N
     (project / ".trajan" / "policy.toml").write_text(
         'name = "probe"\n\n[budget]\nmax_checks = 3\n', encoding="utf-8"
     )
-    policy = augustus._policy_with_repro(
-        project, ("python", "-c", "print(1)"), tmp_path / "out"
+    policy = augustus._task_policy(
+        project, tmp_path / "out", repro=("python", "-c", "print(1)")
     )
+    assert policy is not None
     data = tomllib.loads(policy.read_text(encoding="utf-8"))
     assert data["name"] == "probe"
     assert data["budget"]["max_checks"] == 3

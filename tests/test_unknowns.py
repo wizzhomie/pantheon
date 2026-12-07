@@ -549,3 +549,29 @@ def test_a_cut_change_is_named_even_without_a_file_count(tmp_path: Path) -> None
 
     assert any("cut before the reviewer saw it" in item for item in gaps)
     assert not any("changed files" in item for item in gaps), "a cut count means nothing"
+
+
+@requires_trajan
+def test_a_check_the_orchestrator_skipped_does_not_run_and_the_verdict_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-099: a failing check the task left out cannot hold the verdict, and is named."""
+    project, box = make_box(tmp_path)
+    failing = PASSING + (
+        '\n[[checks]]\nid = "never"\nargv = ["python", "-c", "raise SystemExit(1)"]\n'
+        'purpose = "a check that always fails"\n'
+    )
+    (project / ".trajan" / "policy.toml").write_text(failing, encoding="utf-8")
+    git(project, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "policy")
+    patch = make_patch(tmp_path, project)
+    skip = 'skip_checks = ["never"]\nskip_why = "the change cannot reach what it covers"\n'
+    text = TASK.replace("\n[contract]", skip + "\n[contract]")
+    task = write_task(tmp_path, with_change(patch, text))
+    code = main(
+        ["--castra", str(box.root.parent), "dispatch", box.name, "--task", str(task), "--json"]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0 and payload["state"] == "closed", payload["notes"]
+    said = [item for item in payload["unknowns"] if "left out the check(s) never" in item]
+    assert said and "cannot reach what it covers" in said[0]
+    assert "left out the check(s) never" in outbox(box, capsys)

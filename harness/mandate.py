@@ -55,6 +55,8 @@ TASK_KEYS = frozenset(
         "why",
         "chain",
         "chain_why",
+        "skip_checks",
+        "skip_why",
     }
 )
 MODES = ("manual", "auto")
@@ -209,6 +211,17 @@ class Task:
 
     chain_why: str | None = None
     """Why the route is the one it is: required when the orchestrator declares an empty chain."""
+
+    skip_checks: tuple[str, ...] = ()
+    """Checks of the project's policy this task does not run (ADR-099): the orchestrator's call.
+
+    The project declares its checks once; which of them a task needs is decided per task, by
+    the orchestrator, and never silently: the verdict names every check left out and why, so a
+    green verdict is read as exactly as wide as what ran.
+    """
+
+    skip_why: str | None = None
+    """Why the skipped checks cannot be touched by this change: required with ``skip_checks``."""
 
     max_steps: int | None = None
     """How many calls this task may make: the task's ceiling, lowered by the box's.
@@ -557,6 +570,25 @@ def read_task(path: Path) -> Task:
             f"{path}: chain is declared empty: taking the repair alone is a choice too, and "
             "chain_why must say why it is the right one for this task"
         )
+    skip_raw = data.get("skip_checks", [])
+    if not isinstance(skip_raw, list) or not all(
+        isinstance(item, str) and item.strip() for item in skip_raw
+    ):
+        raise boxes.HarnessError(f"{path}: skip_checks must be a list of check ids")
+    skip_checks = tuple(item.strip() for item in skip_raw)
+    if len(set(skip_checks)) != len(skip_checks):
+        raise boxes.HarnessError(f"{path}: skip_checks names a check twice")
+    skip_why_raw = data.get("skip_why")
+    if skip_why_raw is not None and not isinstance(skip_why_raw, str):
+        raise boxes.HarnessError(f"{path}: skip_why must be a string")
+    skip_why = _text(skip_why_raw)
+    if skip_checks and skip_why is None:
+        raise boxes.HarnessError(
+            f"{path}: skip_checks leaves checks out, and skip_why must say why this change "
+            "cannot touch what they cover"
+        )
+    if not skip_checks and skip_why is not None:
+        raise boxes.HarnessError(f"{path}: skip_why explains a skip, but skip_checks is empty")
     contract = _contract(data.get("contract"), path)
     parent = _text(data.get("parent"))
     why = _text(data.get("why"))
@@ -607,6 +639,8 @@ def read_task(path: Path) -> Task:
         why=why,
         chain=chain,
         chain_why=chain_why,
+        skip_checks=skip_checks,
+        skip_why=skip_why,
     )
 
 
@@ -785,6 +819,10 @@ def task_text(task: Task, *, change: Path | None = None) -> str:
         lines.append("chain = [" + ", ".join(_quote(item) for item in task.chain) + "]")
     if task.chain_why is not None:
         lines.append(f"chain_why = {_quote(task.chain_why)}")
+    if task.skip_checks:
+        lines.append("skip_checks = [" + ", ".join(_quote(item) for item in task.skip_checks) + "]")
+    if task.skip_why is not None:
+        lines.append(f"skip_why = {_quote(task.skip_why)}")
     if task.mode != "manual":
         lines.append(f"mode = {_quote(task.mode)}")
     if task.role != "executor":

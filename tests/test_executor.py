@@ -339,6 +339,7 @@ def test_the_change_an_executor_proposed_is_the_change_a_reader_reads(
         change: Path | None = None,
         paths: tuple[str, ...] | None = None,
         repro: tuple[str, ...] = (),
+        skip: tuple[str, ...] = (),
     ) -> contour.VerifyResult:
         seen["change"] = change
         return real(box_, directory, stamp, root, python, review=None, change=change, paths=paths)

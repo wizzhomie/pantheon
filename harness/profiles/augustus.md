@@ -17,6 +17,9 @@ a record, not to "make it pretty". You are not the judge of your own result: the
 3. Cost is part of the answer: how many tokens and how much money went in, not "cheap".
 4. If there is no contour — say so. A missing check must be visible, not painted green.
 5. The task's budget is a limit, not a wish: you count first, then you do.
+6. Which declared checks a task runs is your call (ADR-099): leave a check out only with
+   `skip_checks` and a `skip_why` that says what the change cannot reach. Skip what the change
+   cannot touch, never what might fail; the verdict names every skip.
 
 ## How you answer
 

@@ -569,6 +569,7 @@ def _run_steps(
                 trajan_python,
                 paths=attempt.paths or None,
                 label=f"step-{turn}",
+                skip=task.skip_checks,
             )
             (attempt.directory / BOX_CHECK_FILE).write_text(
                 json.dumps(box_check, indent=2) + "\n", encoding="utf-8"
@@ -632,6 +633,7 @@ def _box_check(
     *,
     paths: tuple[str, ...] | None,
     label: str,
+    skip: tuple[str, ...] = (),
 ) -> dict[str, object]:
     """The project's own checks on the tree as the gate has just left it.
 
@@ -651,6 +653,7 @@ def _box_check(
             root=trajan_root,
             python=trajan_python,
             out=out,
+            policy=_task_policy(box.project, out, skip=skip),
             paths=paths,
             box_root=box.root,
         )
@@ -987,6 +990,7 @@ def dispatch(
             run.change,
             paths=_verification_paths(box, run.changed_paths, notes),
             repro=task.repro,
+            skip=task.skip_checks,
         )
         notes.extend(verify.reasons)
     else:
@@ -1079,10 +1083,32 @@ def _admit(
     gap = spec.check(box, task)
     if gap is not None:
         return _refused_before_start(box.root, stamp, task, directory, gap)
+    skip = _skip_refusal(box, task)
+    if skip is not None:
+        return _refused_before_start(box.root, stamp, task, directory, skip)
     rail = rails.check(box, milestone=task.milestone, outside=task.outside_plan)
     if rail.refusal is not None:
         return _refused_before_start(box.root, stamp, task, directory, rail.refusal, rail=rail)
     return rail
+
+
+def _skip_refusal(box: boxes.Box, task: Task) -> str | None:
+    """A skip the policy cannot honour: a check it does not declare, or every check it has."""
+    if not task.skip_checks:
+        return None
+    declared = contour.policy_check_ids(box.project)
+    unknown = [name for name in task.skip_checks if name not in declared]
+    if unknown:
+        return (
+            f"skip_checks names {', '.join(unknown)}, which the project's policy does not "
+            f"declare (it has: {', '.join(declared) or 'no checks'}): nothing was asked"
+        )
+    if set(declared) <= set(task.skip_checks):
+        return (
+            "skip_checks leaves out every check the project declares: a verdict with nothing "
+            "run is not a verdict, so the task does not start"
+        )
+    return None
 
 
 def _explore(run: _Run, *, executor_config: executor.ExecutorConfig | None) -> Dispatch | None:
@@ -1914,6 +1940,7 @@ def resume(
         paths=_verification_paths(
             box, attempt.paths if attempt is not None else _attempt_paths(last_attempt), notes
         ),
+        skip=task.skip_checks,
     )
     notes.extend(verify.reasons)
     state = _state(verify, None)
@@ -2152,6 +2179,7 @@ def _verify(
     change: Path | None = None,
     paths: tuple[str, ...] | None = None,
     repro: tuple[str, ...] = (),
+    skip: tuple[str, ...] = (),
 ) -> contour.VerifyResult:
     """Run the checks, and the reader too when both a reviewer and a change exist.
 
@@ -2165,7 +2193,7 @@ def _verify(
     if review is None or change is None:
         review = None
         change = None
-    policy = _policy_with_repro(box.project, repro, out) if repro else None
+    policy = _task_policy(box.project, out, repro=repro, skip=skip)
     return contour.run_verify(
         box.project,
         root=trajan_root,
@@ -2191,21 +2219,27 @@ timeout_s = 120
 """
 
 
-def _policy_with_repro(project: Path, repro: tuple[str, ...], out: Path) -> Path:
-    """The project's policy plus one check: the task's own reproduction, run as evidence.
+def _task_policy(
+    project: Path, out: Path, *, repro: tuple[str, ...] = (), skip: tuple[str, ...] = ()
+) -> Path | None:
+    """The project's policy as this task runs it: without the checks the orchestrator skipped
+    (ADR-099), plus the task's own reproduction as one more check; None when it is unchanged.
 
-    Written by appending a ``[[checks]]`` table, so the policy stays data and the box does not
-    re-serialise a file it only reads. The check has no ``when_paths``: the input is the point,
-    not the paths the change touches.
+    Written beside the run, never over the project's file: the policy stays the project's, and
+    the copy is the record of what this verdict actually asked for. The reproduction is appended
+    as a ``[[checks]]`` table with no ``when_paths``: the input is the point, not the paths.
     """
-    source = project / ".trajan" / "policy.toml"
+    if not repro and not skip:
+        return None
+    source = project / contour.POLICY_FILE
     text = source.read_text(encoding="utf-8") if source.is_file() else ""
+    text = contour.without_checks(text, skip)
     out.mkdir(parents=True, exist_ok=True)
-    argv = ", ".join(json.dumps(item) for item in repro)
-    target = out / "policy-repro.toml"
-    target.write_text(
-        text.rstrip("\n") + "\n" + REPRO_CHECK.format(argv=argv), encoding="utf-8"
-    )
+    if repro:
+        argv = ", ".join(json.dumps(item) for item in repro)
+        text = text.rstrip("\n") + "\n" + REPRO_CHECK.format(argv=argv)
+    target = out / ("policy-repro.toml" if repro else "policy-task.toml")
+    target.write_text(text, encoding="utf-8")
     return target
 
 

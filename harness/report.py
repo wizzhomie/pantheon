@@ -979,6 +979,11 @@ def _unknowns(result: Dispatch) -> list[str]:
         unknown.append("the executor reported no cost: the budget could not be checked")
     if not task.budget:
         unknown.append("the task declared no budget: nothing limited this run")
+    if task.skip_checks:
+        unknown.append(
+            f"the orchestrator left out the check(s) {', '.join(task.skip_checks)}: "
+            f"{task.skip_why} — the verdict says nothing about what they cover"
+        )
     unknown.extend(_chain_unknowns(result))
     return unknown
 

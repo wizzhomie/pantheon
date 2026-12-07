@@ -3071,3 +3071,35 @@ Claude only, and a guest of another provider is still to pass the same acceptanc
 - The run found a gap, closed in the same change: dispatch's `--task` and `--routes` were read
   relative to the harness, so a guest could not name a task on its desk. They are now resolved in
   the box like every other file the door opens.
+
+## ADR-099. Which checks a task runs is the orchestrator's call, said out loud
+
+**Accepted 2026-12-07** at the owner's word ("2", choosing full freedom over a map the owner
+approves or a skip only at the owner's word). The owner's aim: Pantheon is one environment any
+project stands in, and which of a project's checks a change needs is decided inside the box — by
+the owner or the orchestrator — not tuned per project in this repository.
+
+**The problem.** A project declares its checks once (`.trajan/policy.toml`), and every task ran
+all of them unless a check's `when_paths` narrowed it. For DocFlow that meant the assistant's
+suite on a change to one page template: minutes of waiting on each round of design work, and the
+only remedy was editing the project's own policy for a decision that belongs to one task.
+
+**Decision.**
+
+1. A task may carry `skip_checks` (check ids of the project's policy) and must then carry
+   `skip_why`: what the change cannot reach. Both freeze with the task.
+2. The box refuses, before anything is paid for, a skip of a check the policy does not declare
+   and a skip of every check it declares: a verdict with nothing run is not a verdict.
+3. The verdict and the checks between steps run a copy of the policy without the skipped checks,
+   written beside the run (`policy-task.toml`, or `policy-repro.toml` with the task's own
+   reproduction); the project's file is never changed.
+4. Every skip is named in "what we did not check" with the orchestrator's reason, so a green
+   verdict reads exactly as wide as what ran.
+5. The rule for the orchestrator: skip what the change cannot touch, never what might fail.
+
+**The price, named.** The honesty of a skip rests on the record, not on a mechanism: an
+orchestrator that wants green can leave out the check that would hold it, and only the line in
+the verdict shows it. The owner chose this over a map of checks to paths he approves, for speed.
+If a skip is found to have hidden a failure, the fallback is that map (`when_paths` declared once
+per project and approved), not a ban on skipping.
+

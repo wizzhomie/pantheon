@@ -27,6 +27,7 @@ import os
 import subprocess
 import sys
 import time
+import tomllib
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -242,6 +243,55 @@ def trajan_python(root: Path, chosen: str | None = None) -> Path:
     return venv if venv.is_file() else Path(sys.executable)
 
 
+POLICY_FILE = Path(".trajan") / "policy.toml"
+
+
+def policy_check_ids(project: Path) -> tuple[str, ...]:
+    """The ids of the checks the project's policy declares, in its order."""
+    source = project / POLICY_FILE
+    if not source.is_file():
+        return ()
+    try:
+        data = tomllib.loads(source.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise boxes.HarnessError(f"{source} does not parse: {error}") from error
+    checks = data.get("checks")
+    if not isinstance(checks, list):
+        return ()
+    return tuple(str(item.get("id")) for item in checks if isinstance(item, dict))
+
+
+def without_checks(text: str, skip: tuple[str, ...]) -> str:
+    """The policy text with the named ``[[checks]]`` tables taken out, everything else as written.
+
+    Cut by table, not re-serialised: the box only reads the project's policy, so the copy keeps
+    its comments and order. A ``[checks.x]`` sub-table travels with the check above it.
+    """
+    if not skip:
+        return text
+    blocks: list[list[str]] = [[]]
+    for line in text.splitlines(keepends=True):
+        header = line.strip()
+        if header.startswith("[") and not (
+            header.startswith("[checks.") or header.startswith("[[checks.")
+        ):
+            blocks.append([])
+        blocks[-1].append(line)
+    kept: list[str] = []
+    for block in blocks:
+        body = "".join(block)
+        if body.lstrip().startswith("[[checks]]"):
+            try:
+                parsed = tomllib.loads(body)
+            except tomllib.TOMLDecodeError:
+                parsed = {}
+            items = parsed.get("checks")
+            if isinstance(items, list) and items and items[0].get("id") in skip:
+                continue
+        kept.append(body)
+    return "".join(kept)
+
+
 def run_verify(
     project: Path,
     *,
@@ -269,7 +319,7 @@ def run_verify(
     with the run that paid it.
     """
     out.mkdir(parents=True, exist_ok=True)
-    policy_path = policy or project / ".trajan" / "policy.toml"
+    policy_path = policy or project / POLICY_FILE
     evidence = (
         digest(
             project,
