@@ -71,6 +71,7 @@ modules = [
     "harness.aurelius",
     "harness.container",
     "harness.executor",
+    "harness.preview",
 ]
 independent = true
 

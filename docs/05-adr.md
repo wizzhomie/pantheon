@@ -3103,3 +3103,39 @@ the verdict shows it. The owner chose this over a map of checks to paths he appr
 If a skip is found to have hidden a failure, the fallback is that map (`when_paths` declared once
 per project and approved), not a ban on skipping.
 
+
+## ADR-100. A draft runs before the gate, as a user that owns nothing
+
+**Accepted 2026-12-07** at the owner's word ("давай"). The owner's aim: design work is a loop —
+change, look, change again — and waiting for the project's checks on every turn of it is the
+wrong price; yet the project still changes only through the gate, once, when the draft is taken.
+
+**What was found on the way (a fact, not a guess).** Trajan runs a project's checks as the
+owner's user, limited only by memory and file size. A patch that passes Caesar's paths can carry
+any code, and the tests run it: an agent that cannot write the project can still run code with
+the owner's rights, secrets included. ADR-097's "only the door writes" does not close this — the
+door also executes. A preview would widen it: it starts the project with the draft's code.
+
+**Decision.**
+
+1. **The runner user** `pantheon-run`: a system user with no login, no sudo, no docker, in the
+   group `pantheon-agents` so the metadata fence holds for it. Its tools (the project's Python
+   environment, a headless browser) are copies in the root-owned `/srv/pantheon/tools`; its home
+   `/srv/pantheon/run` is the only place it writes. Set up by `deploy/host/runner-setup.sh`.
+2. **`pantheon preview <box> [--patch <draft>]`**: the project's committed tree (`git archive
+   HEAD`, so no untracked file and no secret) is unpacked as the runner, the draft applied on top,
+   and the project started as a transient systemd unit under the runner with memory and task
+   limits; then the declared pages are photographed as the runner, desktop and phone, into the
+   box's `previews/shots/`. `--stop` stops it. A draft that does not apply starts nothing.
+3. **The box declares how its project starts** in `persona/preview.toml` (argv, host, port, url,
+   env, pages, memory); the harness knows nothing about any project. DocFlow's declaration starts
+   it without its database and without background jobs, on the tailnet address only.
+4. **Taking the draft** is an ordinary `dispatch` whose task carries the same patch: one pass
+   through Caesar and Trajan, with the checks the orchestrator chose (ADR-099).
+5. **Next:** the gate's own checks move to the runner too, so the hole above closes for every
+   task, not only for previews.
+
+**The price, named.** The runner's tools are copies: when the project's dependencies change, the
+copy is refreshed by the setup script, or the preview runs the old ones. The browser is a copy of
+a cache, not an installed package. The preview has no database, so a page that needs one shows
+its empty or unavailable state.

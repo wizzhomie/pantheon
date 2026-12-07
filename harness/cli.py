@@ -44,6 +44,7 @@ from . import (
     knowledge,
     mutation,
     preflight,
+    preview,
     rails,
     records,
     reviewer,
@@ -333,6 +334,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     stuck_parser.add_argument("--json", action="store_true", help="the report as JSON")
     stuck_parser.set_defaults(handler=_stuck)
+
+    preview_parser = commands.add_parser(
+        "preview",
+        help="the workbench: start the project's committed tree with a draft patch on top, as "
+        "the runner user, and take screenshots (persona/preview.toml says how it starts)",
+    )
+    preview_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    preview_parser.add_argument("--patch", default=None, help="the draft: a diff in the box")
+    preview_parser.add_argument("--stop", action="store_true", help="stop the box's preview")
+    preview_parser.add_argument("--json", action="store_true", help="the answer as JSON")
+    preview_parser.set_defaults(handler=_preview)
 
     ledger_parser = commands.add_parser(
         "records",
@@ -1007,6 +1019,19 @@ def _stuck(args: argparse.Namespace, root: Path) -> int:
     else:
         print("\n".join(stuck.render(report)))
     return 0
+
+
+def _preview(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    if args.stop:
+        result = preview.stop(box)
+    else:
+        result = preview.start(box, Path(args.patch) if args.patch else None)
+    if args.json:
+        print(json.dumps(preview.as_json(result), indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(preview.render(result)))
+    return 0 if result.status in ("running", "stopped") else 1
 
 
 def _records(args: argparse.Namespace, root: Path) -> int:
