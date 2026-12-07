@@ -346,7 +346,18 @@ def main(argv: list[str] | None = None) -> int:
     if words[0] in ("help", "-h", "--help"):
         print(_frame())
         return 0
-    reads_only = READS_ONLY_FLAG in (sys.argv[1:] if argv is None else argv)
+    flags = sys.argv[1:] if argv is None else argv
+    reads_only = READS_ONLY_FLAG in flags
+    if words == ["mcp"]:
+        # The socket (ADR-098): the same frame, spoken as MCP on this ssh channel's stdio.
+        from . import mcp
+
+        role = flags[flags.index("--role") + 1] if "--role" in flags[:-1] else None
+        socket = mcp.Socket(
+            castra_root(), role or ("architect" if reads_only else "orchestrator"), reads_only
+        )
+        mcp.serve(socket, sys.stdin, sys.stdout)
+        return 0
     try:
         if reads_only:
             admit_reads(words)

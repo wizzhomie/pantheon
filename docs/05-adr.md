@@ -3011,3 +3011,38 @@ opening the home.
 records are unwritable, the owner's secrets and other homes are unreadable, the metadata service
 is refused, the internet and the installed tools answer, and one task goes through the door with a
 verdict the code computed.
+
+## ADR-098. The box is a service with a socket: any agent connects to it through MCP
+
+**Accepted 2026-12-07** at the owner's word ("давай"). The owner's aim: the box stays as it is, on
+its own, and an agent does not live inside it; the agent works on the box from its own chat, and it
+can be any agent from any provider.
+
+**Decision.**
+
+1. **The box is the service, the agent is a guest.** The box keeps its records, its memory, its
+   door and its algorithm. An agent connects from wherever it runs: Claude Code on the host or in
+   a cloud session, Codex, Gemini CLI, anything that speaks MCP.
+2. **The socket is MCP over the door's ssh channel.** `ssh -i <key> <host> mcp` makes
+   `pantheon-remote` serve MCP on stdio (`harness/mcp.py`, standard library only). No new port and
+   no new power: every command goes through the same `parse`, the same money ceiling and the same
+   reads-only rule as a plain door call (ADR-095, ADR-097).
+3. **The key is the role.** The key's `authorized_keys` line sets the frame: plain for the
+   orchestrator, `--reads-only` for the architect, `--role <name>` for any other. The guest does not
+   choose its power.
+4. **The rules come from the box.** The `initialize` answer tells the guest where it is; the
+   `read_rules` tool returns the role's soul (`persona/CLAUDE-<ROLE>.md`), the box's rules
+   (doctrine) and the last handoff in the role. Nothing role-specific is baked into an agent's image.
+5. **The desk is in the box.** A guest that is not on the host has no files in the box, so each
+   role has a desk inside it (`claude/mcp/<role>/`): tasks and drafts are written there and named to
+   the door by their box path. `handoff.md` on that desk is the role's memory across guests: the
+   chat belongs to the agent, the memory to the box.
+6. **Containers with agents go away** once a guest of two different providers passes the same
+   acceptance: one real task through the socket with a verdict the code computed, and the leak
+   check of ADR-097 for an agent on the host.
+
+**The price, named.** A change of agent loses the chat; what passes is the handoff and the
+records. A command that runs long (a dispatch) holds the tool call open for minutes, and a client
+with a short tool timeout gives up before the verdict — the record is still written, and `records`
+reads it afterwards. The socket's desk is the owner's files written on the guest's word; it is
+bounded to the role's folder and to 200 000 characters a file.
