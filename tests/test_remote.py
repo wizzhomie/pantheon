@@ -220,3 +220,21 @@ def test_the_door_counts_only_this_boxes_roles(tmp_path: Path) -> None:
     work.mkdir(parents=True)
     (work / "1.json").write_text('{"cost_cents": 2.5}', encoding="utf-8")
     assert remote._spent_today(box.root) == 2.5
+
+
+def test_a_reads_only_door_refuses_what_writes_or_spends() -> None:
+    refused = (["dispatch", "docflow", "--task", "t"], ["run", "docflow"], ["know", "build", "x"])
+    for words in refused:
+        with pytest.raises(remote.Refused):
+            remote.admit_reads(words)
+    for words in (["status", "docflow"], ["know", "brief", "docflow", "a.py"]):
+        remote.admit_reads(words)
+    remote.admit_reads(["know", "build", "docflow", "--draft=desk/k.toml"])
+
+
+def test_the_reads_only_flag_is_held_at_the_far_end(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("SSH_ORIGINAL_COMMAND", "dispatch docflow --task t-1")
+    assert remote.main([remote.READS_ONLY_FLAG]) == 2
+    assert "only reads" in capsys.readouterr().err

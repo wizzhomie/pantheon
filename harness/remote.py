@@ -73,6 +73,21 @@ NOTE = "--note"
 NOTE_INLINE = "--note="
 
 
+READS = ("help", "status", "records", "arch", "history", "spend", "list", "explain", "stuck")
+"""The commands that only read the box."""
+READS_ONLY: dict[str, dict[str, str | None] | None] = {
+    **dict.fromkeys(READS),
+    "know": {"status": None, "brief": None, "impact": None, "build": "--draft"},
+}
+"""The door of a role that only reads (the architect, owner's decision of 2026-12-06): a command
+maps to None (any action) or to its allowed actions, each with the flag it must carry; a plain
+`know build` writes and is not his, `know build --draft` writes nothing."""
+READS_ONLY_FLAG = "--reads-only"
+"""Set in ``authorized_keys`` (``command="pantheon-remote --reads-only"``) on the key of a role
+that only reads. The door's far end holds the rule, so an agent free on the host (ADR-097) that
+calls ssh itself, past any script on its side, meets the same refusal."""
+
+
 class Refused(Exception):
     """The box asked for something outside the frame, and is told so in one line."""
 
@@ -81,6 +96,22 @@ def castra_root() -> Path:
     """The fort the door opens on: the harness's own default unless the host says otherwise."""
     declared = os.environ.get(CASTRA_ENV)
     return Path(declared) if declared else Path.home() / "pantheon" / "castra"
+
+
+def admit_reads(words: list[str]) -> None:
+    """Refuse a command a reads-only door does not open."""
+    head = words[0]
+    if head not in READS_ONLY:
+        raise Refused(f"this door only reads: {', '.join(sorted(READS_ONLY))}")
+    actions = READS_ONLY[head]
+    if actions is None:
+        return
+    action = words[1] if len(words) > 1 else ""
+    if action not in actions:
+        raise Refused(f"{head} here takes only: {', '.join(sorted(actions))}")
+    flag = actions[action]
+    if flag and not any(word == flag or word.startswith(flag + "=") for word in words[2:]):
+        raise Refused(f"{head} {action} here only with {flag}: it writes nothing")
 
 
 def parse(words: list[str], castra: Path) -> list[str]:
@@ -315,7 +346,10 @@ def main(argv: list[str] | None = None) -> int:
     if words[0] in ("help", "-h", "--help"):
         print(_frame())
         return 0
+    reads_only = READS_ONLY_FLAG in (sys.argv[1:] if argv is None else argv)
     try:
+        if reads_only:
+            admit_reads(words)
         run = parse(words, castra_root())
     except Refused as error:
         print(f"pantheon-remote: {error}", file=sys.stderr)

@@ -35,28 +35,31 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from harness import agents, doctrine  # noqa: E402
+from harness import agents, doctrine, remote  # noqa: E402
 from harness import box as boxes  # noqa: E402
 
-AGENT = os.environ.get("PANTHEON_AGENT_USER", "pantheon-agent")
+USERS = {
+    "orchestrator": os.environ.get("PANTHEON_AGENT_USER", "pantheon-agent"),
+    "architect": os.environ.get("PANTHEON_ARCHITECT_USER", "pantheon-aurelius"),
+}
+"""Each role is its own OS user (ADR-097): their homes and desks are apart by ownership, so an
+agent free on the host cannot write the other's. Both are in the group ``pantheon-agents``."""
+
+
+def _user(role: str) -> str:
+    return USERS[role]
 CLAUDE_DIR = Path("/usr/lib/node_modules/@anthropic-ai/claude-code")
 SHARED = Path("/usr/local/lib/pantheon")
 """Root-owned: the agents read these and cannot change them."""
 ROLES = ("orchestrator", "architect")
 NAMES = {"orchestrator": "Август · оркестратор", "architect": "Аврелий · архитектор"}
 PYTHON = "/opt/hermes/.venv/bin/python3"
-READS = ("help", "status", "records", "arch", "history", "spend", "list", "explain", "stuck")
 READ_ONLY_DOOR: dict[str, dict[str, dict[str, str | None] | None]] = {
-    "architect": {
-        **dict.fromkeys(READS),
-        "know": {"status": None, "brief": None, "impact": None, "build": "--draft"},
-    },
+    "architect": remote.READS_ONLY,
 }
-"""The owner's decisions (2026-12-06): the architect's door only reads, and he authors the
-declared knowledge graph, so `know` reads (status, brief, impact) and builds a draft from his
-desk without writing (`know build --draft`); a plain `know build` writes and is not his. A
-command maps to None (any action) or to its allowed actions, each with the flag it must carry.
-Held by the door script, which the agent cannot edit: a second line behind the host's command."""
+"""The roles whose door only reads. The rule lives in ``harness/remote.py`` and is held twice: by
+the door script, which the agent cannot edit, and by the far end, through the key's
+``--reads-only`` (ADR-097: an agent free on the host can call ssh past the script)."""
 DOOR_SCRIPT = """#!{python}
 # The box's door for its Claude agents (ADR-095): one ssh call whose far end runs only
 # bin/pantheon-remote. The agent names the command, the door names the key.
@@ -164,7 +167,7 @@ def _box(path: Path) -> boxes.Box:
 
 
 def _home(box: boxes.Box, role: str) -> Path:
-    return Path(f"/home/{AGENT}/agents/{box.name}/{role}")
+    return Path(f"/home/{_user(role)}/agents/{box.name}/{role}")
 
 
 def _image(box: boxes.Box) -> str:
@@ -234,7 +237,6 @@ def render(path: Path, out: Path) -> dict[str, Path]:
     """Write each role's instructions, settings and the compose file into ``out``."""
     box = _box(path)
     out.mkdir(parents=True, exist_ok=True)
-    agent = pwd.getpwnam(AGENT)
     services: list[str] = []
     (out / "recall").write_text(
         RECALL_SCRIPT.format(python=PYTHON, budget=RECALL_BUDGET, keep=KEEP), encoding="utf-8"
@@ -268,6 +270,11 @@ def render(path: Path, out: Path) -> dict[str, Path]:
             json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         other = next(name for name in ROLES if name != role)
+        user = _user(role)
+        agent = pwd.getpwnam(user)
+        # One user for both roles (an override) needs the other's home hidden by a mount; two
+        # users keep it apart by ownership, and the other's home is not mounted at all.
+        hidden = f'\n      - "{_home(box, other)}:size=1m"' if _user(other) == user else ""
         """The other role's home is covered by an empty tmpfs: one uid, two private homes."""
         pinned = out / f"{role}.session"
         if pinned.is_file() and pinned.read_text(encoding="utf-8").strip():
@@ -283,7 +290,7 @@ def render(path: Path, out: Path) -> dict[str, Path]:
               "--settings", "{shared}/{role}.json"]
     working_dir: "{home}"
     environment:
-      - HOME=/home/{AGENT}
+      - HOME=/home/{user}
       # The project belongs to the owner's uid; git refuses such a tree unless it is named.
       - GIT_CONFIG_COUNT=1
       - GIT_CONFIG_KEY_0=safe.directory
@@ -292,7 +299,7 @@ def render(path: Path, out: Path) -> dict[str, Path]:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - "/home/{AGENT}:/home/{AGENT}"
+      - "/home/{user}:/home/{user}"
       - "{CLAUDE_DIR}:/opt/claude:ro"
       - "{SHARED}:{SHARED}:ro"
       - "{SHARED / box.name / "passwd"}:/etc/passwd:ro"
@@ -308,9 +315,8 @@ def render(path: Path, out: Path) -> dict[str, Path]:
       - "{REPO_LIVE / "harness"}:/work/harness:ro"
       - "{REPO_LIVE / "docs"}:/work/docs:ro"
       - "{REPO_LIVE / "trajan"}:/work/trajan:ro"
-    tmpfs:
-      - "{_home(box, other)}:size=1m"
-      - "/home/{AGENT}/DocFlow:size=1m"
+    tmpfs:{hidden}
+      - "/home/{user}/DocFlow:size=1m"
     mem_limit: 2g
     cap_drop:
       - ALL
@@ -321,12 +327,20 @@ def render(path: Path, out: Path) -> dict[str, Path]:
 """
         )
     # ssh refuses a uid without a passwd entry: the container gets one for the agent, and root.
+    entries = {name: pwd.getpwnam(name) for name in dict.fromkeys(USERS.values())}
     (out / "passwd").write_text(
         "root:x:0:0:root:/root:/bin/sh\n"
-        f"{AGENT}:x:{agent.pw_uid}:{agent.pw_gid}::/home/{AGENT}:/bin/sh\n",
+        + "".join(
+            f"{name}:x:{entry.pw_uid}:{entry.pw_gid}::/home/{name}:/bin/sh\n"
+            for name, entry in entries.items()
+        ),
         encoding="utf-8",
     )
-    (out / "group").write_text(f"root:x:0:\n{AGENT}:x:{agent.pw_gid}:\n", encoding="utf-8")
+    (out / "group").write_text(
+        "root:x:0:\n"
+        + "".join(f"{name}:x:{entry.pw_gid}:\n" for name, entry in entries.items()),
+        encoding="utf-8",
+    )
     compose = (
         "# Written by deploy/claude-box.py (ADR-096): the box's Claude agents, by its Hermes.\n"
         f'name: "pantheon-{box.name}-claude"\n\nservices:\n' + "\n".join(services)
