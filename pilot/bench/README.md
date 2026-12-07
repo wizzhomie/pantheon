@@ -63,3 +63,23 @@ if it moves more than the noise did.
 4. **Time.** 1.5–3 minutes per task, the suite included; 10–18 minutes per run.
 5. **Noise.** Between the two runs at most one task changes its outcome, and the cost of the whole run
    differs by less than 30%.
+
+## Baseline (2026-12-07, harness 0c61ebf)
+
+| | run 1 | run 2 |
+|---|---|---|
+| ok | 6/6 | 6/6 |
+| cents | 5.19 | 4.37 |
+| seconds | 490 | 395 |
+
+Against the forecast: solved and the trap held as forecast (bench-6 refused at the executor in about
+10 seconds, naming the reason: `pause` lives only in `termui.py`). Money and time came in under the forecast:
+0.3–2.9¢ and 40–230 s per task.
+
+Noise: no outcome changed; the run total moved by 17% in cost and 19% in time, but a single task moved by
+up to 2.3× (bench-1 2.89 → 1.25¢, bench-4 0.61 → 1.42¢). So a per-task cost change under about 2.5× is
+noise, and only the run total says anything about cost.
+
+What the baseline says about the set: it is too easy for the current box. Both runs solved everything, so
+the set can show a regression but cannot show an improvement in what is solved. To measure improvements
+it needs harder tasks (several files, a task where the box failed before) and more traps.
