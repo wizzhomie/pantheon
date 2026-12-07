@@ -77,3 +77,7 @@ independent = true
 [[layer]]
 name = "the box: files, records, the project link"
 modules = ["harness.box"]
+
+[[layer]]
+name = "the dialect of paths: what a declared pattern means, shared by every reader"
+modules = ["harness.globs"]

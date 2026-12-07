@@ -32,7 +32,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import box as boxes
-from . import caesar
+from . import globs
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TRAJAN_ENV = "PANTHEON_TRAJAN"
@@ -185,7 +185,7 @@ class Reviewer:
         if not self.when_paths or not paths:
             return None
         if any(
-            caesar.matches(pattern, path) for pattern in self.when_paths for path in paths
+            globs.matches(pattern, path) for pattern in self.when_paths for path in paths
         ):
             return None
         return (

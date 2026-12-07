@@ -2166,6 +2166,11 @@ def _ui(args: argparse.Namespace, root: Path) -> int:
 
 def _up(args: argparse.Namespace, root: Path) -> int:
     box = boxes.find_box(root, args.name, Path.cwd())
+    # The desk and the skill that explains it: the agent's hands must exist before it wakes.
+    # Made here, not in the container contour: the desk reads tasks the orchestrator's way,
+    # and a contour must not reach above itself.
+    desk_module.ensure(box)
+    desk_module.install_skill(box)
     result = container.up(box, args.image)
     print(f"box {box.name}: {result.line}")
     print(f"  desk   {box.root / desk_module.DIR}  (the agent writes contracts here)")

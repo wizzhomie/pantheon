@@ -16,7 +16,6 @@ one event. A refusal that is only printed is a refusal nobody can audit.
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import os
@@ -30,6 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import box as boxes
+from .globs import matches as matches
 
 SCHEMA_VERSION = 1
 CONTRACT_KEYS = frozenset(
@@ -248,28 +248,6 @@ def _patterns(value: object, path: Path) -> tuple[str, ...]:
             f"the kind policy {path}: paths must be a list of non-empty strings"
         )
     return tuple(value)
-
-
-def matches(pattern: str, path: str) -> bool:
-    """Does ``path`` fall under ``pattern``? ``**`` crosses directories, ``*`` does not.
-
-    A pattern is matched against the whole relative path, not against its tail: ``*.py``
-    covers the top level and nothing else, ``**/*.py`` covers every directory. An allow-list
-    that silently matched deeper than it was written would be a wider contract than the one
-    somebody reviewed.
-    """
-    return _match(pattern.split("/"), path.split("/"))
-
-
-def _match(patterns: list[str], parts: list[str]) -> bool:
-    if not patterns:
-        return not parts
-    head, rest = patterns[0], patterns[1:]
-    if head == "**":
-        return any(_match(rest, parts[index:]) for index in range(len(parts) + 1))
-    if not parts:
-        return False
-    return fnmatch.fnmatchcase(parts[0], head) and _match(rest, parts[1:])
 
 
 DIFF_GIT = re.compile(r"^diff --git a/(?P<left>.+) b/(?P<right>.+)$")
