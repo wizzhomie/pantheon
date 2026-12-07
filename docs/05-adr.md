@@ -2953,3 +2953,61 @@ exists anywhere in the environment, the compose files or the containers.
 **Open, not decided here.** Codex: its subscription terms, headless mode and usage report are not
 yet read. Whether the agents should also run in a container. How the door names paths for an agent
 that is not in a box.
+
+## ADR-097. The fence is on the project's side: agents are free on the host, and only the door writes
+
+**Accepted 2026-12-07** at the owner's word ("да"). It settles what ADR-096 left open — whether the
+agents also run in a container — and reverses the direction of ADR-095's walls.
+
+**The owner's point.** The fences were put on the wrong side. An agent in a near-empty container
+cannot use a browser, Docker or the internet unless each tool is pushed through the door as a
+command written into Pantheon's code; every new tool is a change to the harness. What the box
+exists to guarantee is narrower: *the project changes only by the box's algorithm* (contract,
+gates, checks, commit). Everything else an agent does — read the server, run tools, use the
+internet — is ordinary work and should be as free as for any agent.
+
+**Decision.**
+
+1. **The agents run on the host, not in containers,** each role as its own OS user (the
+   orchestrator, the architect, the executors), all in the group `pantheon-agents`. One user per
+   role keeps their desks and homes apart by ownership, not by mounts.
+2. **Free by default.** A shell, the internet, every tool installed on the server, and read access
+   to the projects they serve.
+3. **The fence is the write side of the project.** The project tree belongs to the owner's user;
+   an agent user cannot write it. The only way a change reaches the project is the door
+   (ADR-095), and behind the door is the algorithm. Write access to a box's records (facts,
+   archive, tabularium) is closed the same way.
+4. **What stays closed, by the kernel, not by a promise:**
+   - the owner's secrets: `.env` files, tokens, keys, credentials — mode 600, the owner's;
+   - the owner's home as a whole: a project is opened to the group by ACL, read-only, tree by
+     tree; the rest of the home stays closed;
+   - Docker and sudo: membership in `docker` is root by another name, so container work stays
+     behind the door;
+   - the cloud's metadata service: from it a process can read the instance's data and, with
+     instance principals, cloud credentials. `pantheon-agent-fence.service` rejects it for the
+     group `pantheon-agents` and for containers (`DOCKER-USER`).
+5. **The architect's lock (ADR-067) stays** as the second line until the leak check below passes
+   in the new layout; then it is narrowed to what the OS does not already hold.
+
+**Audit before the decision (2026-12-07).** As the agent user: every real secret on the server is
+600 or under a closed directory; the agent user is in neither `docker` nor `sudo`; PostgreSQL
+admits local users by peer or password only. Two findings, both closed the same day: the cloud
+metadata service answered any local process (now fenced as above), and GlitchTip's compose file
+held its database password in a file readable by anyone who could enter the owner's home (now
+600). The owner's home is closed (750), which is why the project must be opened by ACL and not by
+opening the home.
+
+**The price, named.**
+
+- An agent with the internet can send out anything it can read. The projects it reads are public
+  on GitHub, and the secrets are closed by the kernel; what remains is the box's own records.
+- Local services on the loopback (the demo, the assistant, the model server) are reachable by an
+  agent like by any local user. Those that need it carry their own tokens.
+- Each new role is a new OS user, its ACLs and its login: more to keep right than one container.
+- The containers' isolation of processes and memory is lost; a runaway agent shares the host.
+  Limits move to systemd (`MemoryMax`, `TasksMax`) on the agent's unit.
+
+**Acceptance for each role moved,** as a record: from the role's user, the project and the box's
+records are unwritable, the owner's secrets and other homes are unreadable, the metadata service
+is refused, the internet and the installed tools answer, and one task goes through the door with a
+verdict the code computed.
