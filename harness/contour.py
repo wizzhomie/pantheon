@@ -33,7 +33,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import box as boxes
-from . import globs
+from . import globs, runner_user
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TRAJAN_ENV = "PANTHEON_TRAJAN"
@@ -320,6 +320,16 @@ def run_verify(
     """
     out.mkdir(parents=True, exist_ok=True)
     policy_path = policy or project / POLICY_FILE
+    runner = runner_user.current()
+    if runner is not None and policy_path.is_file():
+        target = runner_user.prepare(runner, project)
+        out.mkdir(parents=True, exist_ok=True)
+        wrapped = out / "policy-runner.toml"
+        wrapped.write_text(
+            runner_user.wrap_policy(runner, target, policy_path.read_text(encoding="utf-8")),
+            encoding="utf-8",
+        )
+        policy_path = wrapped
     evidence = (
         digest(
             project,
@@ -470,15 +480,23 @@ def run_check(
     """
     where = environment if environment is not None else project
     venv = _venv_bin(where)
+    runner = runner_user.current()
+    if runner is not None:
+        target = runner_user.prepare(runner, project)
+        command = runner_user.command(runner, target, argv)
+        cwd, env = "/", None
+    else:
+        command = list(argv)
+        cwd, env = str(project), _environment(root, python, project, environment=environment)
     try:
         done = subprocess.run(
-            list(argv),
-            cwd=str(project),
+            command,
+            cwd=cwd,
             capture_output=True,
             text=True,
             check=False,
             timeout=timeout,
-            env=_environment(root, python, project, environment=environment),
+            env=env,
         )
     except subprocess.TimeoutExpired:
         return CheckRun(

@@ -3132,8 +3132,23 @@ door also executes. A preview would widen it: it starts the project with the dra
    it without its database and without background jobs, on the tailnet address only.
 4. **Taking the draft** is an ordinary `dispatch` whose task carries the same patch: one pass
    through Caesar and Trajan, with the checks the orchestrator chose (ADR-099).
-5. **Next:** the gate's own checks move to the runner too, so the hole above closes for every
-   task, not only for previews.
+5. **Every place that runs a change's code runs it as the runner** when the box declares
+   `persona/runner.toml` (the user, directories put first on `PATH`, links made inside the copy
+   to the runner's tool copies, environment variables): Trajan's checks (the policy is rewritten
+   beside the run so each check is `sudo -u pantheon-run env -i -C <copy> ...`), the visible
+   check, the reproduction, the rehearsal and the preflight. The copy is the files git shows in
+   the tree under test — the change included, ignored files and anything named like a secret
+   never. The runner in force is set once where a command finds its box. A box that declares no
+   runner runs as before, and every verdict says so in "what we did not check".
+6. **The runner's own database.** DocFlow's suites that need PostgreSQL ran against the demo's
+   database `docflow_dev` as the owner — every task's tests wrote into what the demo shows. The
+   runner has its own role (`pantheon-run`: not a superuser, no `BYPASSRLS`) and its own database
+   `pantheon_run_docflow`, migrated with the project's own tool; `CONNECT` on `docflow_dev` is
+   revoked from `PUBLIC` and kept for `ubuntu` alone.
+
+**Measured on DocFlow (2026-12-07).** `pantheon verify docflow` as the runner: both suites
+passed, 350 and 392 tests, none skipped, coverage 76.92 % and 96.41 % — the same as under the
+owner — in 2 min 43 s; the database suites wrote into the runner's database.
 
 **The price, named.** The runner's tools are copies: when the project's dependencies change, the
 copy is refreshed by the setup script, or the preview runs the old ones. The browser is a copy of

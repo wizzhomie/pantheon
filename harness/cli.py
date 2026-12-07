@@ -49,6 +49,7 @@ from . import (
     records,
     reviewer,
     runner,
+    runner_user,
     sensitivity,
     spec,
     stuck,
@@ -865,8 +866,21 @@ def _execute(args: argparse.Namespace) -> int:
     handler: object = getattr(args, "handler", None)
     if not callable(handler):
         raise boxes.HarnessError("no command given")
-    result: int = handler(args, _castra_root(args))
+    root = _castra_root(args)
+    with runner_user.active(_runner_for(args, root)):
+        result: int = handler(args, root)
     return result
+
+
+def _runner_for(args: argparse.Namespace, root: Path) -> runner_user.Runner | None:
+    """The user the named box runs a change's code as (ADR-100), when it declares one."""
+    if args.command in ("new",) or not hasattr(args, "name"):
+        return None
+    try:
+        box = boxes.find_box(root, args.name, Path.cwd())
+    except boxes.HarnessError:
+        return None
+    return runner_user.read(box)
 
 
 def _castra_root(args: argparse.Namespace) -> Path:

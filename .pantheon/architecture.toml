@@ -76,6 +76,10 @@ modules = [
 independent = true
 
 [[layer]]
+name = "the runner: the user a change's code runs as, and its copy of the tree"
+modules = ["harness.runner_user"]
+
+[[layer]]
 name = "the box: files, records, the project link"
 modules = ["harness.box"]
 

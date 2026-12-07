@@ -19,6 +19,7 @@ from . import (
     executor,
     frame,
     rails,
+    runner_user,
     sensitivity,
     spec,
 )
@@ -349,6 +350,7 @@ def dispatch_json(result: Dispatch) -> dict[str, object]:
         "resumed_from": None if result.resumed_from is None else str(result.resumed_from),
         "review_cap": result.review_cap,
         "review_skipped": result.review_skipped,
+        "runner": _runner_line(),
         "unknowns": _unknowns(result),
         "timings": dict(result.timings),
         "notes": list(result.notes),
@@ -885,6 +887,14 @@ def _summary(result: Dispatch, when: datetime) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _runner_line() -> str:
+    """Who ran the change's code in this command: the declared runner, or the box's own user."""
+    runner = runner_user.current()
+    if runner is None:
+        return "the box's own user (no runner declared)"
+    return f"{runner.user}, in its own copy of the tree"
+
+
 def _unknowns(result: Dispatch) -> list[str]:
     """What this dispatch did not establish, said before anyone reads the word "closed".
 
@@ -979,6 +989,11 @@ def _unknowns(result: Dispatch) -> list[str]:
         unknown.append("the executor reported no cost: the budget could not be checked")
     if not task.budget:
         unknown.append("the task declared no budget: nothing limited this run")
+    if result.verify is not None and runner_user.current() is None:
+        unknown.append(
+            "the checks ran as the box's own user, not as a runner: the change's code had that "
+            "user's rights (the box declares no persona/runner.toml, ADR-100)"
+        )
     if task.skip_checks:
         unknown.append(
             f"the orchestrator left out the check(s) {', '.join(task.skip_checks)}: "
