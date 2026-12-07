@@ -46,6 +46,14 @@ USERS = {
 agent free on the host cannot write the other's. Both are in the group ``pantheon-agents``."""
 
 
+ON_HOST = frozenset(
+    name for name in os.environ.get("PANTHEON_ROLES_ON_HOST", "orchestrator").split(",") if name
+)
+"""Roles that left their container and work on the host as guests (ADR-097, ADR-098): their
+service is `deploy/host/pantheon-<box>-<role>.service`, so the compose file has no container for
+them; starting one would put two clients on the same pinned chat."""
+
+
 def _user(role: str) -> str:
     return USERS[role]
 CLAUDE_DIR = Path("/usr/lib/node_modules/@anthropic-ai/claude-code")
@@ -281,6 +289,8 @@ def render(path: Path, out: Path) -> dict[str, Path]:
             opening = f'"--session-id", "{pinned.read_text(encoding="utf-8").strip()}"'
         else:
             opening = f'"--name", "{NAMES[role]}", "--spawn", "session"'
+        if role in ON_HOST:
+            continue
         services.append(
             f"""  {role}:
     image: "{_image(box)}"

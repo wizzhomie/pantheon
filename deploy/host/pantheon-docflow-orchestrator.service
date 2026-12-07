@@ -1,0 +1,20 @@
+[Unit]
+Description=Pantheon docflow: the orchestrator as a guest on the host (ADR-097, ADR-098)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pantheon-agent
+WorkingDirectory=/home/pantheon-agent/agents/docflow/orchestrator
+Environment=HOME=/home/pantheon-agent
+UnsetEnvironment=ANTHROPIC_API_KEY
+ExecStart=/usr/bin/claude remote-control --session-id SESSION --settings /usr/local/lib/pantheon/docflow/orchestrator-host.json
+Restart=on-failure
+RestartSec=10
+# The limits a container gave: one runaway agent must not take the host.
+MemoryMax=2G
+TasksMax=256
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

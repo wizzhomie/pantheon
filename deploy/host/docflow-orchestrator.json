@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "mcp__pantheon"]
+  },
+  "hooks": {
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "cat /usr/local/lib/pantheon/docflow/guest-orchestrator.md"}]}
+    ]
+  }
+}
