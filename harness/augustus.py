@@ -1105,7 +1105,7 @@ def _execute(
     """The run stage: the change the task carries or the executor proposes, the honesty gate,
     the write gate, and the check the task shows the model. The run ends here when any of
     them refuses; otherwise the run state holds what the verdict needs."""
-    box, task, notes, stamp, directory = run.box, run.task, run.notes, run.stamp, run.directory
+    box, task, notes, stamp = run.box, run.task, run.notes, run.stamp
     patch = task.change
     if patch is None:
         config = executor_config or executor.read_config(box.root / executor.PROFILE_FILE)
@@ -1115,108 +1115,17 @@ def _execute(
                 "was written, and the write gate had nothing to gate"
             )
         else:
-            run.shape, shape_reason = executor.shape_for(config, task.shape)
-            if task.shape is not None and run.shape is None:
-                notes.append(shape_reason)
-                return run.end("refused", 1)
-            run.shape_record = (
-                None
-                if run.shape is None
-                else {
-                    "name": run.shape.name,
-                    "max_changed_lines": run.shape.max_changed_lines,
-                    "max_files": run.shape.max_files,
-                }
+            ended = _route_the_call(run, config=config)
+            if ended is not None:
+                return ended
+            ended = _before_the_call(
+                run,
+                trajan_root=trajan_root,
+                trajan_python=trajan_python,
+                continuing=continuing,
             )
-            notes.append(f"shape: {shape_reason}")
-            run.execution = executor.route_for(config, task)
-            notes.append(f"level: {run.execution.reason}")
-            if run.execution.refusal is not None:
-                notes.append(run.execution.refusal)
-                return run.end(
-                    "refused",
-                    1,
-                    engine=run.execution.engine,
-                    level=run.execution.level,
-                    route_reason=run.execution.reason,
-                )
-            run.engine_name, engine_reason = run.execution.engine, run.execution.reason
-            notes.append(f"engine: {engine_reason}")
-            if run.engine_name == "steps" and executor.step_ceiling(task, config) is None:
-                notes.append(
-                    "the box routes this kind through steps, and no call ceiling is declared "
-                    "(max_steps in the task or the profile): a loop without a cap is not "
-                    "allowed, so nothing was asked"
-                )
-                return run.end(
-                    "refused",
-                    1,
-                    engine=run.engine_name,
-                    level=run.execution.level,
-                    route_reason=run.execution.reason,
-                )
-            if run.engine_name == "steps" and not continuing:
-                base = _baseline(box, directory, stamp, trajan_root, trajan_python)
-                base_status = base.get("status")
-                if base_status == "passed":
-                    base_checks = base.get("checks")
-                    count = len(base_checks) if isinstance(base_checks, list) else 0
-                    notes.append(
-                        "baseline: the project's checks passed before the task "
-                        f"({count} check(s)) — redness after a step belongs to that step"
-                    )
-                elif base_status == "failed":
-                    base_failed = base.get("failed")
-                    names = (
-                        ", ".join(str(item) for item in base_failed)
-                        if isinstance(base_failed, list)
-                        else "?"
-                    )
-                    reason = (
-                        f"the tree was red before the task at {names}: a step would be "
-                        "blamed for redness it did not cause, so nothing was paid for an "
-                        "answer"
-                    )
-                    notes.append(reason)
-                    return run.end(
-                        "stopped",
-                        2,
-                        stop_reason=reason,
-                        engine=run.engine_name,
-                        level=run.execution.level,
-                        route_reason=run.execution.reason,
-                    )
-                else:
-                    detail = str(base.get("reason") or base.get("verdict") or "no report")
-                    notes.append(
-                        "baseline: the project's checks could not be read before the task "
-                        f"({detail[:200]}): the run goes on without it"
-                    )
-            if task.repro:
-                code, tail = contour.run_repro(
-                    box.project,
-                    task.repro,
-                    root=trajan_root,
-                    python=trajan_python,
-                    environment=box.project,
-                )
-                if code == 0:
-                    if continuing:
-                        notes.append(
-                            "the reproduction passes before this call: the tree already "
-                            "holds the steps the task paid for, so it is not a task without "
-                            "a defect"
-                        )
-                    else:
-                        notes.append(
-                            "the reproduction already passes before any change: the task does "
-                            "not describe a live defect, so nothing was written"
-                        )
-                        return run.end("returned", 1)
-                else:
-                    notes.append(
-                        f"the reproduction failed before the change as it should: {tail}"
-                    )
+            if ended is not None:
+                return ended
             run.pack = context_pack.build(
                 box, task.id, task.paths, when=stamp, named=task.records
             )
@@ -1224,156 +1133,27 @@ def _execute(
             notes.append(f"context: {context_pack.line(run.pack)}")
             run_context = _with_exploration(context_pack.payload(run.pack), run.explained)
             if run.engine_name == "steps":
-                stepped = _run_steps(
-                    box,
-                    task,
-                    config,
-                    shape=run.shape,
-                    context=run_context,
-                    engine_reason=engine_reason,
-                    contract_path=run.contract_path,
+                ended = _steps_engine(
+                    run,
+                    config=config,
                     trajan_root=trajan_root,
                     trajan_python=trajan_python,
-                    directory=directory,
-                    when=stamp,
                     previous=previous,
-                    notes=notes,
+                    run_context=run_context,
                 )
-                run.proposal = stepped.proposal
-                run.steps = stepped.steps
-                run.loop_stop = stepped.stop
-                run.repeated = stepped.repeated
-                run.applied = _applied_attempts(directory)
-                if (
-                    stepped.proposal is not None
-                    and stepped.proposal.status == "unapproved-write"
-                ):
-                    return run.end(
-                        "returned",
-                        1,
-                        proposal=stepped.proposal,
-                        context=run.pack,
-                        engine=run.engine_name,
-                        level=run.execution.level,
-                        route_reason=run.execution.reason,
-                        steps=run.steps,
-                    )
-                if not run.applied:
-                    if run.loop_stop is not None:
-                        return run.end(
-                            "stopped",
-                            2,
-                            proposal=stepped.proposal,
-                            context=run.pack,
-                            stop_reason=run.loop_stop,
-                            engine=run.engine_name,
-                            level=run.execution.level,
-                            route_reason=run.execution.reason,
-                            steps=run.steps,
-                            shape=run.shape_record,
-                        )
-                    return run.end(
-                        "returned",
-                        1,
-                        proposal=stepped.proposal,
-                        context=run.pack,
-                        engine=run.engine_name,
-                        level=run.execution.level,
-                        route_reason=run.execution.reason,
-                        steps=run.steps,
-                        shape=run.shape_record,
-                    )
-                run.attempt = run.applied[-1]
-                run.own_check = stepped.self_check
-                run.change = _accumulated_change(directory, run.applied) or (
-                    run.attempt.directory / "change.diff"
-                )
+                if ended is not None:
+                    return ended
             else:
-                guard = _guard(box, task, config, directory)
-                if guard.stop is not None:
-                    notes.append(guard.stop)
-                    return run.end(
-                        "stopped",
-                        2,
-                        stop_reason=guard.stop,
-                        engine=run.engine_name,
-                        level=run.execution.level,
-                        route_reason=run.execution.reason,
-                    )
-                run.proposal = executor.propose(
-                    config,
-                    task,
-                    box,
-                    when=stamp,
-                    context=run_context,
+                ended = _one_shot(
+                    run,
+                    config=config,
                     previous=previous,
-                    budget_cents=guard.cents,
-                    engine=run.engine_name,
-                    engine_choice=engine_reason,
+                    no_repeat=no_repeat,
+                    run_context=run_context,
                 )
-                notes.extend(run.proposal.notes)
-                _event(
-                    box.root,
-                    stamp,
-                    "task.executed",
-                    task,
-                    run.proposal.line,
-                    run.proposal.data(),
-                )
-                if run.proposal.truncated and not run.proposal.usable:
-                    notes.append(
-                        "the room the task's money bought was spent to the last token: a "
-                        "larger room is a budget decision (raise max_cents), not a retry the "
-                        "box can pay for out of the same budget"
-                    )
-                if not run.proposal.usable:
-                    notes.append(
-                        f"the executor did not produce a usable change: {run.proposal.reason}"
-                    )
-                    return run.end(
-                        "returned",
-                        1,
-                        proposal=run.proposal,
-                        context=run.pack,
-                        shape=run.shape_record,
-                        engine=run.engine_name,
-                        level=run.execution.level,
-                        route_reason=run.execution.reason,
-                    )
-                if run.shape is not None and run.proposal.patch is not None:
-                    problem = _shape_problem(run.shape, run.proposal.patch)
-                    if problem is not None:
-                        notes.append(problem)
-                        return run.end(
-                            "returned",
-                            1,
-                            proposal=run.proposal,
-                            context=run.pack,
-                            shape=run.shape_record,
-                            engine=run.engine_name,
-                            level=run.execution.level,
-                            route_reason=run.execution.reason,
-                        )
-                if no_repeat is not None and run.proposal.patch is not None:
-                    digest = _proposal_digest(box.project, run.proposal.patch)
-                    if digest == no_repeat:
-                        notes.append(
-                            "the executor proposed the change that was already tried: it was "
-                            "not applied, because the same answer cannot become a different "
-                            "verdict"
-                        )
-                        return run.end(
-                            "returned",
-                            1,
-                            proposal=run.proposal,
-                            context=run.pack,
-                            repeated=digest,
-                            shape=run.shape_record,
-                            engine=run.engine_name,
-                            level=run.execution.level,
-                            route_reason=run.execution.reason,
-                        )
-                patch = run.proposal.patch
+                if ended is not None:
+                    return ended
+                patch = run.proposal.patch if run.proposal is not None else None
     if patch is not None and not run.applied:
         findings = honesty.audit(patch, visible=_visible_texts(box.project, task.self_check))
         shortcut = honesty.refusal(findings)
@@ -1431,6 +1211,309 @@ def _execute(
         run.changed_paths = tuple(sorted(touched)) or None
     else:
         run.changed_paths = run.attempt.paths if run.attempt is not None else None
+    return None
+
+
+def _route_the_call(run: _Run, *, config: executor.ExecutorConfig) -> Dispatch | None:
+    """The shape, the level and the engine the box gives this task: the run ends here when the
+    task asks for a shape or an engine the box does not allow."""
+    task, notes = run.task, run.notes
+    run.shape, shape_reason = executor.shape_for(config, task.shape)
+    if task.shape is not None and run.shape is None:
+        notes.append(shape_reason)
+        return run.end("refused", 1)
+    run.shape_record = (
+        None
+        if run.shape is None
+        else {
+            "name": run.shape.name,
+            "max_changed_lines": run.shape.max_changed_lines,
+            "max_files": run.shape.max_files,
+        }
+    )
+    notes.append(f"shape: {shape_reason}")
+    run.execution = executor.route_for(config, task)
+    notes.append(f"level: {run.execution.reason}")
+    if run.execution.refusal is not None:
+        notes.append(run.execution.refusal)
+        return run.end(
+            "refused",
+            1,
+            engine=run.execution.engine,
+            level=run.execution.level,
+            route_reason=run.execution.reason,
+        )
+    run.engine_name, engine_reason = run.execution.engine, run.execution.reason
+    notes.append(f"engine: {engine_reason}")
+    if run.engine_name == "steps" and executor.step_ceiling(task, config) is None:
+        notes.append(
+            "the box routes this kind through steps, and no call ceiling is declared "
+            "(max_steps in the task or the profile): a loop without a cap is not "
+            "allowed, so nothing was asked"
+        )
+        return run.end(
+            "refused",
+            1,
+            engine=run.engine_name,
+            level=run.execution.level,
+            route_reason=run.execution.reason,
+        )
+    return None
+
+
+
+def _before_the_call(
+    run: _Run,
+    *,
+    trajan_root: Path,
+    trajan_python: Path,
+    continuing: bool,
+) -> Dispatch | None:
+    """What is checked before the executor is paid: the project's baseline for a steps run, and
+    that the hidden check still fails. The run ends here when the tree was already red or the
+    defect is not live."""
+    box, task, notes, stamp, directory = run.box, run.task, run.notes, run.stamp, run.directory
+    if run.engine_name == "steps" and not continuing:
+        base = _baseline(box, directory, stamp, trajan_root, trajan_python)
+        base_status = base.get("status")
+        if base_status == "passed":
+            base_checks = base.get("checks")
+            count = len(base_checks) if isinstance(base_checks, list) else 0
+            notes.append(
+                "baseline: the project's checks passed before the task "
+                f"({count} check(s)) — redness after a step belongs to that step"
+            )
+        elif base_status == "failed":
+            base_failed = base.get("failed")
+            names = (
+                ", ".join(str(item) for item in base_failed)
+                if isinstance(base_failed, list)
+                else "?"
+            )
+            reason = (
+                f"the tree was red before the task at {names}: a step would be "
+                "blamed for redness it did not cause, so nothing was paid for an "
+                "answer"
+            )
+            notes.append(reason)
+            return run.end(
+                "stopped",
+                2,
+                stop_reason=reason,
+                engine=run.engine_name,
+                level=run.execution.level,
+                route_reason=run.execution.reason,
+            )
+        else:
+            detail = str(base.get("reason") or base.get("verdict") or "no report")
+            notes.append(
+                "baseline: the project's checks could not be read before the task "
+                f"({detail[:200]}): the run goes on without it"
+            )
+    if task.repro:
+        code, tail = contour.run_repro(
+            box.project,
+            task.repro,
+            root=trajan_root,
+            python=trajan_python,
+            environment=box.project,
+        )
+        if code == 0:
+            if continuing:
+                notes.append(
+                    "the reproduction passes before this call: the tree already "
+                    "holds the steps the task paid for, so it is not a task without "
+                    "a defect"
+                )
+            else:
+                notes.append(
+                    "the reproduction already passes before any change: the task does "
+                    "not describe a live defect, so nothing was written"
+                )
+                return run.end("returned", 1)
+        else:
+            notes.append(
+                f"the reproduction failed before the change as it should: {tail}"
+            )
+    return None
+
+
+
+def _steps_engine(
+    run: _Run,
+    *,
+    config: executor.ExecutorConfig,
+    trajan_root: Path,
+    trajan_python: Path,
+    previous: dict[str, object] | None,
+    run_context: dict[str, object],
+) -> Dispatch | None:
+    """The steps engine: the loop that asks for a step, gates and checks it, until the task is
+    done or stopped. The run ends here when no step was applied."""
+    box, task, notes, stamp, directory = run.box, run.task, run.notes, run.stamp, run.directory
+    stepped = _run_steps(
+        box,
+        task,
+        config,
+        shape=run.shape,
+        context=run_context,
+        engine_reason=run.execution.reason,
+        contract_path=run.contract_path,
+        trajan_root=trajan_root,
+        trajan_python=trajan_python,
+        directory=directory,
+        when=stamp,
+        previous=previous,
+        notes=notes,
+    )
+    run.proposal = stepped.proposal
+    run.steps = stepped.steps
+    run.loop_stop = stepped.stop
+    run.repeated = stepped.repeated
+    run.applied = _applied_attempts(directory)
+    if (
+        stepped.proposal is not None
+        and stepped.proposal.status == "unapproved-write"
+    ):
+        return run.end(
+            "returned",
+            1,
+            proposal=stepped.proposal,
+            context=run.pack,
+            engine=run.engine_name,
+            level=run.execution.level,
+            route_reason=run.execution.reason,
+            steps=run.steps,
+        )
+    if not run.applied:
+        if run.loop_stop is not None:
+            return run.end(
+                "stopped",
+                2,
+                proposal=stepped.proposal,
+                context=run.pack,
+                stop_reason=run.loop_stop,
+                engine=run.engine_name,
+                level=run.execution.level,
+                route_reason=run.execution.reason,
+                steps=run.steps,
+                shape=run.shape_record,
+            )
+        return run.end(
+            "returned",
+            1,
+            proposal=stepped.proposal,
+            context=run.pack,
+            engine=run.engine_name,
+            level=run.execution.level,
+            route_reason=run.execution.reason,
+            steps=run.steps,
+            shape=run.shape_record,
+        )
+    run.attempt = run.applied[-1]
+    run.own_check = stepped.self_check
+    run.change = _accumulated_change(directory, run.applied) or (
+        run.attempt.directory / "change.diff"
+    )
+    return None
+
+
+
+def _one_shot(
+    run: _Run,
+    *,
+    config: executor.ExecutorConfig,
+    previous: dict[str, object] | None,
+    no_repeat: str | None,
+    run_context: dict[str, object],
+) -> Dispatch | None:
+    """One call to the executor under the guard: the run ends here when the money is spent, the
+    answer is unusable, outside its declared shape, or the change already tried."""
+    box, task, notes, stamp, directory = run.box, run.task, run.notes, run.stamp, run.directory
+    guard = _guard(box, task, config, directory)
+    if guard.stop is not None:
+        notes.append(guard.stop)
+        return run.end(
+            "stopped",
+            2,
+            stop_reason=guard.stop,
+            engine=run.engine_name,
+            level=run.execution.level,
+            route_reason=run.execution.reason,
+        )
+    run.proposal = executor.propose(
+        config,
+        task,
+        box,
+        when=stamp,
+        context=run_context,
+        previous=previous,
+        budget_cents=guard.cents,
+        engine=run.engine_name,
+        engine_choice=run.execution.reason,
+    )
+    notes.extend(run.proposal.notes)
+    _event(
+        box.root,
+        stamp,
+        "task.executed",
+        task,
+        run.proposal.line,
+        run.proposal.data(),
+    )
+    if run.proposal.truncated and not run.proposal.usable:
+        notes.append(
+            "the room the task's money bought was spent to the last token: a "
+            "larger room is a budget decision (raise max_cents), not a retry the "
+            "box can pay for out of the same budget"
+        )
+    if not run.proposal.usable:
+        notes.append(
+            f"the executor did not produce a usable change: {run.proposal.reason}"
+        )
+        return run.end(
+            "returned",
+            1,
+            proposal=run.proposal,
+            context=run.pack,
+            shape=run.shape_record,
+            engine=run.engine_name,
+            level=run.execution.level,
+            route_reason=run.execution.reason,
+        )
+    if run.shape is not None and run.proposal.patch is not None:
+        problem = _shape_problem(run.shape, run.proposal.patch)
+        if problem is not None:
+            notes.append(problem)
+            return run.end(
+                "returned",
+                1,
+                proposal=run.proposal,
+                context=run.pack,
+                shape=run.shape_record,
+                engine=run.engine_name,
+                level=run.execution.level,
+                route_reason=run.execution.reason,
+            )
+    if no_repeat is not None and run.proposal.patch is not None:
+        digest = _proposal_digest(box.project, run.proposal.patch)
+        if digest == no_repeat:
+            notes.append(
+                "the executor proposed the change that was already tried: it was "
+                "not applied, because the same answer cannot become a different "
+                "verdict"
+            )
+            return run.end(
+                "returned",
+                1,
+                proposal=run.proposal,
+                context=run.pack,
+                repeated=digest,
+                shape=run.shape_record,
+                engine=run.engine_name,
+                level=run.execution.level,
+                route_reason=run.execution.reason,
+            )
     return None
 
 
