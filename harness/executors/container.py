@@ -42,6 +42,10 @@ CARD = Path("persona") / "environment.md"
 """The environment card: what stays true between tasks, so the agent does not rediscover it."""
 
 WORK = Path("cella") / "work"
+DUMPS = Path("cella") / "sessions"
+"""Where the agent writes a request it gave up on (``request_dump_*.json``): the provider's own
+error is there, while its stderr may hold only a startup warning."""
+DUMP_PATTERN = "request_dump_*.json"
 """Where a call edits: a throwaway copy of the project, inside the box's writable volume.
 
 The project is mounted read-only, so the only files the agent can change are a copy's. The copy
@@ -120,10 +124,9 @@ def main() -> int:
             usage, billing = _bill(usage_file, root, started)
             return _fail(stderr, billing=billing, usage=usage)
         if code != 0:
-            detail = (stderr or stdout).strip().splitlines()
             usage, billing = _bill(usage_file, root, started)
             return _fail(
-                "the agent in the container failed: " + ("; ".join(detail[-3:]) or "no message"),
+                "the agent in the container failed: " + failure(root, started, stdout, stderr),
                 billing=billing,
                 usage=usage,
             )
@@ -651,3 +654,37 @@ def _fail(
 
 if __name__ == "__main__":  # pragma: no cover - exercised through the shim
     sys.exit(main())
+
+
+def failure(root: Path, started: float, stdout: str, stderr: str) -> str:
+    """Why the agent failed: the provider's error from its dump, then the last lines it printed."""
+    detail = (stderr or stdout).strip().splitlines()
+    printed = "; ".join(detail[-3:]) or "no message"
+    provider = _dumped_error(root, started)
+    return f"{provider} (the agent printed: {printed})" if provider else printed
+
+
+def _dumped_error(root: Path, started: float) -> str | None:
+    """The error of the newest request the agent dumped during this run, if it dumped one."""
+    folder = root / DUMPS
+    try:
+        dumps = [path for path in folder.glob(DUMP_PATTERN) if path.stat().st_mtime >= started]
+    except OSError:
+        return None
+    for path in sorted(dumps, key=lambda path: path.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        error = data.get("error") if isinstance(data, dict) else None
+        if not isinstance(error, dict):
+            continue
+        status = error.get("status_code") or error.get("response_status")
+        kind = error.get("code") or error.get("type") or "error"
+        body = error.get("body")
+        message = body.get("message") if isinstance(body, dict) else None
+        words = [f"the provider answered {status}" if status else "the provider failed", str(kind)]
+        if message:
+            words.append(str(message)[:200])
+        return ": ".join(words)
+    return None

@@ -296,6 +296,29 @@ def test_a_failing_agent_is_reported_not_swallowed(
     assert "agent in the container failed" in str(answer["error"])
 
 
+def test_the_providers_error_is_named_over_a_startup_warning(tmp_path: Path) -> None:
+    """The agent's stderr held only a pnpm warning; the 402 was in its request dump."""
+    import time
+
+    started = time.time() - 1
+    sessions = tmp_path / "cella" / "sessions"
+    sessions.mkdir(parents=True)
+    error = {
+        "type": "insufficient_balance_error",
+        "status_code": 402,
+        "code": "insufficient_balance_error",
+        "body": {"message": "Insufficient Balance", "code": "insufficient_balance_error"},
+    }
+    dump = {"reason": "non_retryable_client_error", "request": {"headers": {}}, "error": error}
+    (sessions / "request_dump_local-x_1.json").write_text(json.dumps(dump), encoding="utf-8")
+    warning = "install out of sync (pnpm: not installed or outdated)"
+    said = executor.failure(tmp_path, started, "", warning)
+    assert said.startswith("the provider answered 402: insufficient_balance_error")
+    assert "Insufficient Balance" in said
+    assert warning in said
+    assert executor.failure(tmp_path, time.time() + 60, "", warning) == warning
+
+
 def _session_store(box: boxes.Box, *, tokens: int, cents: float, started: float) -> Path:
     """A box whose agent left a bill in its own session store, as a killed turn does."""
     import sqlite3

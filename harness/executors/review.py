@@ -24,12 +24,13 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 from harness import box as boxes
 from harness import container
-from harness.executors.container import HERMES, SERVICE, _usage
+from harness.executors.container import HERMES, SERVICE, _usage, failure
 
 BOX_ENV = "PANTHEON_REVIEW_BOX"
 """Where the box is: a command carries no arguments it was not given, so the path is an env."""
@@ -98,6 +99,7 @@ def main() -> int:
         "--usage-file",
         USAGE_PATH,
     ]
+    started = time.time()
     try:
         done = subprocess.run(
             command, capture_output=True, text=True, check=False, timeout=float(seconds)
@@ -107,9 +109,9 @@ def main() -> int:
     except (OSError, subprocess.SubprocessError) as error:
         return _fail(f"the container could not be asked: {error}")
     if done.returncode != 0:
-        detail = (done.stderr or done.stdout).strip().splitlines()
         return _fail(
-            "the agent in the container failed: " + ("; ".join(detail[-3:]) or "no message")
+            "the agent in the container failed: "
+            + failure(box.root, started, done.stdout, done.stderr)
         )
     text = done.stdout.strip()
     if not text:
