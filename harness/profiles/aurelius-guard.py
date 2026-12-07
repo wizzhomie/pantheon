@@ -134,8 +134,14 @@ def paths_in(value: object, found: list[str]) -> None:
             paths_in(item, found)
 
 
+SINKS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
+"""Places a shell sends output it throws away or shows: writing there changes nothing."""
+
+
 def outside(path: str) -> bool:
     """Is this path outside the architect's own home and the places `--also` names?"""
+    if path in SINKS:
+        return False
     try:
         resolved = Path(os.path.expanduser(path)).resolve()
     except (OSError, RuntimeError):

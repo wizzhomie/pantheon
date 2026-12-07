@@ -353,6 +353,21 @@ def test_the_architect_falls_back_to_the_harness_soul_and_the_orchestrator_does_
         agents.instructions(box.root, "orchestrator")
 
 
+def test_a_role_the_claude_agent_wrote_for_itself_comes_before_the_shared_soul(
+    tmp_path: Path,
+) -> None:
+    box = boxes.new_box(tmp_path / "castra", _project(tmp_path))
+    persona = box.root / "persona"
+    (persona / "SOUL.md").write_text("# Augustus soul, the Hermes agent's\n", encoding="utf-8")
+    (persona / "CLAUDE-AUGUSTUS.md").write_text("# Augustus, as Claude\n", encoding="utf-8")
+    lead = agents.instructions(box.root, "orchestrator")
+    assert lead.text.startswith("# Augustus, as Claude"), "the Claude agent's own text wins"
+    assert "the Hermes agent's" not in lead.text
+    assert str(persona / "CLAUDE-AUGUSTUS.md") in lead.sources
+    frame = agents.instructions(box.root, "architect")
+    assert "# Augustus, as Claude" not in frame.text, "the other role keeps its shared soul"
+
+
 def test_two_roles_with_one_soul_are_refused(tmp_path: Path) -> None:
     """Seen in a live box: persona/SOUL.md held the architect's text."""
     box = boxes.new_box(tmp_path / "castra", _project(tmp_path))

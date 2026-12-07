@@ -315,3 +315,9 @@ def test_code_in_a_heredoc_is_still_judged(tmp_path: Path) -> None:
         assert done.returncode == 2, command
     redirected = run_desk(tmp_path, "Bash", {"command": "echo x > ~/.ssh/authorized_keys"})
     assert redirected.returncode == 2
+
+
+def test_throwing_output_away_is_not_a_write(tmp_path: Path) -> None:
+    for command in ("grep -q x /work/project/app.py 2>/dev/null", "ls /work/project >/dev/null"):
+        assert run_desk(tmp_path, "Bash", {"command": command}).returncode == 0, command
+    assert run_desk(tmp_path, "Bash", {"command": "echo x > /dev/sda"}).returncode == 2

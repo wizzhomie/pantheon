@@ -68,6 +68,14 @@ SOULS = {
 }
 """Where each persistent role's soul is in ``persona/``, and the harness's own text when the box
 has none. The orchestrator has no fallback: a box without its own soul has no orchestrator."""
+CLAUDE_SOULS = {
+    "orchestrator": "CLAUDE-AUGUSTUS.md",
+    "architect": "CLAUDE-AURELIUS.md",
+}
+"""The role as the Claude agent wrote it for itself, read before the shared soul when the box has
+it. A model works best from a text written for that model (the Koog team's finding), and the
+shared ``SOUL.md`` stays the Hermes agent's: one box, two kinds of agent, one file each. Written
+by the agent as a draft on its desk, installed by someone else after the owner read it."""
 NAMES = {
     "orchestrator": ("Augustus", "Август"),
     "architect": ("Aurelius", "Аврелий"),
@@ -331,7 +339,8 @@ def _soul(box_root: Path, role: str) -> tuple[str, str]:
     if role not in SOULS:
         raise AgentError(f"{role}: no soul is known for this role (known: {sorted(SOULS)})")
     name, fallback = SOULS[role]
-    path = box_root / "persona" / name
+    own = box_root / "persona" / CLAUDE_SOULS[role]
+    path = own if own.is_file() else box_root / "persona" / name
     if not path.is_file() and fallback is not None:
         path = REPO / "harness" / "profiles" / fallback
     try:
