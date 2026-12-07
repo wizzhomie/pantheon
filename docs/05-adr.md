@@ -2954,6 +2954,13 @@ exists anywhere in the environment, the compose files or the containers.
 yet read. Whether the agents should also run in a container. How the door names paths for an agent
 that is not in a box.
 
+**Outcome (2026-12-07).** The containers were the wrong place for the agents: ADR-097 moved the
+fence to the project's side and ADR-098 made the box a service that agents connect to. Both Claude
+agents of the DocFlow box now run on the host as their own OS users (`pantheon-agent`,
+`pantheon-aurelius`), each in the same pinned chat as before, under its own systemd unit in
+`deploy/host/`; the agent containers were removed. The subscription route and the per-role users
+of this ADR stand; the container half of it does not.
+
 ## ADR-097. The fence is on the project's side: agents are free on the host, and only the door writes
 
 **Accepted 2026-12-07** at the owner's word ("да"). It settles what ADR-096 left open — whether the
@@ -3046,3 +3053,21 @@ records. A command that runs long (a dispatch) holds the tool call open for minu
 with a short tool timeout gives up before the verdict — the record is still written, and `records`
 reads it afterwards. The socket's desk is the owner's files written on the guest's word; it is
 bounded to the role's folder and to 200 000 characters a file.
+
+**Outcome (2026-12-07).** The containers went away before a second provider passed, at the
+owner's word ("пока других не подключаем, мы заканчиваем с тем, что есть"): point 6 is met for
+Claude only, and a guest of another provider is still to pass the same acceptance. What passed:
+
+- Both roles run on the host as guests (`deploy/host/`), each with its MCP server `pantheon`
+  configured as its own user; the leak check of ADR-097 holds for both — the project, the box's
+  records, the mirror, the owner's secrets, other homes, docker, sudo and the metadata service are
+  closed, the internet and the mirror are open; a dispatch from the architect's key is refused at
+  the door's far end.
+- One real task through the socket, as the orchestrator's user: `read_rules`, `desk_write` of the
+  task, `pantheon dispatch click --task claude/mcp/orchestrator/t-20261207-socket-accept.toml`.
+  The executor's patch passed the gate, the verdict was `pass` (exit 0), the change was committed
+  in the test project, for 0.46 cents (`castra/click/acta/2026-12-07-t-20261207-socket-accept.md`).
+  The test box `click` was used so that the live project was not touched.
+- The run found a gap, closed in the same change: dispatch's `--task` and `--routes` were read
+  relative to the harness, so a guest could not name a task on its desk. They are now resolved in
+  the box like every other file the door opens.
