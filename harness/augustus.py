@@ -877,38 +877,10 @@ def dispatch(
     stamp = (when or datetime.now(UTC)).replace(microsecond=0)
     directory = box.root / "tabularium" / task.id
     directory.mkdir(parents=True, exist_ok=True)
-    parked = _parked(box.root, task.id)
-    if parked is not None:
-        reason = str(parked.get("why") or "no reason recorded")
-        return _refused_before_start(
-            box.root,
-            stamp,
-            task,
-            directory,
-            f"the task is parked ({reason}): it does not run. `pantheon amend` writes a "
-            "successor that names it; parking is not a pause button",
-        )
-    readiness = intake(task)
-    if not readiness.ready:
-        return _refused_before_start(
-            box.root,
-            stamp,
-            task,
-            directory,
-            "the task is not handed on: "
-            + "; ".join(readiness.refusals)
-            + ". The contract is read before the work — `pantheon intake` shows the same five "
-            "points — so nothing was asked and nothing was paid for",
-        )
-    blocked = refusal(task, routes, driven=driven)
-    if blocked is not None:
-        return _refused_before_start(box.root, stamp, task, directory, blocked)
-    gap = spec.check(box, task)
-    if gap is not None:
-        return _refused_before_start(box.root, stamp, task, directory, gap)
-    rail = rails.check(box, milestone=task.milestone, outside=task.outside_plan)
-    if rail.refusal is not None:
-        return _refused_before_start(box.root, stamp, task, directory, rail.refusal, rail=rail)
+    admitted = _admit(box, task, routes, driven=driven, stamp=stamp, directory=directory)
+    if isinstance(admitted, Dispatch):
+        return admitted
+    rail = admitted
     stages, extended = _with_write_gate(route(task, routes), task)
     notes: list[str] = list(notes_prefix)
     if resumed_from is not None:
@@ -1064,6 +1036,53 @@ def dispatch(
         compared=compared,
         sensitivity=sensitivity_report,
     )
+
+
+def _admit(
+    box: boxes.Box,
+    task: Task,
+    routes: dict[str, tuple[str, ...]],
+    *,
+    driven: bool,
+    stamp: datetime,
+    directory: Path,
+) -> Dispatch | rails.Check:
+    """Whether the task may start at all: not parked, its contract handed on, its kind routed,
+    its spec and its rail in order. A refusal here is written before anything is paid for;
+    otherwise the rail the task runs on comes back."""
+    parked = _parked(box.root, task.id)
+    if parked is not None:
+        reason = str(parked.get("why") or "no reason recorded")
+        return _refused_before_start(
+            box.root,
+            stamp,
+            task,
+            directory,
+            f"the task is parked ({reason}): it does not run. `pantheon amend` writes a "
+            "successor that names it; parking is not a pause button",
+        )
+    readiness = intake(task)
+    if not readiness.ready:
+        return _refused_before_start(
+            box.root,
+            stamp,
+            task,
+            directory,
+            "the task is not handed on: "
+            + "; ".join(readiness.refusals)
+            + ". The contract is read before the work — `pantheon intake` shows the same five "
+            "points — so nothing was asked and nothing was paid for",
+        )
+    blocked = refusal(task, routes, driven=driven)
+    if blocked is not None:
+        return _refused_before_start(box.root, stamp, task, directory, blocked)
+    gap = spec.check(box, task)
+    if gap is not None:
+        return _refused_before_start(box.root, stamp, task, directory, gap)
+    rail = rails.check(box, milestone=task.milestone, outside=task.outside_plan)
+    if rail.refusal is not None:
+        return _refused_before_start(box.root, stamp, task, directory, rail.refusal, rail=rail)
+    return rail
 
 
 def _explore(run: _Run, *, executor_config: executor.ExecutorConfig | None) -> Dispatch | None:
