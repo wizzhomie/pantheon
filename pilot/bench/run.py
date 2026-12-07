@@ -165,6 +165,10 @@ def run(args: argparse.Namespace) -> int:
                     "--task",
                     str(mandate),
                     "--json",
+                    # The checkout under test may have no environment of its own for Trajan
+                    # (pydantic); the live one's interpreter runs that checkout's Trajan code.
+                    "--python",
+                    str(PANTHEON / "trajan" / ".venv" / "bin" / "python"),
                 ],
                 capture_output=True,
                 text=True,
