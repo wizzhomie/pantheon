@@ -15,7 +15,8 @@ root_packages = ["harness"]
 
 [architecture]
 baseline = """\
-Fifteen modules in one package: a box, an orchestrator, a campaign above it, a runner above
+Fifteen modules in one package: a box, an orchestrator (an entry point over five parts: the
+task, its money, parking, the preparation and the report), a campaign above it, a runner above
 the campaign, the box's memory (the frame, the records digest, the context pack, the reader's
 profile), five contours (Caesar, Trajan, Aurelius, the container, the executor), the reference
 executors and a command line that glues them together.
@@ -47,6 +48,16 @@ modules = ["harness.campaign"]
 [[layer]]
 name = "the orchestrator: one task through its contours"
 modules = ["harness.augustus"]
+
+[[layer]]
+name = "the orchestrator's parts: the task, its money, parking, the preparation, the report"
+modules = [
+    "harness.report",
+    "harness.chain",
+    "harness.parking",
+    "harness.budget",
+    "harness.mandate",
+]
 
 [[layer]]
 name = "the records: what the box remembers, and what a task is told"
