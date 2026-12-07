@@ -137,7 +137,8 @@ def run(args: argparse.Namespace) -> int:
     store = BOX / ".bench" / run_id
     archive, names = snapshot(store)
     was = git("rev-parse", "--abbrev-ref", "HEAD")
-    harness_sha = git("rev-parse", "--short", "HEAD", cwd=PANTHEON)
+    harness = Path(args.harness)
+    harness_sha = git("rev-parse", "--short", "HEAD", cwd=harness)
     rows: list[dict[str, object]] = []
     spent = 0.0
     try:
@@ -156,7 +157,7 @@ def run(args: argparse.Namespace) -> int:
             started = time.monotonic()
             done = subprocess.run(
                 [
-                    str(PANTHEON / "bin" / "pantheon"),
+                    str(harness / "bin" / "pantheon"),
                     "--castra",
                     str(PANTHEON / "castra"),
                     "dispatch",
@@ -239,6 +240,11 @@ def main() -> int:
     )
     parser.add_argument("--only", default=None, help="comma-separated bench ids")
     parser.add_argument("--note", default="", help="what changed in the harness since the last run")
+    parser.add_argument(
+        "--harness",
+        default=str(PANTHEON),
+        help="the checkout whose `bin/pantheon` dispatches (default: the live one); the box stays",
+    )
     parser.add_argument("--dry-run", action="store_true", help="say what would run, spend nothing")
     parser.add_argument("--compare", action="store_true", help="only compare the last two runs")
     args = parser.parse_args()
