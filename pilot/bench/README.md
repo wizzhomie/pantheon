@@ -72,7 +72,7 @@ if it moves more than the noise did.
 | cents | 5.19 | 4.37 |
 | seconds | 490 | 395 |
 
-Against the forecast: solved and the trap held as forecast (bench-6 refused at the executor in about
+Against the forecast: 5/5 solved in both runs, above the forecast of 4–5; the trap held as forecast (bench-6 refused at the executor in about
 10 seconds, naming the reason: `pause` lives only in `termui.py`). Money and time came in under the forecast:
 0.3–2.9¢ and 40–230 s per task.
 
