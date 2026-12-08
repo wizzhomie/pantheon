@@ -340,3 +340,21 @@ def test_the_cli_imports_accepts_and_shows(
     assert "accepted" in capsys.readouterr().out
     record = box.root / "tabularium" / "spec" / f"{PACKAGE_ID}.json"
     assert record.is_file()
+
+
+def test_a_feature_with_a_reason_for_no_spec_passes_the_gate(tmp_path: Path) -> None:
+    box = make_box(tmp_path)
+    path = tmp_path / "task.toml"
+    text = TASK.format(spec='spec_why = "one label on the landing page"')
+    path.write_text(text, encoding="utf-8")
+    task = augustus.read_task(path)
+    assert task.spec_why == "one label on the landing page"
+    assert spec.check(box, task) is None
+
+
+def test_spec_why_and_a_spec_together_are_refused(tmp_path: Path) -> None:
+    path = tmp_path / "task.toml"
+    text = TASK.format(spec=f'spec = "{PACKAGE_ID}"\nspec_why = "small"')
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(boxes.HarnessError, match="spec_why says the task needs no spec"):
+        augustus.read_task(path)

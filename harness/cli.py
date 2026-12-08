@@ -47,6 +47,7 @@ from . import (
     preview,
     rails,
     records,
+    release,
     reviewer,
     runner,
     runner_user,
@@ -346,6 +347,21 @@ def _parser() -> argparse.ArgumentParser:
     preview_parser.add_argument("--stop", action="store_true", help="stop the box's preview")
     preview_parser.add_argument("--json", action="store_true", help="the answer as JSON")
     preview_parser.set_defaults(handler=_preview)
+
+    release_parser = commands.add_parser(
+        "release",
+        help="release the project's HEAD with its own release command, only if every commit "
+        "since the last release came through the box (persona/release.toml says how)",
+    )
+    release_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    release_parser.add_argument(
+        "--note", default=None, help="the owner's word, in the owner's own words"
+    )
+    release_parser.add_argument(
+        "--check", action="store_true", help="run the release's own check, restart nothing"
+    )
+    release_parser.add_argument("--json", action="store_true", help="the answer as JSON")
+    release_parser.set_defaults(handler=_release)
 
     ledger_parser = commands.add_parser(
         "records",
@@ -1033,6 +1049,16 @@ def _stuck(args: argparse.Namespace, root: Path) -> int:
     else:
         print("\n".join(stuck.render(report)))
     return 0
+
+
+def _release(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    result = release.release(box, note=args.note, check_only=args.check)
+    if args.json:
+        print(json.dumps(release.as_json(result), indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(release.render(result)))
+    return 0 if result.status in ("released", "checked") else 1
 
 
 def _preview(args: argparse.Namespace, root: Path) -> int:

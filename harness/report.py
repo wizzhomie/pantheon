@@ -999,6 +999,11 @@ def _unknowns(result: Dispatch) -> list[str]:
             f"the orchestrator left out the check(s) {', '.join(task.skip_checks)}: "
             f"{task.skip_why} — the verdict says nothing about what they cover"
         )
+    if task.kind == "feature" and task.spec is None and task.spec_why is not None:
+        unknown.append(
+            f"the feature ran without an accepted spec: {task.spec_why} — nobody agreed on what "
+            "it should do before it was built"
+        )
     unknown.extend(_chain_unknowns(result))
     return unknown
 

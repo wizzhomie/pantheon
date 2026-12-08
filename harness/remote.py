@@ -69,6 +69,9 @@ OPENED_BY: dict[str, tuple[str, ...]] = {"dispatch": ("--task", "--routes")}
 the box like the rest, so a guest on the socket points at its desk, e.g.
 ``--task claude/mcp/orchestrator/t-1.toml``."""
 ACCEPTANCE = ("accept", "approve")
+NOTED = ("release",)
+"""Acts relayed at the owner's word only when the caller wrote it: a release without a note is
+refused by the box's own rule, so the door never supplies one."""
 ACCEPTANCE_FLAGS = ("--accept", "--approve")
 SPENDING = ("role", "run", "dispatch", "step", "advance", "resume")
 STAMP = "at the owner's word, through the box door"
@@ -219,7 +222,7 @@ def _mount(value: str) -> bool:
 
 def _stamped(head: str, run: list[str]) -> list[str]:
     """The owner's act, relayed: the note says so, and the record keeps the by-line."""
-    if head not in ACCEPTANCE and not (
+    if head not in ACCEPTANCE + NOTED and not (
         head in ("spec", "rails") and any(word in ACCEPTANCE_FLAGS for word in run)
     ):
         return run
@@ -242,7 +245,7 @@ def _stamped(head: str, run: list[str]) -> list[str]:
             continue
         stamped.append(word)
         index += 1
-    if not seen:
+    if not seen and head not in NOTED:
         stamped += [NOTE, STAMP]
     return stamped
 

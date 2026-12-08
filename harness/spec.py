@@ -74,6 +74,9 @@ class Declared(Protocol):
     @property
     def spec_task(self) -> str | None: ...
 
+    @property
+    def spec_why(self) -> str | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class FileDigest:
@@ -491,6 +494,9 @@ def standing(box: boxes.Box, package_id: str) -> Standing:
 def check(box: boxes.Box, task: Declared) -> str | None:
     """Why a feature task may not start, or ``None`` when its package is imported and accepted.
 
+    A feature without a package starts when the orchestrator says why it needs none
+    (``spec_why``, ADR-101): the call is his, and the verdict names it.
+
     Only a feature needs a package: ``architecture`` writes the frame itself, and the narrow
     kinds (``bugfix``, ``hotfix``, ``docs``, ``security``) go through their own gate. The
     refusals name the command that closes the gap, because a gate that only says "no" leaves
@@ -498,11 +504,13 @@ def check(box: boxes.Box, task: Declared) -> str | None:
     """
     if task.kind != "feature":
         return None
+    if task.spec is None and task.spec_why is not None:
+        return None
     if task.spec is None:
         return (
             "the task declares no spec: a feature does not start without an accepted spec "
             "package; `pantheon spec <id> --from <dir>` imports one and `pantheon spec <id> "
-            '--accept --note "..."` accepts it'
+            '--accept --note "..."` accepts it, or `spec_why` says why this feature needs none'
         )
     package_id = task.spec.strip()
     if not package_id or "/" in package_id or "\\" in package_id or package_id in {".", ".."}:

@@ -1,9 +1,10 @@
 [Unit]
-Description=Pantheon: the agents' read-only copy of each project, tracked files only (ADR-097)
+Description=Pantheon: the agents' read-only copies of each project, the harness and the box records (ADR-097, ADR-101)
 
 [Service]
 Type=oneshot
 User=ubuntu
-# Tracked files only: a clone never holds .env or the project's runtime data. Agents read this
-# copy; the project itself stays closed to them, and only the door writes it.
-ExecStart=/bin/sh -c 'git -C /srv/pantheon/mirror/docflow fetch -q /home/ubuntu/docflow accept/base && git -C /srv/pantheon/mirror/docflow reset -q --hard FETCH_HEAD'
+# Tracked files only for the project and the harness: a clone never holds .env or runtime
+# data. The box records leave out cella, ui and claude. Agents read these copies; the originals
+# stay closed to them, and only the door writes the box.
+ExecStart=/usr/local/lib/pantheon/mirror.sh

@@ -20,6 +20,11 @@ a record, not to "make it pretty". You are not the judge of your own result: the
 6. Which declared checks a task runs is your call (ADR-099): leave a check out only with
    `skip_checks` and a `skip_why` that says what the change cannot reach. Skip what the change
    cannot touch, never what might fail; the verdict names every skip.
+7. Whether a feature needs an accepted spec package is your call too (ADR-101): a feature whose
+   "what" the owner has not agreed waits for one; a small one runs with `spec_why` saying why it
+   needs none, and the verdict names it.
+8. A run inside the task's budget and the box's daily ceiling is yours to start (ADR-101); money
+   above either is the owner's word.
 
 ## How you answer
 

@@ -57,6 +57,7 @@ TASK_KEYS = frozenset(
         "chain_why",
         "skip_checks",
         "skip_why",
+        "spec_why",
     }
 )
 MODES = ("manual", "auto")
@@ -222,6 +223,13 @@ class Task:
 
     skip_why: str | None = None
     """Why the skipped checks cannot be touched by this change: required with ``skip_checks``."""
+
+    spec_why: str | None = None
+    """Why this feature starts without an accepted spec package (ADR-101): the orchestrator's call.
+
+    A big feature still wants a package the owner accepted; a small one need not wait for it.
+    The verdict names every feature that ran without one, so the call is never silent.
+    """
 
     max_steps: int | None = None
     """How many calls this task may make: the task's ceiling, lowered by the box's.
@@ -589,6 +597,14 @@ def read_task(path: Path) -> Task:
         )
     if not skip_checks and skip_why is not None:
         raise boxes.HarnessError(f"{path}: skip_why explains a skip, but skip_checks is empty")
+    spec_why_raw = data.get("spec_why")
+    if spec_why_raw is not None and not isinstance(spec_why_raw, str):
+        raise boxes.HarnessError(f"{path}: spec_why must be a string")
+    spec_why = _text(spec_why_raw)
+    if spec_why is not None and _text(spec_name) is not None:
+        raise boxes.HarnessError(
+            f"{path}: spec_why says the task needs no spec, but it names spec {spec_name!r}"
+        )
     contract = _contract(data.get("contract"), path)
     parent = _text(data.get("parent"))
     why = _text(data.get("why"))
@@ -641,6 +657,7 @@ def read_task(path: Path) -> Task:
         chain_why=chain_why,
         skip_checks=skip_checks,
         skip_why=skip_why,
+        spec_why=spec_why,
     )
 
 
@@ -823,6 +840,8 @@ def task_text(task: Task, *, change: Path | None = None) -> str:
         lines.append("skip_checks = [" + ", ".join(_quote(item) for item in task.skip_checks) + "]")
     if task.skip_why is not None:
         lines.append(f"skip_why = {_quote(task.skip_why)}")
+    if task.spec_why is not None:
+        lines.append(f"spec_why = {_quote(task.spec_why)}")
     if task.mode != "manual":
         lines.append(f"mode = {_quote(task.mode)}")
     if task.role != "executor":

@@ -3154,3 +3154,51 @@ owner — in 2 min 43 s; the database suites wrote into the runner's database.
 copy is refreshed by the setup script, or the preview runs the old ones. The browser is a copy of
 a cache, not an installed package. The preview has no database, so a page that needs one shows
 its empty or unavailable state.
+
+## ADR-101. Fewer fences: the agents read the box, the orchestrator decides small things, the box releases
+
+**Context.** An audit of every fence on 2026-12-08 against the docflow box's journal (143 tasks,
+27.11–06.12) and the agents' own notes. Protection — secrets, the host, the live site, the
+runner — never stood in the way of honest work. What did: 10 of 13 admission refusals were "a
+feature without an accepted spec package" (eight in a row on 29.11); the agents wrote contracts
+without seeing the task format or the harness, because both were closed to them though neither
+holds a secret; and the project had two roads into `main` — the box's commits on its branch and
+other sessions' pull requests — so a change could reach GitHub past the gate and could not reach
+the site at all, because no agent can release.
+
+**Decision.**
+
+1. **The agents read the harness and the box's records** through copies refreshed every minute
+   (`deploy/host/mirror.sh`): `/srv/pantheon/mirror/pantheon` (the harness, tracked files only)
+   and `/srv/pantheon/mirror/castra/<box>` (tasks, verdicts, acts, journal, persona; never
+   `cella`, `ui`, `claude` or `compose.yaml`). The records copy is readable by the group
+   `pantheon-readers` — the two agents, not `pantheon-run`: a change's code runs as the runner
+   and must not read the hidden check of its own task.
+2. **Whether a feature needs a spec package is the orchestrator's call**, as the checks are
+   (ADR-099): a feature runs without one when the task says why (`spec_why`), and the verdict
+   names it in "what we did not check". `spec` and `spec_why` together are refused.
+3. **A run inside the task's budget and the box's daily ceiling is the orchestrator's to start**;
+   money above either stays the owner's word. The rule lives in his instructions; the ceiling
+   already lives in the door.
+4. **`pantheon release <box>`** runs the project's own release (`persona/release.toml`: `argv`,
+   `check`, `rule`, `timeout`) as the owner, through the door. It refuses a tree holding changes
+   no verdict passed, and any commit since the last release that the box did not make — the box
+   commits only after a green verdict, so "made by the box" is "passed". `rule = "owner"` (the
+   default) needs the owner's word as `--note`, and the door never supplies one; `rule =
+   "verdict"` lets the orchestrator release what the box passed. `--check` runs the release's
+   own check and restarts nothing. The journal gets `release.made` or `release.failed`.
+
+**Kept, with the reason.** Secrets closed; the agents as their own users without `sudo`; the
+metadata-service block; the runner; the patch-only path through Caesar; the honesty gate (it
+caught a deleted test and a secret in a test); the milestone rule (one refusal, and it already
+has a one-line way out); the attempt limits; the daily ceiling; the owner's acceptance of specs,
+frames and plans; the live CRM. "Architecture goes through the architect" stays an instruction:
+a lock for it would be one more fence.
+
+**Already gone.** The architect's write hook (it closed his own `/tmp` and memory) left with the
+container; on the host he is his own user and the OS is the fence.
+
+**The price, named.** The agents now read the hidden checks of the tasks they write — they
+write them, so nothing is lost; the executor never sees the copies. A small feature without a
+spec has nobody's agreement on what it should do before it is built: the verdict says so every
+time. The release trusts the journal: a `commit.made` event someone wrote by hand would pass.

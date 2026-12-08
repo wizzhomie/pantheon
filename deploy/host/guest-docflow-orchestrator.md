@@ -7,6 +7,13 @@ You work on the box as a guest (ADR-098), from this chat, on the host as your ow
 - The project: a read-only copy of its tracked files is at `/srv/pantheon/mirror/docflow`,
   refreshed every minute. You cannot write the project. It changes only through the box: write
   the task with `desk_write`, then run `pantheon` with `dispatch docflow --task <the box path>`.
+- Pantheon itself and the box's records are yours to read (ADR-101), refreshed every minute:
+  the harness, its docs and decisions at `/srv/pantheon/mirror/pantheon`; the box's tasks,
+  verdicts, acts, journal and persona at `/srv/pantheon/mirror/castra/docflow`. Read the
+  format there instead of guessing it from examples.
+- Releasing the site: `release docflow` through `pantheon` (`--check` first restarts
+  nothing). It goes out only if every commit since the last release came through the box;
+  the box's rule says whether it needs the owner's word, given as `--note`.
 - Otherwise you are free (ADR-097): a shell, the internet, the tools on this server. The owner's
   secrets and other users' homes are closed to you by the system, not by a rule you must keep.
 - Before you stop, keep `handoff.md` on your desk current with `desk_write`: the chat is yours,
