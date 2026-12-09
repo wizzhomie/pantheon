@@ -67,7 +67,7 @@ _NO_CLOSE = (
     "the route was declared, so this run does not close: the step must be answered, or the "
     "route rewritten by the orchestrator who chose it"
 )
-BUDGET_KEYS = frozenset({"max_seconds", "max_cents", "max_read_chars"})
+BUDGET_KEYS = frozenset({"max_seconds", "max_cents", "max_tokens", "max_read_chars"})
 FAILURE_INCOMPLETE = "incomplete"
 FAILURE_NARROWED = "narrowed"
 FAILURE_ARCHITECTURE = "architecture"

@@ -3208,3 +3208,37 @@ container; on the host he is his own user and the OS is the fence.
 write them, so nothing is lost; the executor never sees the copies. A small feature without a
 spec has nobody's agreement on what it should do before it is built: the verdict says so every
 time. The release trusts the journal: a `commit.made` event someone wrote by hand would pass.
+
+## ADR-102. Tokens beside cents: the subscription is measured, and a budget may be tokens
+
+**Context.** Every limit and every bill in the box was in cents — the box was built on an API
+executor, where cents are the bill. But the orchestrator and the architect are Claude sessions on
+the owner's subscription: no money is charged, their tokens are the box's biggest spend, and the
+records called them "unmeasured". Worse, a call that reported no price was charged at the cents
+ceiling, so a subscription executor would have burnt a task's money budget on calls that cost
+no money.
+
+**Decision.**
+
+1. **A meter for the guests.** Claude Code writes each answer's usage into the session
+   transcript in the agent's home, readable by the agent alone. `harness/usage.py`, installed as
+   a root-owned copy and run as root every minute, writes only the numbers — id, time, model,
+   session, input, output, cache read, cache write; never a word — to
+   `/srv/pantheon/usage/<box>/<role>.jsonl`, where the agent cannot correct its own meter.
+   `pantheon spend` reads these as subscription rows: tokens, no price, worded "subscription, no
+   money charged" with fresh tokens and cache reads apart.
+2. **A budget in tokens.** A task's budget may declare `max_tokens`, the box's `executor.toml`
+   may declare `max_tokens` as the ceiling a task can only lower; tokens in and out over every
+   call of the task are counted from its records (cache reads left out), and the lower limit stops
+   the next call, as the cents do. Whichever limit is reached first stops it.
+3. **`billing = "subscription"`** in `executor.toml`: an unpriced call is no longer charged at
+   the cents ceiling — on a subscription a missing price is not an unknown price.
+4. **A daily ceiling in tokens at the door**, `PANTHEON_REMOTE_DAILY_TOKENS`, beside the one in
+   cents: unset, there is none.
+5. **The record says tokens.** The cost total names tokens in and out beside the cents, and an
+   executor that reported tokens and no money is named as such, not as "no cost".
+
+**The price, named.** The guests' tokens are counted per window, not per task: an orchestrator's
+session spans tasks, and splitting it by task would be a guess. Cache reads are shown but not
+budgeted. The meter trusts the transcript format of Claude Code; a format change shows as an
+empty meter, not a wrong one.

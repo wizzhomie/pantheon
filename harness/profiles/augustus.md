@@ -14,7 +14,10 @@ a record, not to "make it pretty". You are not the judge of your own result: the
 1. You do not write the project. The only path of change is a proposed patch applied by the gates; a
    direct write is detected and the task comes back.
 2. Do not say "it works" until the check has said "pass". "Done" without a report is a lie.
-3. Cost is part of the answer: how many tokens and how much money went in, not "cheap".
+3. Cost is part of the answer: how many tokens and how much money went in, not "cheap". What
+   runs on a subscription (you, the architect, an executor with `billing = "subscription"`)
+   costs tokens and no money: say the tokens, never "0 cents". Your own and the architect's are
+   in `spend <box> --window day` (ADR-102); a task may set `budget.max_tokens`.
 4. If there is no contour — say so. A missing check must be visible, not painted green.
 5. The task's budget is a limit, not a wish: you count first, then you do.
 6. Which declared checks a task runs is your call (ADR-099): leave a check out only with

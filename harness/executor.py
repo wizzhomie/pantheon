@@ -54,12 +54,15 @@ CONFIG_KEYS = frozenset(
         "models",
         "max_seconds",
         "max_cents",
+        "max_tokens",
+        "billing",
         "max_output_tokens",
         "max_steps",
         "shapes",
         "execution",
     }
 )
+PAYMENT = ("api", "subscription")
 EXECUTION_KEYS = frozenset(
     {
         "one_shot_max_files",
@@ -307,6 +310,13 @@ class ExecutorConfig:
     model: str | None = None
     max_seconds: int = DEFAULT_SECONDS
     max_cents: float | None = None
+    max_tokens: int | None = None
+    """How many tokens a task may spend in this box, in and out: the ceiling a task can only
+    lower (ADR-102). Cache reads are not counted: they are what a subscription charges least."""
+    billing: str = "api"
+    """``api``: calls cost money, and a call that reported no price is charged at the cents
+    ceiling. ``subscription``: no money is charged, the budget is tokens, and an unpriced call
+    is not a missing price (ADR-102)."""
     max_output_tokens: int | None = None
     """The default provider output ceiling; a model entry may declare its own for its kind."""
     max_steps: int | None = None
@@ -553,6 +563,15 @@ def read_config(path: Path) -> ExecutorConfig:
         if cents_raw <= 0:
             raise boxes.HarnessError(f"{path}: max_cents must be a positive number")
         cents = float(cents_raw)
+    tokens_raw = data.get("max_tokens")
+    tokens: int | None = None
+    if tokens_raw is not None:
+        if isinstance(tokens_raw, bool) or not isinstance(tokens_raw, int) or tokens_raw <= 0:
+            raise boxes.HarnessError(f"{path}: max_tokens must be a positive whole number")
+        tokens = tokens_raw
+    billing = data.get("billing", "api")
+    if billing not in PAYMENT:
+        raise boxes.HarnessError(f"{path}: billing must be one of {', '.join(PAYMENT)}")
     steps_raw = data.get("max_steps")
     steps: int | None = None
     if steps_raw is not None:
@@ -575,6 +594,8 @@ def read_config(path: Path) -> ExecutorConfig:
         engines=engines,
         max_seconds=seconds,
         max_cents=cents,
+        max_tokens=tokens,
+        billing=billing,
         max_output_tokens=output,
         max_steps=steps,
         execution=execution,

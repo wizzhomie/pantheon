@@ -61,3 +61,9 @@ def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("FAKE_DOCKER_MISSING", raising=False)
     monkeypatch.delenv("FAKE_DOCKER_INSTALL_FAIL", raising=False)
     return script
+
+
+@pytest.fixture(autouse=True)
+def no_host_meters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test reads the guests' meters from its own empty place, never the host's."""
+    monkeypatch.setenv("PANTHEON_USAGE", str(tmp_path / "no-usage"))

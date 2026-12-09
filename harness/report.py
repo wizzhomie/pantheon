@@ -986,7 +986,13 @@ def _unknowns(result: Dispatch) -> list[str]:
         )
     usage = result.proposal.usage if result.proposal is not None else None
     if usage is not None and usage.cost_cents is None:
-        unknown.append("the executor reported no cost: the budget could not be checked")
+        if usage.prompt_tokens is not None and usage.completion_tokens is not None:
+            unknown.append(
+                "the executor reported tokens and no money: on a subscription that is the whole "
+                "bill, and the budget is its tokens (ADR-102); on an API it is a missing price"
+            )
+        else:
+            unknown.append("the executor reported no cost: the budget could not be checked")
     if not task.budget:
         unknown.append("the task declared no budget: nothing limited this run")
     if result.verify is not None and runner_user.current() is None:
@@ -1116,7 +1122,12 @@ def _cost_lines(result: Dispatch) -> list[str]:
         priced = [bill for bill in bills if bill.cents is not None]
         unpriced = len(bills) - len(priced)
         total = sum(bill.cents or 0.0 for bill in priced)
-        total_line = f"total: {total:.2f} cents over {len(bills)} paid call(s)"
+        tokens_in = sum(bill.prompt_tokens or 0 for bill in bills)
+        tokens_out = sum(bill.completion_tokens or 0 for bill in bills)
+        total_line = (
+            f"total: {total:.2f} cents, {tokens_in} in / {tokens_out} out tokens "
+            f"over {len(bills)} paid call(s)"
+        )
         if unpriced:
             total_line += (
                 f" + {unpriced} call(s) that did not report a price — an unpriced call is not free"

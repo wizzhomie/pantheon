@@ -1,0 +1,11 @@
+[Unit]
+Description=Pantheon: copy the subscription guests' token counts out of their transcripts (ADR-102)
+
+[Service]
+Type=oneshot
+# Root, because each transcript is readable by its agent alone; only numbers are written, to
+# /srv/pantheon/usage/<box>/<role>.jsonl, where the agent cannot correct its own meter.
+User=root
+ExecStart=/usr/bin/python3 /usr/local/lib/pantheon/usage-meter.py \
+  docflow:orchestrator:/home/pantheon-agent/agents/docflow/orchestrator \
+  docflow:architect:/home/pantheon-aurelius/agents/docflow/architect

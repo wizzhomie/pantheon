@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import cast
@@ -328,7 +329,7 @@ def test_the_outbox_sums_every_paid_call_not_the_last_one(
     assert isinstance(calls_made, list)
     assert [call["what"] for call in calls_made] == ["executor step 1", "executor step 2"]
     text = next((box.root / "acta").glob("*.md")).read_text(encoding="utf-8")
-    assert "total: 0.20 cents over 2 paid call(s)" in text
+    assert re.search(r"total: 0\.20 cents, \d+ in / \d+ out tokens over 2 paid call\(s\)", text)
     assert "- executor step 1: 0.10 cents" in text
     assert "- executor step 2: 0.10 cents" in text
 

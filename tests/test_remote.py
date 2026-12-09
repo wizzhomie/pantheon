@@ -252,3 +252,21 @@ def test_the_reads_only_flag_is_held_at_the_far_end(
     monkeypatch.setenv("SSH_ORIGINAL_COMMAND", "dispatch docflow --task t-1")
     assert remote.main([remote.READS_ONLY_FLAG]) == 2
     assert "only reads" in capsys.readouterr().err
+
+
+def test_a_token_ceiling_closes_a_paid_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    directory = box.root / "tabularium" / "t-1" / "proposal-1"
+    directory.mkdir(parents=True)
+    (directory / "proposal.json").write_text(
+        '{"usage": {"prompt_tokens": 900, "completion_tokens": 200}}', encoding="utf-8"
+    )
+    assert remote._tokens_today(box.root) == 1100
+    words = ["dispatch", "probe", "--task", "t-1"]
+    monkeypatch.setenv(remote.TOKEN_CAP_ENV, "2000")
+    remote.parse(words, box.root.parent)
+    monkeypatch.setenv(remote.TOKEN_CAP_ENV, "1000")
+    with pytest.raises(remote.Refused, match="1100 of 1000 tokens"):
+        remote.parse(words, box.root.parent)

@@ -353,3 +353,47 @@ def test_the_box_money_ceiling_bounds_the_task_total(tmp_path: Path) -> None:
     )
     guarded = augustus._guard(box, silent, config, box.root / "tabularium" / silent.id)
     assert guarded.stop is None and guarded.cents == 2.0
+
+
+def proposal(box: boxes.Box, task_id: str, n: int, usage: dict[str, object]) -> None:
+    directory = box.root / "tabularium" / task_id / f"proposal-{n}"
+    directory.mkdir(parents=True)
+    (directory / "proposal.json").write_text(json.dumps({"usage": usage}), encoding="utf-8")
+
+
+def test_spent_counts_tokens_in_and_out(tmp_path: Path) -> None:
+    box = make_box(tmp_path, make_project(tmp_path))
+    proposal(box, "t-1", 1, {"prompt_tokens": 100, "completion_tokens": 20, "cost_cents": 0.1})
+    proposal(box, "t-1", 2, {"prompt_tokens": 50, "completion_tokens": 5})
+    assert augustus.spent(box.root, "t-1").tokens == 175
+
+
+def test_a_token_budget_stops_the_next_call(tmp_path: Path) -> None:
+    """ADR-102: on a subscription the budget is tokens, the lower of the task's and the box's."""
+    project = make_project(tmp_path)
+    box = make_box(tmp_path, project)
+    write_profile(box, write_executor(tmp_path), extra="max_tokens = 1000\n")
+    config = executor.read_config(box.root / executor.PROFILE_FILE)
+    task = augustus.read_task(
+        write_task(tmp_path, TASK.replace("max_cents = 1", "max_tokens = 150"))
+    )
+    proposal(box, task.id, 1, {"prompt_tokens": 100, "completion_tokens": 20})
+    assert augustus._guard(box, task, config, box.root / "tabularium" / task.id).stop is None
+    proposal(box, task.id, 2, {"prompt_tokens": 100, "completion_tokens": 20})
+    stop = augustus._guard(box, task, config, box.root / "tabularium" / task.id).stop
+    assert stop is not None and "the task declared 150 tokens" in stop and "240 tokens" in stop
+
+
+def test_on_a_subscription_an_unpriced_call_is_not_charged_at_the_ceiling(
+    tmp_path: Path,
+) -> None:
+    project = make_project(tmp_path)
+    box = make_box(tmp_path, project)
+    write_profile(box, write_executor(tmp_path), extra='max_cents = 2\nbilling = "subscription"\n')
+    config = executor.read_config(box.root / executor.PROFILE_FILE)
+    assert config.billing == "subscription"
+    task = augustus.read_task(write_task(tmp_path))
+    proposal(box, task.id, 1, {"prompt_tokens": 100, "completion_tokens": 20})
+    proposal(box, task.id, 2, {"prompt_tokens": 100, "completion_tokens": 20})
+    guard = augustus._guard(box, task, config, box.root / "tabularium" / task.id)
+    assert guard.stop is None

@@ -1,0 +1,9 @@
+[Unit]
+Description=Pantheon: refresh the guests' token meters every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

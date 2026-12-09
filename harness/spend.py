@@ -11,6 +11,10 @@ Where the numbers come from, and why the sum does not double count:
   writes `session_model_usage` into the profile's `state.db` (the box's home for the orchestrator,
   the role's home for a role). That row carries tokens, the provider's cost estimate and the
   source of the prices — so the box is its own meter.
+- **The guests on a subscription** (ADR-102). The orchestrator and the architect are Claude
+  sessions on the owner's subscription; a meter run as root copies the numbers of their
+  transcripts to ``/srv/pantheon/usage/<box>/<role>.jsonl``, and they are read here as
+  subscription rows: tokens, no price.
 - **The harness that runs these words.** The agent session the owner talks to is not inside a box:
   its calls are answered by the provider directly, and its usage lives in the harness's session
   log. Those rows are read here, and a model named `hermes-*` is skipped: it is the same call the
@@ -34,6 +38,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import box as boxes
+from . import usage
 
 PRICE_IN = 0.15
 PRICE_OUT = 0.60
@@ -325,14 +330,54 @@ def _label(event: dict[str, object], fallback: str) -> str:
     return f"subagent {fallback}" if origin == "subagent" else "the owner's session"
 
 
+def guest_rows(root: Path, cutoff: float) -> Report:
+    """The subscription guests' own meters: one row per answer, tokens and no price."""
+    report = Report()
+    if not root.is_dir():
+        return report
+    since = datetime.fromtimestamp(cutoff, UTC)
+    for path in sorted(root.glob("*/*.jsonl")):
+        label = f"{path.parent.name}/{path.stem} (claude)"
+        for answer in usage.read(path):
+            try:
+                at = datetime.fromisoformat(answer.at.replace("Z", "+00:00"))
+            except ValueError:
+                report.gaps.append(f"{label}: an answer without a readable time")
+                continue
+            if at < since:
+                continue
+            report.rows.append(
+                Row(
+                    source=label,
+                    kind=SUBSCRIPTION,
+                    calls=1,
+                    tokens_in=answer.input + answer.cache_write,
+                    tokens_out=answer.output,
+                    tokens_cache=answer.cache_read,
+                    money_cents=None,
+                )
+            )
+    return report
+
+
 def collect(
-    castra: Path, home: Path, window: str, subscription: bool, detail: bool = False
+    castra: Path,
+    home: Path,
+    window: str,
+    subscription: bool,
+    detail: bool = False,
+    guests: Path | None = None,
 ) -> Report:
-    """Both meters for one window, merged: what the boxes counted and what the harness counted."""
+    """Every meter for one window, merged: the boxes, the subscription guests, the harness."""
     start = window_start(window)
     cutoff = start.timestamp()
     report = Report()
-    for part in (box_rows(castra, cutoff), dsh_rows(home, cutoff, subscription)):
+    parts = (
+        box_rows(castra, cutoff),
+        guest_rows(guests if guests is not None else usage.usage_root(), cutoff),
+        dsh_rows(home, cutoff, subscription),
+    )
+    for part in parts:
         report.rows.extend(part.rows)
         report.gaps.extend(part.gaps)
     if not detail:
@@ -360,7 +405,11 @@ def render(report: Report, window: str, ceiling_cents: float | None) -> str:
     lines.append(f"tokens {report.tokens} in {len(report.rows)} meters (all of them)")
     for row in report.unpriced:
         if row.kind == SUBSCRIPTION:
-            lines.append(f"no price: {row.source} is on a subscription — {row.tokens} tokens")
+            fresh = row.tokens_in + row.tokens_out
+            lines.append(
+                f"subscription, no money charged: {row.source} — {fresh} tokens in and out, "
+                f"{row.tokens_cache} read from cache"
+            )
         else:
             lines.append(
                 f"no price yet: {row.source} — the ledger has not priced these calls "

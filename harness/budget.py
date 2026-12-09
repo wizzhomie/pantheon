@@ -27,6 +27,8 @@ class Spend:
     cents: float
     calls: int
     unpriced: int
+    tokens: int = 0
+    """Tokens in and out over every call the records show, cache reads left out (ADR-102)."""
 
 
 def spent(box_root: Path, task_id: str, *, ceiling: float | None = None) -> Spend:
@@ -41,6 +43,7 @@ def spent(box_root: Path, task_id: str, *, ceiling: float | None = None) -> Spen
     cents = 0.0
     calls = 0
     unpriced = 0
+    tokens = 0
     for record in sorted(directory.glob("proposal-*/proposal.json")):
         data = _read_json(record)
         billing = data.get("billing_status")
@@ -48,12 +51,14 @@ def spent(box_root: Path, task_id: str, *, ceiling: float | None = None) -> Spen
             continue
         calls += 1
         usage = data.get("usage")
+        tokens += _counted(usage, ("prompt_tokens", "completion_tokens"))
         cost = usage.get("cost_cents") if isinstance(usage, dict) else None
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):
             cents += float(cost)
         else:
             unpriced += 1
     for step in roles.kept_root(box_root, task_id):
+        tokens += _counted(step.get("tokens"), ("input", "output", "cache_write"))
         cost = step.get("cost_cents")
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):
             cents += float(cost)
@@ -65,6 +70,7 @@ def spent(box_root: Path, task_id: str, *, ceiling: float | None = None) -> Spen
         review = verify.get("review") if isinstance(verify, dict) else None
         if not isinstance(review, dict):
             continue
+        tokens += _counted(review, ("prompt_tokens", "completion_tokens"))
         cost = review.get("cost_cents")
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):
             cents += float(cost)
@@ -77,7 +83,18 @@ def spent(box_root: Path, task_id: str, *, ceiling: float | None = None) -> Spen
     if unpriced and ceiling is not None:
         # Last, so a step's unknown price is charged with the rest: an unknown is not free.
         cents += unpriced * ceiling
-    return Spend(cents=round(cents, 4), calls=calls, unpriced=unpriced)
+    return Spend(cents=round(cents, 4), calls=calls, unpriced=unpriced, tokens=tokens)
+
+
+def _counted(record: object, names: tuple[str, ...]) -> int:
+    """The named counters of one record, added; a counter it does not carry adds nothing."""
+    if not isinstance(record, dict):
+        return 0
+    return sum(
+        int(value)
+        for name in names
+        if isinstance(value := record.get(name), int) and not isinstance(value, bool)
+    )
 
 
 def _steps(task: Task, config: executor.ExecutorConfig) -> int | None:
@@ -103,6 +120,9 @@ def _guard(box: boxes.Box, task: Task, config: executor.ExecutorConfig, director
     a judgement about two runs — the counts are cheaper to be sure about.
     """
     ceiling = executor.limits(config, {})[1]
+    if config.billing == "subscription":
+        # No money is charged, so a call without a price is not a price nobody knows.
+        ceiling = None
     record = spent(box.root, task.id, ceiling=ceiling)
     steps = _steps(task, config)
     if steps is not None and record.calls >= steps:
@@ -111,6 +131,9 @@ def _guard(box: boxes.Box, task: Task, config: executor.ExecutorConfig, director
             f"the task allows {steps} call(s) and has already made {record.calls}: nothing was "
             "asked again",
         )
+    tokens_stop = _token_stop(task, config, record)
+    if tokens_stop is not None:
+        return Guard(None, tokens_stop)
     declared = task.budget.get("max_cents")
     box_cap = config.max_cents
     limit: float | None = None
@@ -144,6 +167,26 @@ def _guard(box: boxes.Box, task: Task, config: executor.ExecutorConfig, director
     if progress is not None:
         return Guard(None, progress)
     return Guard(cents)
+
+
+def _token_stop(task: Task, config: executor.ExecutorConfig, record: Spend) -> str | None:
+    """The token budget, the same way as the money: the lower of the task's and the box's."""
+    declared = task.budget.get("max_tokens")
+    limits = [value for value in (declared, config.max_tokens) if value is not None]
+    if not limits:
+        return None
+    limit = min(limits)
+    if record.tokens < limit:
+        return None
+    source = (
+        f"the task declared {limit} tokens"
+        if declared is not None and declared == limit
+        else f"the box allows {limit} tokens"
+    )
+    return (
+        f"{source} and its records already show {record.tokens} tokens over {record.calls} "
+        "call(s): nothing was asked again — raise the limit if this is a deliberate decision"
+    )
 
 
 def _no_progress(directory: Path) -> str | None:

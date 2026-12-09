@@ -44,6 +44,9 @@ from . import container, roles
 
 CAP_ENV = "PANTHEON_REMOTE_DAILY_CENTS"
 DEFAULT_CAP_CENTS = 50.0
+TOKEN_CAP_ENV = "PANTHEON_REMOTE_DAILY_TOKENS"
+"""The day's ceiling in tokens (ADR-102), for a box whose runs are paid by subscription: unset,
+there is none; set, a spending command is refused once the box's runs today reached it."""
 CASTRA_ENV = "PANTHEON_CASTRA"
 REPO = Path(__file__).resolve().parent.parent
 
@@ -264,6 +267,40 @@ def _ceiling(box: boxes.Box) -> None:
             f"the day's ceiling is spent: {spent:.2f} of {cap:.0f} cents; "
             f"the owner raises {CAP_ENV}"
         )
+    raw = os.environ.get(TOKEN_CAP_ENV)
+    if not raw:
+        return
+    try:
+        token_cap = int(raw)
+    except ValueError:
+        return
+    used = _tokens_today(box.root)
+    if used >= token_cap:
+        raise Refused(
+            f"the day's ceiling is spent: {used} of {token_cap} tokens; "
+            f"the owner raises {TOKEN_CAP_ENV}"
+        )
+
+
+def _tokens_today(box_root: Path) -> int:
+    """Tokens in and out of the box's runs today, from the proposals the runs recorded."""
+    today = date.today()
+    total = 0
+    for path in box_root.glob("tabularium/*/proposal-*/proposal.json"):
+        try:
+            if datetime.fromtimestamp(path.stat().st_mtime).date() != today:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        usage = data.get("usage") if isinstance(data, dict) else None
+        if not isinstance(usage, dict):
+            continue
+        for name in ("prompt_tokens", "completion_tokens"):
+            value = usage.get(name)
+            if isinstance(value, int) and not isinstance(value, bool):
+                total += value
+    return total
 
 
 def _box(name: str, castra: Path) -> boxes.Box:
