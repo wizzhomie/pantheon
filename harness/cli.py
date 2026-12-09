@@ -51,6 +51,7 @@ from . import (
     reviewer,
     runner,
     runner_user,
+    script_run,
     sensitivity,
     spec,
     stuck,
@@ -362,6 +363,22 @@ def _parser() -> argparse.ArgumentParser:
     )
     release_parser.add_argument("--json", action="store_true", help="the answer as JSON")
     release_parser.set_defaults(handler=_release)
+
+    script_parser = commands.add_parser(
+        "run-script",
+        help="run a committed script of the project as the runner, with named keys from a "
+        "declared env file; the output is masked and the record keeps names, never values",
+    )
+    script_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    script_parser.add_argument("--script", required=True, help="path in the project, committed")
+    script_parser.add_argument("--env-target", required=True, help="a target of secrets.toml")
+    script_parser.add_argument("--names", required=True, help="KEY[,KEY]: the keys to hand over")
+    script_parser.add_argument("--note", default=None, help="why, e.g. the owner's word and cap")
+    script_parser.add_argument("--json", action="store_true", help="the answer as JSON")
+    script_parser.add_argument(
+        "--arg", action="append", default=[], help="one argument of the script; repeat for more"
+    )
+    script_parser.set_defaults(handler=_run_script)
 
     ledger_parser = commands.add_parser(
         "records",
@@ -1063,6 +1080,19 @@ def _release(args: argparse.Namespace, root: Path) -> int:
     else:
         print("\n".join(release.render(result)))
     return 0 if result.status in ("released", "checked") else 1
+
+
+def _run_script(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    names = tuple(item.strip() for item in args.names.split(",") if item.strip())
+    result = script_run.run_script(
+        box, args.script, args.env_target, names, tuple(args.arg), note=args.note
+    )
+    if args.json:
+        print(json.dumps(script_run.as_json(result), indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(script_run.render(result)))
+    return 0 if result.status == "ran" else 1
 
 
 def _preview(args: argparse.Namespace, root: Path) -> int:

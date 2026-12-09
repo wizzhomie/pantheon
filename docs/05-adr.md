@@ -3302,3 +3302,29 @@ and stored by the provider. The owner does not want to edit env files by hand ei
 than written: `NAME='value'` must read the same in bash and in systemd. The page is plain HTTP
 inside the tailnet, which WireGuard already encrypts; it is not reachable from the internet.
 A service that reads a new key still needs a restart (a release) to see it.
+
+## ADR-105. A committed script runs with named keys, as the runner, and no value leaves the box
+
+**Context.** ADR-104 put keys into the box's env files; only the project's own services could
+use them. A probe of a paid API (Parsewise) needs a script with its key, the orchestrator never
+sees the key, and the owner does not run scripts by hand.
+
+**Decision.** `pantheon run-script <box> --script <path> --env-target <target> --names K[,K]
+[--arg A ...] [--note ...]`:
+
+1. runs only a script tracked at the project's HEAD and unchanged in the tree: it came through
+   the gates. Its sha256 and the commit are recorded;
+2. runs it as the runner (ADR-100), in the runner's copy of the tree, which never holds `.env`;
+3. hands over only the named keys of a declared target, through a file only the runner reads,
+   sourced and removed before the script starts; a value is never on a command line;
+4. masks each value, and its base64 and hex forms, as `[NAME]` in the output it prints and keeps
+   (`tabularium/scripts/`); the `script.ran` event holds the names, the exit code and the sha256
+   of the raw output, never a value;
+5. allows 10 runs a day per box and stops a script at 10 minutes. Money is the task's and the
+   script's: the box cannot see what an API charges, so the cap is written in the task and the
+   script holds it.
+
+**The price, named.** The script is written by an agent, so it can send a key where no mask
+looks (the network, another encoding). The gates and `--review` reading the script before it
+runs are what stand against that; the mask catches the honest mistake, not the attack. Probe
+keys with a small cap, not production keys.

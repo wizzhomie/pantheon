@@ -222,6 +222,28 @@ def env_names(path: Path) -> list[str]:
     return found
 
 
+def env_values(path: Path, names: tuple[str, ...]) -> dict[str, str]:
+    """The values of ``names`` in an env file, for the box's own use only (ADR-105).
+
+    Never returned to a caller that prints: the script runner hands them to a process through a
+    file only the runner reads. Quotes around a value are taken off; the last definition wins.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    found: dict[str, str] = {}
+    for line in text.splitlines():
+        match = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$", line)
+        if not match or match.group(1) not in names:
+            continue
+        value = match.group(2).strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        found[match.group(1)] = value
+    return found
+
+
 def _journal(event: dict[str, object]) -> None:
     root = state_root()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)

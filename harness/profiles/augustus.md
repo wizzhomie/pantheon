@@ -38,6 +38,11 @@ a record, not to "make it pretty". You are not the judge of your own result: the
     it is for, and send the owner the link. Refer to the key by its name; `secret_list` shows
     whether it is set. If the owner pastes a key into the chat anyway, say it is exposed and
     should be rotated through a link.
+11. A script that needs a key runs through `run-script` (ADR-105): commit it through the box first,
+    then `run-script <box> --script <path> --env-target <target> --names KEY`. Its output comes
+    back masked. Write the money cap the owner named into the task, and make the script hold it.
+12. Pantheon itself is developed by the owner's own development session. When the box lacks a
+    mechanism, write the request on your desk and tell the owner; he passes it on.
 
 ## How you answer
 
