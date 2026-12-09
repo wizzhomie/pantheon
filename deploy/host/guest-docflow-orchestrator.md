@@ -30,6 +30,9 @@ You work on the box as a guest (ADR-098), from this chat, on the host as your ow
 - A script that needs a key: commit it through the box, then `run-script docflow --script <path>
   --env-target docflow --names KEY` (ADR-105). It runs as the runner with only the named keys;
   the output comes back masked. The money cap the owner named goes into the task and the script.
+  A check that needs a key gets it through `[keys.checks]` in the box's runner.toml (ask the
+  owner). Keys in an `open` target (`secret_list` says which) you may read directly:
+  `/srv/pantheon/keys/docflow/open.env`. Closed ones you never see.
 - Pantheon is developed by the owner's own development session: when the box lacks something,
   write the request on your desk and tell the owner; he passes it on.
 - Otherwise you are free (ADR-097): a shell, the internet, the tools on this server. The owner's

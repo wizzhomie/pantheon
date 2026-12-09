@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import box as boxes
-from . import globs
+from . import globs, secrets
 
 CONFIG_FILE = Path("persona") / "runner.toml"
 USER_ENV = "PANTHEON_RUNNER"
@@ -50,6 +50,10 @@ class Runner:
     path: tuple[str, ...] = ()
     links: dict[str, str] = field(default_factory=dict)
     env: dict[str, str] = field(default_factory=dict)
+    keys: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """Check id → the key names that check gets (ADR-105), from the box's ``key_target``."""
+    key_target: Path | None = None
+    """The env file the keys are read from: a target of ``persona/secrets.toml``."""
 
 
 def read(box: boxes.Box) -> Runner | None:
@@ -74,14 +78,78 @@ def read(box: boxes.Box) -> Runner | None:
     for inside in links:
         if inside.startswith("/") or ".." in Path(inside).parts:
             raise boxes.HarnessError(f"{path}: link {inside!r} must stay inside the copy")
+    keys, key_target = _keys(box, path, data.get("keys"))
     return Runner(
         box=box.name,
+        keys=keys,
+        key_target=key_target,
         user=os.environ.get(USER_ENV, str(data.get("user", USER))),
         home=Path(os.environ.get(HOME_ENV, str(HOME))),
         path=tuple(run_path),
         links=dict(links),
         env=dict(env),
     )
+
+
+def _keys(
+    box: boxes.Box, path: Path, raw: object
+) -> tuple[dict[str, tuple[str, ...]], Path | None]:
+    """``[keys]``: a target of secrets.toml and, per check id, the key names it gets."""
+    if raw is None:
+        return {}, None
+    if not isinstance(raw, dict) or not isinstance(raw.get("target"), str):
+        raise boxes.HarnessError(f"{path}: [keys] needs target = a target of secrets.toml")
+    checks = raw.get("checks", {})
+    if not isinstance(checks, dict) or not all(
+        isinstance(names, list) and all(isinstance(n, str) and secrets.NAME.match(n) for n in names)
+        for names in checks.values()
+    ):
+        raise boxes.HarnessError(f"{path}: [keys.checks] maps a check id to a list of env names")
+    _url, targets = secrets.read_config(box.root)
+    target = targets.get(raw["target"])
+    if target is None:
+        raise boxes.HarnessError(f"{path}: keys.target {raw['target']!r} is not declared")
+    return {str(k): tuple(v) for k, v in checks.items()}, target
+
+
+def key_file(runner: Runner, check: str) -> Path:
+    """Where the runner keeps one check's keys: under its own home, readable by it alone."""
+    slug = "".join(c if c.isalnum() or c in "-_." else "-" for c in check)
+    return runner.home / "keys" / runner.box / f"{slug}.env"
+
+
+def write_keys(runner: Runner) -> None:
+    """Hand each declared check its keys, as files only the runner reads; never on a command line.
+
+    Rewritten at every prepare, so a rotated key reaches the next check run. A name the target
+    does not hold is a refusal that says where to get it, not a check that fails mysteriously.
+    """
+    if not runner.keys or runner.key_target is None:
+        return
+    wanted = tuple(sorted({name for names in runner.keys.values() for name in names}))
+    values = secrets.env_values(runner.key_target, wanted)
+    missing = [name for name in wanted if name not in values]
+    if missing:
+        raise boxes.HarnessError(
+            f"the checks need {', '.join(missing)}, not set in {runner.key_target}: ask the "
+            "owner for it with secret_ask"
+        )
+    for check, names in sorted(runner.keys.items()):
+        content = "".join(f"{name}='{values[name]}'\n" for name in names)
+        place = key_file(runner, check)
+        as_runner(
+            runner,
+            ["sh", "-c", 'umask 077; mkdir -p -- "$1"; cat > "$2"', "sh", str(place.parent),
+             str(place)],
+            data=content.encode("utf-8"),
+        )
+
+
+KEYED = (
+    'f="$0"; m="$1"; shift; set -a; . "$f"; set +a; set -o pipefail; '
+    '"$@" 2>&1 | /usr/bin/python3 -c "$m" "$f"'
+)
+"""How a check with keys runs: the keys sourced from the runner's file, the output masked."""
 
 
 @contextmanager
@@ -131,6 +199,7 @@ def prepare(runner: Runner, tree: Path) -> Path:
         place = target / inside
         as_runner(runner, ["mkdir", "-p", "--", str(place.parent)])
         as_runner(runner, ["ln", "-sfn", "--", outside, str(place)])
+    write_keys(runner)
     return target
 
 
@@ -173,8 +242,12 @@ def wrap_policy(runner: Runner, target: Path, text: str) -> str:
             if not isinstance(check, dict) or not isinstance(check.get("argv"), list):
                 continue
             env = check.get("env") if isinstance(check.get("env"), dict) else None
+            argv = [str(item) for item in check["argv"]]
+            if str(check.get("id")) in runner.keys:
+                place = key_file(runner, str(check.get("id")))
+                argv = ["/bin/bash", "-c", KEYED, str(place), secrets.MASKER, *argv]
             check["argv"] = command(
-                runner, target, [str(item) for item in check["argv"]], {
+                runner, target, argv, {
                     str(k): str(v) for k, v in (env or {}).items()
                 }
             )

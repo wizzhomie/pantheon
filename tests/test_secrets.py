@@ -129,3 +129,22 @@ def test_the_page_takes_the_value_and_says_nothing_of_it(tmp_path: Path) -> None
             urllib.request.urlopen(base)
     finally:
         server.shutdown()
+
+
+def test_an_open_target_is_written_for_the_readers_and_says_so(tmp_path: Path) -> None:
+    box, _env = make_box(tmp_path)
+    cheap = tmp_path / "open" / "open.env"
+    cheap.parent.mkdir()
+    config = box.root / "persona" / "secrets.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + f'[open]\ncheap = "{cheap}"\n', encoding="utf-8"
+    )
+    link, _ = secrets.ask(box, "cheap", "TEST_KEY", "a free test key")
+    secrets.store(token_of(link), "free-123")
+    assert cheap.stat().st_mode & 0o777 == 0o640
+    lines = "\n".join(secrets.listing(box))
+    assert "cheap (" in lines and "open: you may read it" in lines
+    assert "closed: you never see a value" in lines
+    link, _ = secrets.ask(box, "app", "PAY_KEY", "closed")
+    secrets.store(token_of(link), "sk-1")
+    assert _env.stat().st_mode & 0o777 == 0o600

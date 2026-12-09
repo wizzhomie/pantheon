@@ -66,17 +66,31 @@ def read_config(box_root: Path) -> tuple[str, dict[str, Path]]:
     if data.get("schema_version") != 1:
         raise SecretError(f"{CONFIG}: schema_version must be 1")
     url = data.get("url")
-    raw = data.get("targets")
+    raw = {**(data.get("targets") or {}), **(data.get("open") or {})}
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
         raise SecretError(f"{CONFIG}: url must be the server's base address")
     if not isinstance(raw, dict) or not raw:
-        raise SecretError(f"{CONFIG}: [targets] must name at least one env file")
+        raise SecretError(f"{CONFIG}: [targets] or [open] must name at least one env file")
     targets: dict[str, Path] = {}
     for name, value in raw.items():
         if not isinstance(value, str) or not Path(value).is_absolute():
             raise SecretError(f"{CONFIG}: targets.{name} must be an absolute path")
         targets[str(name)] = Path(value)
     return url.rstrip("/"), targets
+
+
+def opened(box_root: Path) -> set[str]:
+    """The targets under ``[open]``: cheap keys the agents may read directly (ADR-105).
+
+    A closed target's file belongs to the owner's user alone; an open one lives in a folder of
+    the agents' readers group and is written group-readable. The owner decides which keys are
+    cheap enough to be seen: a key an agent reads is in its transcript."""
+    try:
+        data = tomllib.loads((box_root / CONFIG).read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return set()
+    table = data.get("open")
+    return {str(name) for name in table} if isinstance(table, dict) else set()
 
 
 def ask(
@@ -145,7 +159,8 @@ def store(token: str, value: str, *, now: datetime | None = None) -> dict[str, s
     target = targets.get(record["target"])
     if target is None:
         raise SecretError(f"target {record['target']!r} is no longer declared")
-    replaced = write_env(target, record["name"], value)
+    mode = 0o640 if record["target"] in opened(box.root) else 0o600
+    replaced = write_env(target, record["name"], value, mode=mode)
     (state_root() / "requests" / f"{token}.json").unlink(missing_ok=True)
     moment = (now or datetime.now(UTC)).replace(microsecond=0)
     _journal(
@@ -160,8 +175,8 @@ def store(token: str, value: str, *, now: datetime | None = None) -> dict[str, s
     return record
 
 
-def write_env(path: Path, name: str, value: str) -> bool:
-    """Set ``name`` in the env file atomically, mode 600; True when it replaced an old value."""
+def write_env(path: Path, name: str, value: str, *, mode: int = 0o600) -> bool:
+    """Set ``name`` in the env file atomically (600, or 640 when open); True if it replaced."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
@@ -181,7 +196,7 @@ def write_env(path: Path, name: str, value: str) -> bool:
         kept.append(line)
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".secret-")
     try:
-        os.fchmod(descriptor, 0o600)
+        os.fchmod(descriptor, mode)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write("\n".join(kept) + "\n")
         os.replace(temporary, path)
@@ -199,9 +214,11 @@ def listing(box: boxes.Box) -> list[str]:
         if event.get("box") == box.name and event.get("event") in ("set", "replaced"):
             history[(str(event.get("target")), str(event.get("name")))] = str(event.get("at"))
     lines: list[str] = []
+    public = opened(box.root)
     for target, path in sorted(targets.items()):
         names = env_names(path)
-        lines.append(f"{target} ({path}): {len(names)} name(s)")
+        kind = "open: you may read it" if target in public else "closed: you never see a value"
+        lines.append(f"{target} ({path}, {kind}): {len(names)} name(s)")
         for name in names:
             when = history.get((target, name))
             lines.append(f"  {name}" + (f" — set by link {when}" if when else ""))
@@ -242,6 +259,31 @@ def env_values(path: Path, names: tuple[str, ...]) -> dict[str, str]:
             value = value[1:-1]
         found[match.group(1)] = value
     return found
+
+
+MASKER = """\
+import base64, re, sys
+rules = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    name, _, value = line.rstrip("\\n").partition("=")
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        value = value[1:-1]
+    if len(value) < 4:
+        continue
+    data = value.encode()
+    forms = {value, base64.b64encode(data).decode().rstrip("="),
+             base64.urlsafe_b64encode(data).decode().rstrip("="), data.hex()}
+    for form in sorted(forms, key=len, reverse=True):
+        rules.append((re.compile(re.escape(form) + "=*", re.I), "[" + name + "]"))
+for raw in sys.stdin.buffer:
+    text = raw.decode("utf-8", "replace")
+    for pattern, mark in rules:
+        text = pattern.sub(mark, text)
+    sys.stdout.write(text)
+    sys.stdout.flush()
+"""
+"""A filter the runner runs after a check that holds keys (ADR-105): each value of the key file
+named as its argument, and its base64 and hex forms, become ``[NAME]`` line by line."""
 
 
 def _journal(event: dict[str, object]) -> None:

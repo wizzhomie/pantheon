@@ -3320,9 +3320,20 @@ sees the key, and the owner does not run scripts by hand.
 4. masks each value, and its base64 and hex forms, as `[NAME]` in the output it prints and keeps
    (`tabularium/scripts/`); the `script.ran` event holds the names, the exit code and the sha256
    of the raw output, never a value;
-5. allows 10 runs a day per box and stops a script at 10 minutes. Money is the task's and the
-   script's: the box cannot see what an API charges, so the cap is written in the task and the
-   script holds it.
+5. stops a script at 10 minutes and records every run; there is no daily count (keys are regular
+   work, owner's decision of 2026-12-09). Money is the task's and the script's: the box cannot
+   see what an API charges, so the cap is written in the task and the script holds it.
+
+6. **Checks get keys too.** `persona/runner.toml` may declare `[keys]`: `target` (a target of
+   secrets.toml) and `[keys.checks]`, a check id → the key names it gets. At every prepare the
+   runner writes each such check's keys into a file under its own home (mode 600), and the check
+   runs as `bash -c` that sources the file, keeps the check's exit code, and pipes its output
+   through a mask (`secrets.MASKER`) before trajan reads it. A check without an entry runs as
+   before. A name the target does not hold stops the run with the name and where to get it.
+7. **Open keys.** `persona/secrets.toml` may declare `[open]` targets beside `[targets]`: files
+   in `/srv/pantheon/keys/<box>/` (setgid to the agents' readers group), written mode 640. The
+   agents read them directly. This is for cheap keys only (a free test API): a key an agent reads
+   is in its transcript. `secret_list` marks each target open or closed.
 
 **The price, named.** The script is written by an agent, so it can send a key where no mask
 looks (the network, another encoding). The gates and `--review` reading the script before it

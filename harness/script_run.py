@@ -14,8 +14,9 @@ the owner does not want to run scripts by hand. So the box runs one, and the fra
 * **the output masked**: each value, and its base64 and hex forms, is replaced by ``[NAME]``
   before anything is printed or kept; the record holds the names, the exit code and the sha256
   of the raw output, never a value;
-* **a ceiling**: :data:`DAILY` runs a day per box and a timeout. Money is the script's and the
-  task's: the box cannot see what an API charges.
+* **a timeout**, and every run in the record. Money is the script's and the task's: the box
+  cannot see what an API charges. (A daily count was dropped at the owner's word: keys are
+  regular work, and the record already shows every run.)
 
 The risk named: an agent writes the script, so a script can send a key where no mask looks (the
 network, a file in an encoding not masked here). Reading the script before it runs (the gates,
@@ -37,7 +38,6 @@ from pathlib import Path
 from . import box as boxes
 from . import runner_user, secrets
 
-DAILY = 10
 TIMEOUT = 600
 TAIL_LINES = 40
 OUTPUT_LIMIT = 2_000_000
@@ -179,13 +179,6 @@ def _refusal(
     bent = [name for name, value in found.items() if any(m in value for m in secrets.FORBIDDEN)]
     if bent:
         return Outcome("refused", f"{', '.join(bent)} cannot be handed over safely (quoting)")
-    today = [
-        event for event in _events(box, moment) if event.get("type") == EVENT
-    ]
-    if len(today) >= DAILY:
-        return Outcome(
-            "refused", f"{len(today)} script runs today already; the box allows {DAILY} a day"
-        )
     return runner, found, script_sha, commit
 
 

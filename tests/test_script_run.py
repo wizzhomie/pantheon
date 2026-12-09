@@ -118,13 +118,6 @@ def test_a_missing_key_or_target_is_refused_by_name(box: boxes.Box) -> None:
     assert outcome.status == "refused" and "not declared" in outcome.reason
 
 
-def test_the_day_has_a_ceiling(box: boxes.Box, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(script_run, "DAILY", 1)
-    assert script_run.run_script(box, "tools/probe.py", "app", ("PROBE_KEY",)).status == "ran"
-    second = script_run.run_script(box, "tools/probe.py", "app", ("PROBE_KEY",))
-    assert second.status == "refused" and "allows 1 a day" in second.reason
-
-
 def test_the_command_line_says_it_and_fails_with_the_script(
     box: boxes.Box, capsys: pytest.CaptureFixture[str]
 ) -> None:

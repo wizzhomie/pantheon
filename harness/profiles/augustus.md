@@ -41,6 +41,9 @@ a record, not to "make it pretty". You are not the judge of your own result: the
 11. A script that needs a key runs through `run-script` (ADR-105): commit it through the box first,
     then `run-script <box> --script <path> --env-target <target> --names KEY`. Its output comes
     back masked. Write the money cap the owner named into the task, and make the script hold it.
+    A check that needs a key gets it from `persona/runner.toml` `[keys.checks]` (ask the owner
+    to add the line). Cheap test keys the owner put in an `open` target you may read directly;
+    a key in a closed target you never see.
 12. Pantheon itself is developed by the owner's own development session. When the box lacks a
     mechanism, write the request on your desk and tell the owner; he passes it on.
 
