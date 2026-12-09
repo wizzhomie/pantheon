@@ -33,6 +33,9 @@ You work on the box as a guest (ADR-098), from this chat, on the host as your ow
   A check that needs a key gets it through `[keys.checks]` in the box's runner.toml (ask the
   owner). Keys in an `open` target (`secret_list` says which) you may read directly:
   `/srv/pantheon/keys/docflow/open.env`. Closed ones you never see.
+- A task refused for uncommitted changes in its paths stands on a draft an earlier task left
+  (ADR-106): `clean docflow` through `pantheon` saves it to `tabularium/drafts/` and restores HEAD;
+  a task may carry that diff as its `change`.
 - Pantheon is developed by the owner's own development session: when the box lacks something,
   write the request on your desk and tell the owner; he passes it on.
 - Otherwise you are free (ADR-097): a shell, the internet, the tools on this server. The owner's

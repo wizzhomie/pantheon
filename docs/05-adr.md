@@ -3339,3 +3339,30 @@ sees the key, and the owner does not run scripts by hand.
 looks (the network, another encoding). The gates and `--review` reading the script before it
 runs are what stand against that; the mask catches the honest mistake, not the attack. Probe
 keys with a small cap, not production keys.
+
+## ADR-106. A new task does not build on a draft; a failed commit does not close a task
+
+**Context.** The Parsewise probe went wrong in three steps (2026-12-09). Task `run` failed its
+box check and left its draft in the tree, as a failed verdict does. Task `run-2`, a new task on
+the same paths, got a copy of that tree, so its change was a diff against the draft; the checks
+passed on the whole tree, and the commit, built on HEAD from `run-2`'s own patches, could not
+apply them. The record said `closed`. Tasks `run-3` and `run-4` then saw the fix already in the
+tree and answered "done" without a change. The orchestrator could not see the tree and could
+only guess.
+
+**Decision.**
+
+1. A new task whose executor will write (no `change` of its own) refuses to start when tracked
+   files in its paths differ from HEAD. The refusal names the files and the two ways out. A
+   continuing steps run and a task that carries its own patch are not affected: a hand edit
+   elsewhere still never rides into a commit.
+2. `pantheon clean <box>` saves the tracked difference from HEAD into
+   `tabularium/drafts/<time>.diff`, restores those files to HEAD, and writes `tree.cleaned`.
+   Untracked files are named and left alone. A task may carry the saved draft as its `change`,
+   so nothing is lost and it still goes through the gates.
+3. A passed verdict whose commit failed makes the task `returned`, not `closed`, with a note
+   that the change is in the tree and not in HEAD.
+
+**The price, named.** A task may now be refused for a draft its author forgot; the refusal says
+what to run. `dispatch --retry` of the task that left the draft is still the other way: it
+reverts that task's own drafts.

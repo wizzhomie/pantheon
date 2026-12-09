@@ -38,6 +38,7 @@ from . import (
     contradiction,
     debt,
     doctrine,
+    drafts,
     executor,
     fluxus,
     frame,
@@ -363,6 +364,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     release_parser.add_argument("--json", action="store_true", help="the answer as JSON")
     release_parser.set_defaults(handler=_release)
+
+    clean_parser = commands.add_parser(
+        "clean",
+        help="save the draft an earlier task left in the project's tree into the records and "
+        "restore the tracked files to HEAD",
+    )
+    clean_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    clean_parser.set_defaults(handler=_clean)
 
     script_parser = commands.add_parser(
         "run-script",
@@ -1080,6 +1089,12 @@ def _release(args: argparse.Namespace, root: Path) -> int:
     else:
         print("\n".join(release.render(result)))
     return 0 if result.status in ("released", "checked") else 1
+
+
+def _clean(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    print("\n".join(drafts.render(drafts.clean(box), box.root)))
+    return 0
 
 
 def _run_script(args: argparse.Namespace, root: Path) -> int:

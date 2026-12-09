@@ -1204,3 +1204,51 @@ def test_the_record_keeps_the_level_the_route_put_the_task_in(
     )
     assert record["level"] == 1
     assert "level 1" in record["route"]
+
+
+def test_a_new_task_does_not_build_on_a_draft_in_its_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-106: an executor's change on a dirty tree could never be committed on HEAD."""
+    project, box, _script, task = probe(tmp_path, ANSWER)
+    (project / "src" / "app.py").write_text("value = 7\n", encoding="utf-8")
+    assert dispatch(box, task, "--json") == 1
+    out = capsys.readouterr().out
+    assert "uncommitted changes in the task's paths (src/app.py)" in out
+    assert "pantheon clean probe" in out
+    assert not (box.root / "tabularium" / "t-1" / "proposal-1").exists(), "nothing was asked"
+
+
+def test_clean_keeps_the_draft_and_restores_head(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, box, _script, _task = probe(tmp_path, ANSWER)
+    (project / "src" / "app.py").write_text("value = 7\n", encoding="utf-8")
+    (project / "notes.txt").write_text("the owner's\n", encoding="utf-8")
+    assert main(["--castra", str(box.root.parent), "clean", "probe"]) == 0
+    out = capsys.readouterr().out
+    assert "restored to HEAD: src/app.py" in out and "untracked files left alone: notes.txt" in out
+    assert (project / "src" / "app.py").read_text() == "value = 1\n"
+    assert (project / "notes.txt").is_file()
+    drafts = list((box.root / "tabularium" / "drafts").glob("*.diff"))
+    assert len(drafts) == 1 and "+value = 7" in drafts[0].read_text()
+    assert any(event["type"] == "tree.cleaned" for event in ledger_events(box))
+    assert main(["--castra", str(box.root.parent), "clean", "probe"]) == 0
+    assert "the tree is clean" in capsys.readouterr().out
+
+
+@requires_trajan
+def test_a_failed_commit_returns_the_task_instead_of_closing_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness import caesar
+
+    def refuse(*_args: object, **_kwargs: object) -> caesar.Commit:
+        return caesar.Commit("failed", reason="git would not stage the change: test")
+
+    monkeypatch.setattr(caesar, "commit_change", refuse)
+    _project, box, _script, task = probe(tmp_path, ANSWER)
+    assert dispatch(box, task, "--json") == 1
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["state"] == "returned"
+    assert any("the commit failed" in note for note in answer["notes"])

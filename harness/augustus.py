@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -32,6 +33,7 @@ from . import (
     debt,
     executor,
     frame,
+    globs,
     honesty,
     rails,
     records,
@@ -880,7 +882,9 @@ def dispatch(
     stamp = (when or datetime.now(UTC)).replace(microsecond=0)
     directory = box.root / "tabularium" / task.id
     directory.mkdir(parents=True, exist_ok=True)
-    admitted = _admit(box, task, routes, driven=driven, stamp=stamp, directory=directory)
+    admitted = _admit(
+        box, task, routes, driven=driven, stamp=stamp, directory=directory, continuing=continuing
+    )
     if isinstance(admitted, Dispatch):
         return admitted
     rail = admitted
@@ -1019,6 +1023,12 @@ def dispatch(
     )
     if made is not None:
         notes.append(_commit_note(made))
+        if made.status == "failed" and state == "closed":
+            state = "returned"
+            notes.append(
+                "the verdict passed but the commit failed, so the task is returned, not closed: "
+                "the change is in the tree and not in HEAD"
+            )
     return run.end(
         state,
         0 if state == "closed" else 1,
@@ -1050,10 +1060,36 @@ def _admit(
     driven: bool,
     stamp: datetime,
     directory: Path,
+    continuing: bool = False,
 ) -> Dispatch | rails.Check:
     """Whether the task may start at all: not parked, its contract handed on, its kind routed,
     its spec and its rail in order. A refusal here is written before anything is paid for;
     otherwise the rail the task runs on comes back."""
+    # Only where the executor will write over it: a task that carries its own patch is built on
+    # HEAD and commits on HEAD, and a hand edit elsewhere never rides into a commit (see caesar).
+    dirty = (
+        None
+        if continuing or task.change is not None
+        else [
+            name
+            for name in dirty_tree(box.project)
+            if any(globs.matches(pattern, name) for pattern in task.paths)
+        ]
+    )
+    if dirty:
+        return _refused_before_start(
+            box.root,
+            stamp,
+            task,
+            directory,
+            f"the project's tree carries uncommitted changes in the task's paths "
+            f"({', '.join(dirty[:5])}"
+            + (f" and {len(dirty) - 5} more" if len(dirty) > 5 else "")
+            + "): most likely a draft an earlier task left behind. A change built on it cannot "
+            f"be committed on HEAD. `pantheon clean {box.name}` saves the draft into the records "
+            "(a diff a task can carry as `change`) and restores HEAD; `dispatch --retry` of the "
+            "task that left it reverts it instead. Nothing was asked",
+        )
     parked = _parked(box.root, task.id)
     if parked is not None:
         reason = str(parked.get("why") or "no reason recorded")
@@ -1090,6 +1126,19 @@ def _admit(
     if rail.refusal is not None:
         return _refused_before_start(box.root, stamp, task, directory, rail.refusal, rail=rail)
     return rail
+
+
+def dirty_tree(project: Path) -> list[str]:
+    """The tracked files that differ from HEAD; empty for a clean tree or a tree without git."""
+    done = subprocess.run(
+        ["git", "-C", str(project), "status", "--porcelain", "--untracked-files=no"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        return []
+    return [line[3:] for line in done.stdout.splitlines() if line.strip()]
 
 
 def _skip_refusal(box: boxes.Box, task: Task) -> str | None:
@@ -1956,6 +2005,12 @@ def resume(
     )
     if made is not None:
         notes.append(_commit_note(made))
+        if made.status == "failed" and state == "closed":
+            state = "returned"
+            notes.append(
+                "the verdict passed but the commit failed, so the task is returned, not closed: "
+                "the change is in the tree and not in HEAD"
+            )
     return _finish(
         box,
         task,

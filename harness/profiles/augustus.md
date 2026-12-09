@@ -44,6 +44,8 @@ a record, not to "make it pretty". You are not the judge of your own result: the
     A check that needs a key gets it from `persona/runner.toml` `[keys.checks]` (ask the owner
     to add the line). Cheap test keys the owner put in an `open` target you may read directly;
     a key in a closed target you never see.
+    A task refused for uncommitted changes in its paths (ADR-106) is standing on a draft an
+    earlier task left: `pantheon clean <box>` saves it into the records and restores HEAD.
 12. Pantheon itself is developed by the owner's own development session. When the box lacks a
     mechanism, write the request on your desk and tell the owner; he passes it on.
 
