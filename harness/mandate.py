@@ -58,6 +58,7 @@ TASK_KEYS = frozenset(
         "skip_checks",
         "skip_why",
         "spec_why",
+        "route",
     }
 )
 MODES = ("manual", "auto")
@@ -229,6 +230,13 @@ class Task:
 
     A big feature still wants a package the owner accepted; a small one need not wait for it.
     The verdict names every feature that ran without one, so the call is never silent.
+    """
+
+    route: str | None = None
+    """Which of the box's executor routes runs this task (ADR-103): the orchestrator's choice.
+
+    Unset, the box's default route. The name is checked against the box's routes when the task
+    runs, so a route the box does not declare is a refusal, not a silent default.
     """
 
     max_steps: int | None = None
@@ -605,6 +613,10 @@ def read_task(path: Path) -> Task:
         raise boxes.HarnessError(
             f"{path}: spec_why says the task needs no spec, but it names spec {spec_name!r}"
         )
+    route_raw = data.get("route")
+    if route_raw is not None and (not isinstance(route_raw, str) or not route_raw.strip()):
+        raise boxes.HarnessError(f"{path}: route must be the name of one of the box's routes")
+    route = _text(route_raw)
     contract = _contract(data.get("contract"), path)
     parent = _text(data.get("parent"))
     why = _text(data.get("why"))
@@ -658,6 +670,7 @@ def read_task(path: Path) -> Task:
         skip_checks=skip_checks,
         skip_why=skip_why,
         spec_why=spec_why,
+        route=route,
     )
 
 
@@ -842,6 +855,8 @@ def task_text(task: Task, *, change: Path | None = None) -> str:
         lines.append(f"skip_why = {_quote(task.skip_why)}")
     if task.spec_why is not None:
         lines.append(f"spec_why = {_quote(task.spec_why)}")
+    if task.route is not None:
+        lines.append(f"route = {_quote(task.route)}")
     if task.mode != "manual":
         lines.append(f"mode = {_quote(task.mode)}")
     if task.role != "executor":

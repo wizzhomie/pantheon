@@ -3242,3 +3242,35 @@ no money.
 session spans tasks, and splitting it by task would be a guess. Cache reads are shown but not
 budgeted. The meter trusts the transcript format of Claude Code; a format change shows as an
 empty meter, not a wrong one.
+
+## ADR-103. Executor routes: the box declares them, the orchestrator picks one per task
+
+**Context.** A box had one executor command and one model, chosen by the kind of task at most.
+The docflow box ran every change on the DeepSeek API through the old container, while the owner
+pays for a Claude subscription that already runs the orchestrator and the architect. The
+orchestrator could not say "this one needs the heavier model" or "this one is cheap enough for
+the API", and nobody could run an executor on the subscription at all.
+
+**Decision.**
+
+1. `persona/executor.toml` declares `[routes.<name>]`: a command, a model, a payment (`api` or
+   `subscription`), an optional rate and a one-line note. `route = "<name>"` names the default.
+2. A task names its route with `route = "<name>"`; without one it takes the default. A name the
+   box does not declare is a refusal that lists the declared ones, never a silent default. The
+   record says which route ran and why ("named by the task" or "the box's default").
+3. A route replaces the profile's command, model and payment for that task, so the budget of a
+   subscription route is tokens (ADR-102) and an API route is still bounded by cents.
+4. `pantheon-executor-claude` runs `claude -p` on the subscription, as the agent user that holds
+   the login, through its one sudo rule. It works in a throwaway clone under
+   `/srv/pantheon/exec/<box>` (setgid to the agent's group, swept by tmpfiles), with five tools:
+   Read, Glob, Grep, Edit, Write. Edits are allowed inside the clone and nowhere else; there is no
+   shell, no web, no MCP server. The change is read from the clone with `git diff`, as the
+   container executor does, and goes through Caesar like any other. A call whose key source is
+   not the login is refused, because a key may have paid for it.
+5. The orchestrator chooses (rule 9 of his profile) and asks the owner when the choice is a
+   matter of principle: money, or the heaviest model on a big task.
+
+**The price, named.** The executor runs as the orchestrator's OS user, because that user holds
+the subscription login; a separate user would need its own login. The tool list and the path
+rule are what keep it inside its copy, and that was checked against a real call (an edit
+outside the copy was denied). The prompt is English, unlike the container's.

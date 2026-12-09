@@ -428,6 +428,7 @@ def explain(
         blocked = f"the task is parked ({parked}): it does not run; amend writes a successor"
     base, extended = _with_write_gate(route(task, routes), task)
     engine, engine_reason = execution.engine, execution.reason
+    config = executor.for_task(config, task)
     model, model_reason = executor.model_for(config, task.kind)
     seconds, cents = executor.limits(config, task.budget)
     calls = _steps(task, config)

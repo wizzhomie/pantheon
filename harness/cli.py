@@ -965,6 +965,8 @@ def _status(args: argparse.Namespace, root: Path) -> int:
             "model": agent.model,
             "max_seconds": agent.max_seconds,
             "max_cents": agent.max_cents,
+            "route": agent.route,
+            "routes": executor.describe_routes(agent),
         }
         payload["frame"] = frame.standing(box).json()
         payload["rails"] = rails.standing(box).json()
@@ -1007,6 +1009,8 @@ def _status(args: argparse.Namespace, root: Path) -> int:
         ),
     )
     lines.insert(-1, f"executor   {executor.describe(agent)}")
+    for route_line in executor.describe_routes(agent):
+        lines.insert(-1, f"  route    {route_line}")
     reader = reviewer.read_config(box.root / reviewer.PROFILE_FILE)
     lines.insert(-1, f"reviewer   {reviewer.describe(reader)}")
     rules = doctrine.digest(box.root)

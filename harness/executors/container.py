@@ -242,7 +242,11 @@ def _working_copy(root: Path, project: Path, task_id: str, stamp: str) -> tuple[
     the model edits the tree the box actually has, and ``git diff HEAD`` in the copy is this
     call's change alone.
     """
-    target = root / WORK / f"{task_id}-{stamp}"
+    return make_copy(root / WORK / f"{task_id}-{stamp}", project)
+
+
+def make_copy(target: Path, project: Path) -> tuple[Path | None, str]:
+    """Clone ``project`` into ``target`` at its tree as it is now; see :func:`_working_copy`."""
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
     try:

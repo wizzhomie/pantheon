@@ -119,6 +119,7 @@ def _guard(box: boxes.Box, task: Task, config: executor.ExecutorConfig, director
     The order is deliberate: the budget and the call count are counts, while "no progress" is
     a judgement about two runs — the counts are cheaper to be sure about.
     """
+    config = executor.for_task(config, task)
     ceiling = executor.limits(config, {})[1]
     if config.billing == "subscription":
         # No money is charged, so a call without a price is not a price nobody knows.

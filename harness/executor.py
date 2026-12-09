@@ -34,7 +34,7 @@ import shlex
 import subprocess
 import time
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -60,7 +60,12 @@ CONFIG_KEYS = frozenset(
         "max_steps",
         "shapes",
         "execution",
+        "route",
+        "routes",
     }
+)
+ROUTE_KEYS = frozenset(
+    {"command", "model", "billing", "price_in", "price_out", "max_output_tokens", "note"}
 )
 PAYMENT = ("api", "subscription")
 EXECUTION_KEYS = frozenset(
@@ -165,6 +170,16 @@ EXAMPLE = """\
 #
 # A kind of task may ask for another model: the table is the box's decision, and the
 # record says which entry was taken. A kind without an entry uses `model`.
+# Routes (ADR-103): named ways to run an executor, each with its own command, model and
+# payment. The orchestrator names one per task (`route = "opus"` in the task); a task that
+# names none takes `route`. A subscription route spends tokens, not cents.
+# route = "sonnet"
+# [routes.sonnet]
+# command = "/path/to/bin/pantheon-executor-claude --run-as <user> --area /srv/pantheon/exec/<box>"
+# model = "claude-sonnet-5-5"
+# billing = "subscription"
+# note = "the default: everyday work"
+#
 # The rate card is per entry, in dollars per million tokens: the box needs the output rate
 # to turn the task's money into a room, and the output ceiling so the room never asks the
 # provider for more than it serves. A model without a rate gets the provider's ceiling as its
@@ -272,6 +287,25 @@ class ModelChoice:
 
 
 @dataclass(frozen=True, slots=True)
+class Route:
+    """One way the box can run an executor: a command, its model, and how it is paid (ADR-103).
+
+    The box declares the routes; the orchestrator picks one per task by name. A route carries
+    its own command because a subscription CLI and an API adapter are different programs, and
+    its own payment because the budget of a subscription is tokens, not cents."""
+
+    name: str
+    command: tuple[str, ...]
+    model: str | None = None
+    billing: str = "api"
+    price_in: float | None = None
+    price_out: float | None = None
+    max_output_tokens: int | None = None
+    note: str | None = None
+    """What the route is for, in one line: the orchestrator reads it when it chooses."""
+
+
+@dataclass(frozen=True, slots=True)
 class ExecutionPolicy:
     """The boundary between one call, a loop of calls, and an agent.
 
@@ -339,6 +373,13 @@ class ExecutorConfig:
 
     execution: ExecutionPolicy | None = None
     """The one-shot/steps/agent boundary, when the box declares it; absent means legacy."""
+
+    routes: dict[str, Route] = field(default_factory=dict)
+    """The named ways to run an executor the orchestrator may choose from (ADR-103)."""
+    route: str | None = None
+    """The route a task that names none takes; unset, the profile's command and model."""
+    route_choice: str | None = None
+    """Set once a task's route was applied: why this command and model, for the record."""
 
     @property
     def declared(self) -> bool:
@@ -547,6 +588,13 @@ def read_config(path: Path) -> ExecutorConfig:
     shapes = _shapes(path, data.get("shapes"))
     engines = _engines(path, data.get("engines"))
     execution = _execution(path, data.get("execution"))
+    routes = _routes(path, data.get("routes"))
+    route = data.get("route")
+    if route is not None and (not isinstance(route, str) or route not in routes):
+        raise boxes.HarnessError(
+            f"{path}: route {route!r} is not one of the declared routes "
+            f"({', '.join(sorted(routes)) or 'none'})"
+        )
     engine = data.get("engine", "one-shot")
     if not isinstance(engine, str) or engine not in ENGINES:
         raise boxes.HarnessError(
@@ -599,7 +647,118 @@ def read_config(path: Path) -> ExecutorConfig:
         max_output_tokens=output,
         max_steps=steps,
         execution=execution,
+        routes=routes,
+        route=route,
     )
+
+
+def _routes(path: Path, raw: object) -> dict[str, Route]:
+    """The route table: name → command, model, payment; checked here so a typo costs nothing."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise boxes.HarnessError(
+            f'{path}: routes must be a table of name = {{ command = "...", model = "..." }}'
+        )
+    table: dict[str, Route] = {}
+    for name, entry in raw.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(entry, dict):
+            raise boxes.HarnessError(f"{path}: routes.{name} must be a named table")
+        extra = set(entry) - ROUTE_KEYS
+        if extra:
+            raise boxes.HarnessError(
+                f"{path}: routes.{name} has unknown key(s) {', '.join(sorted(extra))}"
+            )
+        raw_command = entry.get("command")
+        command = tuple(shlex.split(raw_command)) if isinstance(raw_command, str) else ()
+        if not command:
+            raise boxes.HarnessError(f"{path}: routes.{name} needs a non-empty command")
+        model = entry.get("model")
+        if model is not None and (not isinstance(model, str) or not model.strip()):
+            raise boxes.HarnessError(f"{path}: routes.{name}.model must be a non-empty string")
+        billing = entry.get("billing", "api")
+        if billing not in PAYMENT:
+            raise boxes.HarnessError(
+                f"{path}: routes.{name}.billing must be one of {', '.join(PAYMENT)}"
+            )
+        price_in = _rate(path, name, entry.get("price_in"), "price_in")
+        price_out = _rate(path, name, entry.get("price_out"), "price_out")
+        if (price_in is None) != (price_out is None):
+            raise boxes.HarnessError(
+                f"{path}: routes.{name} declares one half of a rate: name both or neither"
+            )
+        output = entry.get("max_output_tokens")
+        if output is not None and (
+            isinstance(output, bool) or not isinstance(output, int) or output <= 0
+        ):
+            raise boxes.HarnessError(
+                f"{path}: routes.{name}.max_output_tokens must be a positive whole number"
+            )
+        note = entry.get("note")
+        if note is not None and not isinstance(note, str):
+            raise boxes.HarnessError(f"{path}: routes.{name}.note must be a string")
+        table[name.strip()] = Route(
+            name.strip(),
+            command,
+            model.strip() if isinstance(model, str) else None,
+            str(billing),
+            price_in,
+            price_out,
+            output,
+            note,
+        )
+    return table
+
+
+def for_task(config: ExecutorConfig, task: object) -> ExecutorConfig:
+    """The box's executor as this task runs it: the route the task named, or the box's default.
+
+    A task names a route by ``route``; the orchestrator chooses, the box declares what may be
+    chosen. A name the box does not declare is a refusal with the list, never a silent default.
+    Applying twice is harmless: a resolved config carries its choice and is returned as is.
+    """
+    if config.route_choice is not None or not config.routes:
+        return config
+    named = getattr(task, "route", None)
+    if named is not None:
+        if named not in config.routes:
+            raise boxes.HarnessError(
+                f"the task names route {named!r}, and the box declares only "
+                f"{', '.join(sorted(config.routes))}: pick one of them"
+            )
+        name, why = named, f"route {named}, named by the task"
+    elif config.route is not None:
+        name, why = config.route, f"route {config.route}, the box's default"
+    else:
+        return config
+    chosen = config.routes[name]
+    entry = ModelChoice(
+        chosen.model or config.model or "",
+        chosen.price_in,
+        chosen.price_out,
+        chosen.max_output_tokens,
+    )
+    return replace(
+        config,
+        command=chosen.command,
+        model=chosen.model or config.model,
+        billing=chosen.billing,
+        models={kind: entry for kind in config.models} if chosen.model else config.models,
+        route_choice=why,
+    )
+
+
+def describe_routes(config: ExecutorConfig) -> list[str]:
+    """The routes as the orchestrator reads them before choosing: name, model, payment, note."""
+    lines = []
+    for name, entry in sorted(config.routes.items()):
+        default = " (default)" if name == config.route else ""
+        paid = "subscription, tokens" if entry.billing == "subscription" else "API, money"
+        text = f"{name}{default}: {entry.model or 'model not named'}, {paid}"
+        if entry.note:
+            text += f" — {entry.note}"
+        lines.append(text)
+    return lines
 
 
 def _engines(path: Path, raw: object) -> dict[str, str]:
@@ -746,6 +905,8 @@ def model_for(config: ExecutorConfig, kind: str | None) -> tuple[ModelChoice | N
     nobody can read afterwards is indistinguishable from the default.
     """
     default = ModelChoice(config.model) if config.model is not None else None
+    if config.route_choice is not None:
+        return (config.models.get(kind, default) if kind else default), config.route_choice
     if kind is not None and kind in config.models:
         return config.models[kind], f"declared for kind {kind}"
     if not config.models:
@@ -1072,6 +1233,7 @@ def propose(
     the visible check said after each applied step, so it answers what happened, not what it
     imagined.
     """
+    config = for_task(config, task)
     if config.command is None:
         raise boxes.HarnessError("the box declares no executor: there is nothing to ask")
     stamp = (when or datetime.now(UTC)).replace(microsecond=0)

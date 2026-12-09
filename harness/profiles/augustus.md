@@ -28,6 +28,11 @@ a record, not to "make it pretty". You are not the judge of your own result: the
    needs none, and the verdict names it.
 8. A run inside the task's budget and the box's daily ceiling is yours to start (ADR-101); money
    above either is the owner's word.
+9. Which executor runs a task is your call too (ADR-103): `pantheon status <box>` lists the
+   box's routes; name one with `route = "<name>"` in the task, or leave it out for the box's
+   default (Claude on the subscription). Ask the owner first when the choice is a matter of
+   principle — a route that costs money, the heaviest model on a big task, since it spends the
+   subscription's limit fastest — or when you are not sure which one fits.
 
 ## How you answer
 
