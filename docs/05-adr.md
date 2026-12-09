@@ -3274,3 +3274,31 @@ the API", and nobody could run an executor on the subscription at all.
 the subscription login; a separate user would need its own login. The tool list and the path
 rule are what keep it inside its copy, and that was checked against a real call (an edit
 outside the copy was denied). The prompt is English, unlike the container's.
+
+## ADR-104. Keys reach the env files through a one-time link, never through a chat
+
+**Context.** The owner works with the orchestrator in a chat, and everything said there is read
+by the model and kept in its transcript. A key pasted into the chat is a key shown to the model
+and stored by the provider. The owner does not want to edit env files by hand either.
+
+**Decision.**
+
+1. A box declares the env files it may fill in `persona/secrets.toml` (`url` of the page and
+   `[targets]`, name → absolute path). The agents can read this file and cannot write it.
+2. The orchestrator calls `secret_ask(box, target, name, purpose)` on its socket. The box writes
+   a one-time request into the owner's user's state and returns a link; the orchestrator sends
+   the link to the owner. The architect's read-only key cannot ask.
+3. `pantheon-secrets serve` (service `pantheon-secrets`, as ubuntu, on the tailnet address only)
+   shows the request's name and purpose, takes the value in a password field, writes
+   `NAME='value'` into the declared file atomically with mode 600, and deletes the request. The
+   link works once and for 15 minutes; the path is resolved again from the box's file at write
+   time, so a request names a target and never a path.
+4. `secret_list(box)` shows each file's names and when a link last set them, read from the text
+   left of `=`. No tool returns a value; the journal holds names, targets and times only.
+5. The env files stay where the agents cannot read them (the owner's home, mode 600), and the
+   project mirror does not copy them.
+
+**The price, named.** A value with a newline, a single quote or a backslash is refused rather
+than written: `NAME='value'` must read the same in bash and in systemd. The page is plain HTTP
+inside the tailnet, which WireGuard already encrypts; it is not reachable from the internet.
+A service that reads a new key still needs a restart (a release) to see it.

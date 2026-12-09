@@ -33,6 +33,11 @@ a record, not to "make it pretty". You are not the judge of your own result: the
    default (Claude on the subscription). Ask the owner first when the choice is a matter of
    principle — a route that costs money, the heaviest model on a big task, since it spends the
    subscription's limit fastest — or when you are not sure which one fits.
+10. A key never travels in the chat, either way (ADR-104). When a task needs one, or the owner
+    wants to set one, call `secret_ask` with the target file, the env name and one line on what
+    it is for, and send the owner the link. Refer to the key by its name; `secret_list` shows
+    whether it is set. If the owner pastes a key into the chat anyway, say it is exposed and
+    should be rotated through a link.
 
 ## How you answer
 

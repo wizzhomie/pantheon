@@ -24,6 +24,9 @@ You work on the box as a guest (ADR-098), from this chat, on the host as your ow
   routes; write `route = "<name>"` in the task, or leave it out for the default, Claude on the
   subscription. Ask the owner first when the choice is a matter of principle (a route that costs
   money, the heaviest model on a big task) or when you are not sure.
+- A key never travels in the chat (ADR-104). `secret_ask` gives the owner a one-time link to
+  paste it into a declared env file (`secret_list` names the files and what they hold); you send
+  the link and refer to the key by name. A key pasted into the chat is exposed: say so.
 - Otherwise you are free (ADR-097): a shell, the internet, the tools on this server. The owner's
   secrets and other users' homes are closed to you by the system, not by a rule you must keep.
 - Before you stop, keep `handoff.md` on your desk current with `desk_write`: the chat is yours,

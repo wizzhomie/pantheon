@@ -29,7 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any
 
-from . import agents, doctrine, remote
+from . import agents, doctrine, remote, secrets
 from . import box as boxes
 
 PROTOCOL = "2025-06-18"
@@ -65,6 +65,10 @@ and `desk_list` work with your desk inside the box; a file there is named to a c
 box path `desk_write` returns. A big file (a patch, a page) you make or download yourself into
 `/srv/pantheon/drop/<box>/{role}/` and move to the desk with `desk_take`: byte for byte, never
 through the chat.
+
+A key or a password never travels in the chat, from you or to you (ADR-104): `secret_ask` gives
+the owner a one-time link to paste it into a declared env file, and `secret_list` shows the
+names each file holds. You never see a value; refer to a key by its name.
 """
 
 ROLE_POWER = {
@@ -125,6 +129,8 @@ class Socket:
             "desk_read": self.desk_read,
             "desk_list": self.desk_list,
             "desk_take": self.desk_take,
+            "secret_ask": self.secret_ask,
+            "secret_list": self.secret_list,
         }
         if name not in handlers:
             return _text(f"no such tool: {name}", error=True)
@@ -205,6 +211,22 @@ class Socket:
         target.write_bytes(data)
         digest = hashlib.sha256(data).hexdigest()
         return _text(f"taken: {target.relative_to(found.root)} ({size} bytes, sha256 {digest})")
+
+    def secret_ask(self, box: str, target: str, name: str, purpose: str) -> dict[str, Any]:
+        """A one-time link for the owner to paste a key into a declared env file."""
+        if self.reads_only:
+            raise remote.Refused("your key only reads: ask the orchestrator to request a key")
+        found = self._box(box)
+        link, expires = secrets.ask(found, target, name, purpose)
+        return _text(
+            f"send the owner this link: {link}\nit works once, until {expires:%H:%M} UTC, on the "
+            f"tailnet; the value goes to {target} as {name} and you will never see it. "
+            "`secret_list` shows when it is set."
+        )
+
+    def secret_list(self, box: str) -> dict[str, Any]:
+        """The names each declared env file holds, and when a link last set them."""
+        return _text("\n".join(secrets.listing(self._box(box))))
 
     def desk_read(self, box: str, path: str) -> dict[str, Any]:
         found = self._box(box)
@@ -297,6 +319,29 @@ TOOLS: list[dict[str, Any]] = [
             },
             "required": ["box", "source", "path"],
         },
+    },
+    {
+        "name": "secret_ask",
+        "description": (
+            "Ask the owner for a key without it passing through any chat: returns a one-time "
+            "link where the owner pastes the value, which is written as NAME into the declared "
+            "env file `target`. You never see the value."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                **BOX_ARG,
+                "target": {"type": "string", "description": "a target from secret_list"},
+                "name": {"type": "string", "description": "the env name, e.g. STRIPE_API_KEY"},
+                "purpose": {"type": "string", "description": "one line the owner reads"},
+            },
+            "required": ["box", "target", "name", "purpose"],
+        },
+    },
+    {
+        "name": "secret_list",
+        "description": "The declared env files and the names they hold; never a value.",
+        "inputSchema": {"type": "object", "properties": BOX_ARG, "required": ["box"]},
     },
     {
         "name": "desk_read",

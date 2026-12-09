@@ -60,7 +60,16 @@ def test_the_handshake_names_the_role_and_lists_the_tools(tmp_path: Path) -> Non
     assert answers[0]["result"]["protocolVersion"] == "2025-03-26"
     assert "orchestrator" in answers[0]["result"]["instructions"]
     names = {tool["name"] for tool in answers[1]["result"]["tools"]}
-    assert names == {"pantheon", "read_rules", "desk_write", "desk_read", "desk_list", "desk_take"}
+    assert names == {
+        "pantheon",
+        "read_rules",
+        "desk_write",
+        "desk_read",
+        "desk_list",
+        "desk_take",
+        "secret_ask",
+        "secret_list",
+    }
     assert answers[2]["error"]["code"] == -32601
 
 

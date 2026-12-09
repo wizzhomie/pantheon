@@ -67,3 +67,4 @@ def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def no_host_meters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test reads the guests' meters from its own empty place, never the host's."""
     monkeypatch.setenv("PANTHEON_USAGE", str(tmp_path / "no-usage"))
+    monkeypatch.setenv("PANTHEON_SECRETS", str(tmp_path / "no-secrets"))
