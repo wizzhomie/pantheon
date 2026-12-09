@@ -60,7 +60,7 @@ def test_the_handshake_names_the_role_and_lists_the_tools(tmp_path: Path) -> Non
     assert answers[0]["result"]["protocolVersion"] == "2025-03-26"
     assert "orchestrator" in answers[0]["result"]["instructions"]
     names = {tool["name"] for tool in answers[1]["result"]["tools"]}
-    assert names == {"pantheon", "read_rules", "desk_write", "desk_read", "desk_list"}
+    assert names == {"pantheon", "read_rules", "desk_write", "desk_read", "desk_list", "desk_take"}
     assert answers[2]["error"]["code"] == -32601
 
 
@@ -99,3 +99,24 @@ def test_help_lists_the_frame_without_running_anything(tmp_path: Path, command: 
     result = call(socket, "pantheon", command=command)
     assert result["isError"] is False
     assert "dispatch" in text(result)
+
+
+def test_a_file_from_the_drop_folder_reaches_the_desk_byte_for_byte(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = make_box(tmp_path)
+    drop = tmp_path / "drop"
+    monkeypatch.setenv(mcp.DROP_ENV, str(drop))
+    folder = drop / "probe" / "orchestrator"
+    folder.mkdir(parents=True)
+    data = b"diff --git a/x b/x\n\xd0\xb4\r\n"
+    (folder / "pr.diff").write_bytes(data)
+    (tmp_path / "secret").write_text("no", encoding="utf-8")
+    socket = mcp.Socket(box.root.parent, "orchestrator", reads_only=False)
+    taken = call(socket, "desk_take", box="probe", source="pr.diff", path="drafts/pr.diff")
+    assert text(taken).startswith("taken: claude/mcp/orchestrator/drafts/pr.diff (23 bytes")
+    desk = box.root / "claude" / "mcp" / "orchestrator"
+    assert (desk / "drafts" / "pr.diff").read_bytes() == data
+    escaped = call(socket, "desk_take", box="probe", source="../../../secret", path="s")
+    assert escaped["isError"] is True
+    assert "outside your drop folder" in text(escaped)

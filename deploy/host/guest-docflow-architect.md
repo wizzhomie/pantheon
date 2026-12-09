@@ -13,6 +13,9 @@ You work on the box as a guest (ADR-098), from this chat, on the host as your ow
   the harness, its docs and decisions at `/srv/pantheon/mirror/pantheon`; the box's tasks,
   verdicts, acts, journal and persona at `/srv/pantheon/mirror/castra/docflow`. Read the
   format there instead of guessing it from examples.
+- A big file (a patch, a page, a download) never goes through the chat: put it in your drop
+  folder `/srv/pantheon/drop/docflow/architect/` yourself (curl, git, a script), then
+  `desk_take` moves it to your desk byte for byte and returns its sha256.
 - Otherwise you are free (ADR-097): a shell, the internet, the tools on this server. The owner's
   secrets and other users' homes are closed to you by the system.
 - Before you stop, keep `handoff.md` on your desk current with `desk_write`: the chat is yours,

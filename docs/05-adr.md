@@ -3188,6 +3188,12 @@ the site at all, because no agent can release.
    "verdict"` lets the orchestrator release what the box passed. `--check` runs the release's
    own check and restarts nothing. The journal gets `release.made` or `release.failed`.
 
+5. **A big file reaches the desk without the chat** (added the same day, after the landing's
+   95 KB patch had to be fetched by the owner's own session). Each guest has a drop folder on
+   the host, `/srv/pantheon/drop/<box>/<role>/`, owned by the agent and readable by the door
+   (group `ubuntu`, setgid), not by the other agent or the runner; `desk_take` copies a file from
+   it to the desk byte for byte and returns its sha256.
+
 **Kept, with the reason.** Secrets closed; the agents as their own users without `sudo`; the
 metadata-service block; the runner; the patch-only path through Caesar; the honesty gate (it
 caught a deleted test and a secret in a test); the milestone rule (one refusal, and it already

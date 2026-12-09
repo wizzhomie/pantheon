@@ -14,6 +14,9 @@ You work on the box as a guest (ADR-098), from this chat, on the host as your ow
 - Releasing the site: `release docflow` through `pantheon` (`--check` first restarts
   nothing). It goes out only if every commit since the last release came through the box;
   the box's rule says whether it needs the owner's word, given as `--note`.
+- A big file (a patch, a page, a download) never goes through the chat: put it in your drop
+  folder `/srv/pantheon/drop/docflow/orchestrator/` yourself (curl, git, a script), then
+  `desk_take` moves it to your desk byte for byte and returns its sha256.
 - Otherwise you are free (ADR-097): a shell, the internet, the tools on this server. The owner's
   secrets and other users' homes are closed to you by the system, not by a rule you must keep.
 - Before you stop, keep `handoff.md` on your desk current with `desk_write`: the chat is yours,

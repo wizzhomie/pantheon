@@ -19,7 +19,9 @@ the same role reads first: the chat belongs to the agent, the memory to the box.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -38,6 +40,12 @@ DESK = Path("claude") / "mcp"
 """The guest desks, inside the box: one folder per role."""
 
 DESK_LIMIT = 200_000
+DROP_ENV = "PANTHEON_DROP"
+DROP = Path("/srv/pantheon/drop")
+"""The guests' drop folders on the host, ``<drop>/<box>/<role>/``: each one belongs to its agent
+and is readable by the door, so a file the agent made or fetched itself reaches its desk byte for
+byte, without passing through the chat (ADR-101). The runner and the other agent cannot read it."""
+TAKE_LIMIT = 20_000_000
 """The largest file a guest writes or reads on its desk, in characters."""
 
 OUTPUT_LIMIT = 60_000
@@ -54,7 +62,9 @@ chat is yours, the memory is the box's, and the next agent in this role may be a
 
 Tools: `pantheon` runs one box command (`help` lists them; {power}), `desk_write`, `desk_read`
 and `desk_list` work with your desk inside the box; a file there is named to a command by the
-box path `desk_write` returns.
+box path `desk_write` returns. A big file (a patch, a page) you make or download yourself into
+`/srv/pantheon/drop/<box>/{role}/` and move to the desk with `desk_take`: byte for byte, never
+through the chat.
 """
 
 ROLE_POWER = {
@@ -114,6 +124,7 @@ class Socket:
             "desk_write": self.desk_write,
             "desk_read": self.desk_read,
             "desk_list": self.desk_list,
+            "desk_take": self.desk_take,
         }
         if name not in handlers:
             return _text(f"no such tool: {name}", error=True)
@@ -176,6 +187,25 @@ class Socket:
         target.write_text(content, encoding="utf-8")
         return _text(f"written: {target.relative_to(found.root)}")
 
+    def desk_take(self, box: str, source: str, path: str) -> dict[str, Any]:
+        """Copy a file from the role's drop folder on the host to its desk, byte for byte."""
+        found = self._box(box)
+        drop = _drop(found.name, self.role).resolve()
+        origin = (drop / source).resolve()
+        if drop not in origin.parents:
+            raise remote.Refused(f"{source} is outside your drop folder {drop}")
+        if not origin.is_file():
+            return _text(f"no such file in your drop folder: {source}", error=True)
+        size = origin.stat().st_size
+        if size > TAKE_LIMIT:
+            return _text(f"the file is over {TAKE_LIMIT} bytes", error=True)
+        data = origin.read_bytes()
+        target = self._on_desk(found, path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        return _text(f"taken: {target.relative_to(found.root)} ({size} bytes, sha256 {digest})")
+
     def desk_read(self, box: str, path: str) -> dict[str, Any]:
         found = self._box(box)
         target = self._on_desk(found, path)
@@ -205,6 +235,10 @@ class Socket:
         if desk != target and desk not in target.parents:
             raise remote.Refused(f"{path} is outside your desk")
         return target
+
+
+def _drop(box: str, role: str) -> Path:
+    return Path(os.environ.get(DROP_ENV) or DROP) / box / role
 
 
 def _text(text: str, *, error: bool = False) -> dict[str, Any]:
@@ -245,6 +279,23 @@ TOOLS: list[dict[str, Any]] = [
                 "content": {"type": "string"},
             },
             "required": ["box", "path", "content"],
+        },
+    },
+    {
+        "name": "desk_take",
+        "description": (
+            "Move a file you made or downloaded into your drop folder on the host "
+            "(/srv/pantheon/drop/<box>/<role>/) onto your desk, byte for byte; returns its box "
+            "path and sha256. For big files: nothing passes through the chat."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                **BOX_ARG,
+                "source": {"type": "string", "description": "relative to your drop folder"},
+                "path": {"type": "string", "description": "relative to your desk"},
+            },
+            "required": ["box", "source", "path"],
         },
     },
     {
