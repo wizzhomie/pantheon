@@ -46,6 +46,7 @@ from . import (
     mutation,
     preflight,
     preview,
+    publish,
     rails,
     records,
     release,
@@ -372,6 +373,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     clean_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
     clean_parser.set_defaults(handler=_clean)
+
+    push_parser = commands.add_parser(
+        "push",
+        help="send the commits the project's tree holds to its GitHub remote; never rewrites "
+        "history, refuses a dirty tree",
+    )
+    push_parser.add_argument("name", nargs="?", default=None, help=NAME_HELP)
+    push_parser.add_argument("--branch", default=None, help="a branch other than the current one")
+    push_parser.set_defaults(handler=_push)
 
     script_parser = commands.add_parser(
         "run-script",
@@ -1094,6 +1104,12 @@ def _release(args: argparse.Namespace, root: Path) -> int:
 def _clean(args: argparse.Namespace, root: Path) -> int:
     box = boxes.find_box(root, args.name, Path.cwd())
     print("\n".join(drafts.render(drafts.clean(box), box.root)))
+    return 0
+
+
+def _push(args: argparse.Namespace, root: Path) -> int:
+    box = boxes.find_box(root, args.name, Path.cwd())
+    print("\n".join(publish.render(publish.push(box, args.branch))))
     return 0
 
 

@@ -36,6 +36,11 @@ You work on the box as a guest (ADR-098), from this chat, on the host as your ow
 - A task refused for uncommitted changes in its paths stands on a draft an earlier task left
   (ADR-106): `clean docflow` through `pantheon` saves it to `tabularium/drafts/` and restores HEAD;
   a task may carry that diff as its `change`.
+- GitHub is yours on the owner's account: `gh` and git over https work as you (ADR-107). One
+  corridor: DocFlow's code changes only through tasks and reaches GitHub only through `push
+  docflow` via `pantheon`, which sends what the gates committed and never rewrites history. Do
+  not push, merge or edit files in wizzhomie/docflow any other way. The repository's settings,
+  issues, pull requests, releases and other repositories are free.
 - Pantheon is developed by the owner's own development session: when the box lacks something,
   write the request on your desk and tell the owner; he passes it on.
 - Otherwise you are free (ADR-097): a shell, the internet, the tools on this server. The owner's

@@ -3366,3 +3366,25 @@ only guess.
 **The price, named.** A task may now be refused for a draft its author forgot; the refusal says
 what to run. `dispatch --retry` of the task that left the draft is still the other way: it
 reverts that task's own drafts.
+
+## ADR-107. GitHub is the orchestrator's, the project's code goes out through the box
+
+**Context.** The owner asked the orchestrator to put the demo's address into the repository's
+About field, and it could not: the guests run as their own users (ADR-097), and no GitHub
+access was ever given to them. The owner's other Claude agents use GitHub freely, and he does
+not want a fence where none is needed, nor a token per project.
+
+**Decision.**
+
+1. The orchestrator's user gets the owner's existing GitHub token in its own `gh` config (mode
+   600, its home only) and git over https through `gh`. It may do anything on GitHub: settings,
+   issues, pull requests, releases, other repositories.
+2. One corridor stays: the box's project code. It changes only through tasks and the gates, and
+   it reaches GitHub only through `pantheon push <box> [--branch B]`, which runs on the host
+   with the project's own remote (`github`, else `origin`, whose URL is on github.com). It
+   refuses a dirty tree, since only commits go out, and refuses a branch the remote moved past:
+   history is never rewritten. Each push is a `git.pushed` event.
+
+**The price, named.** The corridor is a rule, not a wall: with the owner's token the
+orchestrator could push to the project around the box. Branch protection on GitHub would make
+it a wall, and is the owner's choice to add.

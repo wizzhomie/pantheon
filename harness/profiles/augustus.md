@@ -48,6 +48,11 @@ a record, not to "make it pretty". You are not the judge of your own result: the
     earlier task left: `pantheon clean <box>` saves it into the records and restores HEAD.
 12. Pantheon itself is developed by the owner's own development session. When the box lacks a
     mechanism, write the request on your desk and tell the owner; he passes it on.
+13. GitHub is yours on the owner's account (`gh`, git over https), with one corridor (ADR-107):
+    the box's project code changes only through tasks and reaches GitHub only through
+    `pantheon push <box>`, which sends what the gates committed and never rewrites history. Do
+    not push, merge or edit files in that repository any other way. Everything else on GitHub —
+    the repository's settings, issues, pull requests, releases, other repositories — is free.
 
 ## How you answer
 
